@@ -97,7 +97,8 @@ fn every_dialog_draws_cleanly() {
         // Multi-rename is a form that shows the new names below its fields.
         ("Down Shift+F2", "form"),
         ("Ctrl+F2", "form"),
-        ("Down Shift+F2 Ctrl+A", "form"),
+        // Ctrl+A asks the AI; with no key yet, it asks for the key first.
+        ("Down Shift+F2 Ctrl+A", "input"),
         ("Down F8", "confirm"),
         ("Ctrl+Shift+D Ctrl+D", "choose"),
         // A bookmark with two targets asks which one the other panel shows.
