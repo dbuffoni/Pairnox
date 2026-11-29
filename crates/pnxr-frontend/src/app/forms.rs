@@ -57,8 +57,8 @@ impl App {
 
     // ----------------------------------------------------- select by mask
 
-    /// + and -: the form that selects, unselects or keeps only the files
-    /// matching a mask (`mode` 0 selects, 1 unselects).
+    /// The `+` and `-` keys: the form that selects, unselects or keeps only
+    /// the files matching a mask (`mode` 0 selects, 1 unselects).
     pub(super) fn open_mask_form(&mut self, mode: usize) {
         let last = if self.last_mask.is_empty() { "*".to_owned() } else { self.last_mask.clone() };
         let mut form = mask_form(&last, mode);
