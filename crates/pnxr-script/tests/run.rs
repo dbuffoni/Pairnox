@@ -264,3 +264,81 @@ async fn a_granted_program_gets_its_arguments_unchanged() {
     s.run(source, permissions).await.unwrap();
     assert_eq!(s.printed(), ["0:[a b  'c' \"d\" $HOME]", "outside", "path refused"]);
 }
+
+#[tokio::test]
+async fn the_library_is_synchronous_and_needs_no_import() {
+    let s = Sandbox::new();
+    write(&s.path("in/notes.txt"), "one\ntwo\n");
+    write(&s.path("in/My Photo (1).JPG"), "x");
+    let source = r#"
+        const folder = dir("in");
+        const notes = folder.file("notes.txt");
+        log(notes.lines().filter((l) => l).length, notes.ext, notes.stem, notes.size);
+        folder.dir("out").make();
+        notes.copyTo(folder.dir("out"));
+        const names = folder.list().map((e) => e.name + (e.isDir() ? "/" : ""));
+        log(names.join(" "));
+        const photo = folder.files().find((f) => f.ext === "JPG")!;
+        photo.renameTo(slug(photo.stem) + "." + photo.ext.toLowerCase());
+        log(folder.files().map((f) => f.name).join(","));
+        log(path.join("a", "b"), pad(7, 3), format(new Date(2026, 10, 29, 8, 5, 3), "YYYY-MM-DD HH:mm:ss"));
+        log(JSON.stringify(sortBy([{ n: 2 }, { n: 1 }], "n")), unique([1, 1, 2]).join(""));
+        log(Object.keys(groupBy(["aa", "b", "cc"], (x: string) => x.length)).join(","));
+        log(typeof Deno, typeof __pnxr, typeof today());
+        folder.dir("out").remove();
+        log(folder.dir("out").exists());
+    "#;
+    s.run(source, s.own_folder()).await.unwrap();
+    assert_eq!(
+        s.printed(),
+        [
+            "2 txt notes 8",
+            "out/ My Photo (1).JPG notes.txt",
+            "my-photo-1.jpg,notes.txt",
+            "a/b 007 2026-11-29 08:05:03",
+            r#"[{"n":1},{"n":2}] 12"#,
+            "1,2",
+            "undefined undefined string",
+            "false",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_library_respects_permissions_and_the_old_api_still_works() {
+    let s = Sandbox::new();
+    write(&s.path("in/a.txt"), "a");
+    let source = r#"
+        try { file("in/a.txt").write("b"); } catch (e) { log(String(e.name)); }
+        log(await pnxr.readText("in/a.txt"), file("in/a.txt").text());
+    "#;
+    s.run(source, Permissions::none()).await.unwrap_err();
+    let ok = r#"
+        try { file("in/a.txt").write("b"); log("wrote"); } catch (e) { log(e.name); }
+        log(await pnxr.readText("in/a.txt"), file("in/a.txt").text());
+    "#;
+    s.run(ok, s.own_folder()).await.unwrap();
+    assert_eq!(s.printed(), ["PermissionDenied", "wrote", "b b"]);
+}
+
+#[test]
+fn every_function_the_types_declare_exists_at_run_time() {
+    // The declarations and the runtime are written side by side: this keeps
+    // them from drifting apart.
+    let declared: Vec<&str> = pnxr_script::TYPES
+        .lines()
+        .filter_map(|l| {
+            l.strip_prefix("declare function ").or_else(|| l.strip_prefix("declare const "))
+        })
+        .filter_map(|rest| rest.split(['(', ':', '<']).next())
+        .collect();
+    let runtime = include_str!("../js/library.js");
+    assert!(declared.len() >= 15, "{declared:?}");
+    for name in declared {
+        if ["version", "args", "context"].contains(&name) {
+            continue; // the older API (`pnxr.version`…) is declared in a namespace
+        }
+        let defined = runtime.contains(&format!("define(\"{name}\""));
+        assert!(defined, "{name} is declared but not defined in library.js");
+    }
+}

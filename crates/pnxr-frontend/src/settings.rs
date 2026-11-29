@@ -134,6 +134,8 @@ pub enum Field {
     Retries,
     /// Wrap long lines in the viewer.
     Wrap,
+    /// The quick view shows small pictures at their own size.
+    QuickActualSize,
     /// Spaces per tab in the viewer.
     TabWidth,
     /// Files above this size open as hex.
@@ -204,7 +206,7 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 31] = [
+    pub const ALL: [Field; 32] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::Editor,
@@ -228,6 +230,7 @@ impl Field {
         Field::BandwidthLimit,
         Field::Retries,
         Field::Wrap,
+        Field::QuickActualSize,
         Field::TabWidth,
         Field::HexAbove,
         Field::TerminalImages,
@@ -249,7 +252,7 @@ impl Field {
             GitStatus | GitExecutable => "Git",
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
             | VerifyRemoteFast | Conflict | BandwidthLimit | Retries => "Transfers",
-            Wrap | TabWidth | HexAbove | TerminalImages => "Viewer",
+            Wrap | QuickActualSize | TabWidth | HexAbove | TerminalImages => "Viewer",
             FontFamily | FontSize | FixedFontFamily => "Window fonts (not the terminal)",
         }
     }
@@ -349,6 +352,10 @@ impl Field {
                 "Each retry waits a little longer (5 s, 10 s, 20 s... up to 1.5 minutes).",
             ),
             Wrap => ("Wrap long lines in the viewer.", "Default: no (long lines scroll sideways)."),
+            QuickActualSize => (
+                "Quick view: a picture smaller than the panel is shown at its own size, centred, never stretched.",
+                "Default: off (small pictures fill the panel). Larger pictures still shrink to fit. Shift+F12 switches it in the quick view.",
+            ),
             TabWidth => ("Spaces a tab stands for in the viewer.", "Between 1 and 16."),
             TerminalImages => (
                 "How the terminal interface draws pictures.",
@@ -411,6 +418,7 @@ impl Field {
             BandwidthLimit => "Bandwidth limit in KiB/s (0: none)",
             Retries => "Retries after network errors",
             Wrap => "Wrap long lines",
+            QuickActualSize => "Quick view: keep small pictures small",
             TabWidth => "Spaces per tab",
             HexAbove => "Open as hex above (MiB)",
             TerminalImages => "Pictures in the terminal",
@@ -425,9 +433,8 @@ impl Field {
         use Field::*;
         match self {
             ConfirmDelete | UseTrash | ShowHidden | HideDsStore | Descending | HumanSizes
-            | ArrowNavigation | GitStatus | Icons | Wrap | VerifyRemoteFast | KeepStats => {
-                FieldKind::Toggle
-            }
+            | ArrowNavigation | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast
+            | KeepStats => FieldKind::Toggle,
             Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages => {
                 FieldKind::Choice
             }
@@ -476,6 +483,7 @@ impl Field {
             BandwidthLimit => t.bandwidth_limit_kib.to_string(),
             Retries => t.retries.to_string(),
             Wrap => on(v.wrap),
+            QuickActualSize => on(v.quick_actual_size),
             TabWidth => v.tab_width.to_string(),
             HexAbove => v.hex_above_mib.to_string(),
             TerminalImages => name_of(&IMAGES, v.terminal_images),
@@ -505,6 +513,7 @@ impl Field {
             VerifyRemoteFast => t.verify_remote_fast ^= true,
             Icons => p.icons ^= true,
             Wrap => v.wrap ^= true,
+            QuickActualSize => v.quick_actual_size ^= true,
             Sort => p.sort = cycle(&SORTS, p.sort, delta),
             Verify => t.verify = cycle(&VERIFY, t.verify, delta),
             Conflict => t.conflict = cycle(&CONFLICTS, t.conflict, delta),

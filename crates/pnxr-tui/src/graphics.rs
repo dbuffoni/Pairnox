@@ -124,13 +124,15 @@ fn fingerprint(picture: &RgbaImage) -> u64 {
 
 /// Draws `picture` centred in `area`. `true` when it was drawn with the
 /// terminal's graphics; `false` when the caller should draw it with
-/// characters (also when the graphics failed).
-pub fn draw_graphics(frame: &mut Frame, picture: &RgbaImage, area: Rect) -> bool {
+/// characters (also when the graphics failed). With `actual` a picture smaller
+/// than `area` keeps its own size, centred, instead of being enlarged.
+pub fn draw_graphics(frame: &mut Frame, picture: &RgbaImage, area: Rect, actual: bool) -> bool {
     let Mode::Graphics(protocol_type) = mode() else { return false };
     if area.width == 0 || area.height == 0 {
         return false;
     }
     let font = font_size();
+    let area = if actual { own_size_area(picture, area, (font.width, font.height)) } else { area };
     let key = (
         picture.as_ptr() as usize,
         picture.dimensions(),
@@ -171,6 +173,21 @@ pub fn draw_graphics(frame: &mut Frame, picture: &RgbaImage, area: Rect) -> bool
         frame.render_widget(Image::new(&cached.protocol), target);
         true
     })
+}
+
+/// The part of `area`, centred, that a picture takes at its own size (its
+/// pixels over the pixels of a cell); all of `area` when the picture is bigger.
+pub fn own_size_area(picture: &RgbaImage, area: Rect, cell: (u16, u16)) -> Rect {
+    let columns =
+        picture.width().div_ceil(u32::from(cell.0.max(1))).min(u32::from(area.width)) as u16;
+    let rows =
+        picture.height().div_ceil(u32::from(cell.1.max(1))).min(u32::from(area.height)) as u16;
+    Rect::new(
+        area.x + (area.width - columns) / 2,
+        area.y + (area.height - rows) / 2,
+        columns.max(1),
+        rows.max(1),
+    )
 }
 
 // ------------------------------------------------------------ characters
@@ -309,6 +326,17 @@ pub fn draw_blocks(frame: &mut Frame, picture: &RgbaImage, area: Rect, sextants:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_picture_keeps_its_own_size_in_the_middle_of_the_panel() {
+        let small = RgbaImage::new(80, 64);
+        let area = Rect::new(10, 2, 40, 20);
+        // 10 x 16 pixel cells: 8 columns and 4 rows, centred.
+        assert_eq!(own_size_area(&small, area, (10, 16)), Rect::new(26, 10, 8, 4));
+        // A picture bigger than the panel is left to shrink to fit it.
+        let big = RgbaImage::new(2000, 2000);
+        assert_eq!(own_size_area(&big, area, (10, 16)), area);
+    }
 
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |name| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned())

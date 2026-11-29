@@ -395,6 +395,9 @@ pub struct ViewerView {
     pub rendering: bool,
     /// Long text lines wrap onto the next row (F2) instead of being cut.
     pub wrap: bool,
+    /// A picture smaller than the space is shown at its own size, not
+    /// enlarged (the quick view, when the setting is on).
+    pub actual_size: bool,
 }
 
 /// A piece of formatted text.
@@ -807,7 +810,18 @@ fn row_view(
 
 fn quick_view_panel(app: &App, rows: usize) -> PanelView {
     let quick_view = match &app.quick_view {
-        Some(Some(viewer)) => viewer_view(viewer, rows),
+        Some(Some(viewer)) => {
+            let mut view = viewer_view(viewer, rows);
+            if app.context().config.viewer.quick_actual_size && viewer.shows_image() {
+                view.actual_size = true;
+                view.info = format!(
+                    "{}  ·  own size ({})",
+                    view.info,
+                    app.context().keymap.shortcut_text(Action::QuickActualSize)
+                );
+            }
+            view
+        }
         _ => {
             let panel = app.workspace.active();
             let lines = match panel.current_entry() {
@@ -838,6 +852,7 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
                 center: [0.5, 0.5],
                 rendering: false,
                 wrap: false,
+                actual_size: false,
             }
         }
     };
@@ -1047,6 +1062,7 @@ pub fn viewer_view(viewer: &Viewer, rows: usize) -> ViewerView {
         center: [f64::from(viewer.zoom.center.0), f64::from(viewer.zoom.center.1)],
         rendering: viewer.rendering,
         wrap: viewer.wrap,
+        actual_size: false,
     }
 }
 

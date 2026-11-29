@@ -18,6 +18,34 @@ const SPECIAL: i32 = 0x0100_0000;
 const F1: i32 = 0x0100_0030;
 const F24: i32 = 0x0100_0047;
 
+/// `Qt::Key_Dead_Grave` to `Qt::Key_Dead_Longsolidusoverlay`: the dead keys
+/// (a quote on a US-International keyboard) say nothing until the next key.
+const DEAD: std::ops::RangeInclusive<i32> = 0x0100_1250..=0x0100_1263;
+
+/// What a Qt key event types, as key presses.
+///
+/// Most events are one key ([`key_press`]). Text that did not come from one
+/// plain key is typed character by character: a dead key followed by Space
+/// (Qt reports Space with the text `'` or `"`), a composed character, or text
+/// from an input method (Qt reports an unknown key with the text). Without
+/// this, quotes and accents could not be typed in the text dialogs.
+pub fn key_presses(key: i32, text: &str, modifiers: i32) -> Vec<KeyPress> {
+    if DEAD.contains(&key) {
+        return Vec::new();
+    }
+    let held = modifiers & (CONTROL | ALT) != 0;
+    let printable: Vec<char> = text.chars().filter(|c| !c.is_control()).collect();
+    let plain_space = key == 0x20 && text == " ";
+    let own_text = !held
+        && !printable.is_empty()
+        && !plain_space
+        && (key == 0x20 || printable.len() > 1 || !(0x21..SPECIAL).contains(&key));
+    if own_text && key != 0x0100_0000 {
+        return printable.into_iter().map(KeyPress::char).collect();
+    }
+    key_press(key, text, modifiers).into_iter().collect()
+}
+
 /// Converts a Qt key event. Returns `None` for keys the application does not
 /// use, such as a modifier pressed alone.
 pub fn key_press(key: i32, text: &str, modifiers: i32) -> Option<KeyPress> {
@@ -103,6 +131,29 @@ mod tests {
         assert_eq!(chord(0x2b, "+", SHIFT), ("+".into(), Some('+')), "shift is part of +");
         assert_eq!(chord(0xc9, "é", 0), ("É".into(), Some('é')), "letters print uppercase");
         assert_eq!(chord(0x20, " ", 0), ("Space".into(), Some(' ')));
+    }
+
+    fn typed(key: i32, text: &str, modifiers: i32) -> String {
+        key_presses(key, text, modifiers).iter().filter_map(|p| p.text).collect()
+    }
+
+    #[test]
+    fn quotes_and_accents_from_dead_keys_and_input_methods_are_typed() {
+        // A dead key alone types nothing; the Space after it brings the quote.
+        assert_eq!(typed(0x0100_1251, "", 0), "");
+        assert_eq!(typed(0x20, "'", 0), "'");
+        assert_eq!(typed(0x20, "\"", SHIFT), "\"");
+        // An unknown key with text (an input method) and a composed pair.
+        assert_eq!(typed(0, "é", 0), "é");
+        assert_eq!(typed(0x0100_ffff, "`", 0), "`");
+        assert_eq!(typed(0x45, "´e", 0), "´e");
+        // Plain keys are unchanged: Space is a space, Enter and Esc are not text.
+        assert_eq!(typed(0x20, " ", 0), " ");
+        assert_eq!(typed(0x41, "a", 0), "a");
+        assert!(key_presses(0x0100_0004, "\r", 0)[0].text.is_none());
+        assert!(key_presses(0x0100_0000, "\u{1b}", 0)[0].text.is_none());
+        // Ctrl chords stay chords.
+        assert!(key_presses(0x53, "\u{13}", CONTROL)[0].text.is_none());
     }
 
     #[test]

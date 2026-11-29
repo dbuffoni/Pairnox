@@ -511,8 +511,8 @@ impl App {
             format!("{}: delete", key(Action::Delete)),
             format!("{}: pack", key(Action::Pack)),
             format!("{}: rename", key(Action::MultiRename)),
-            "Delete: remove one".to_owned(),
-            "Shift+Delete: empty".to_owned(),
+            "Delete: take out of the basket".to_owned(),
+            "Shift+Delete: empty the basket".to_owned(),
             "Esc: close".to_owned(),
         ]
         .join(crate::hints::SEP);

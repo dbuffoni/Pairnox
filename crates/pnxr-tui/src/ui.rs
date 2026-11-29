@@ -397,9 +397,14 @@ fn fit_end(text: &str, width: usize) -> String {
 }
 
 fn draw_quick_view(frame: &mut Frame, app: &App, area: Rect) {
+    let actual = app.context().config.viewer.quick_actual_size;
     let mut block = Block::bordered().border_style(dim()).title(" Quick view ");
     if let Some(Some(viewer)) = &app.quick_view {
-        let info = viewer.info();
+        let mut info = viewer.info();
+        if actual && viewer.shows_image() {
+            let key = app.context().keymap.shortcut_text(pnxr_config::Action::QuickActualSize);
+            info = format!("{info}  ·  own size ({key})");
+        }
         if !info.is_empty() {
             block = block.title_bottom(Line::styled(format!(" {info} "), dim()));
         }
@@ -407,7 +412,7 @@ fn draw_quick_view(frame: &mut Frame, app: &App, area: Rect) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
     match &app.quick_view {
-        Some(Some(viewer)) => draw_content(frame, viewer, inner),
+        Some(Some(viewer)) => draw_content(frame, viewer, inner, actual),
         _ => frame.render_widget(
             Paragraph::new(Line::styled("Move the cursor to a file to preview it", dim())),
             inner,
@@ -1117,12 +1122,12 @@ fn draw_viewer(frame: &mut Frame, viewer: &Viewer, area: Rect) -> usize {
     }
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    draw_content(frame, viewer, inner);
+    draw_content(frame, viewer, inner, false);
     inner.height as usize
 }
 
 /// Draws what a viewer shows (text, hex, a document or a picture) in `area`.
-fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect) {
+fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect, actual: bool) {
     let page = area.height as usize;
     if let Some(error) = &viewer.error {
         let line = Line::styled(error.clone(), Style::new().fg(Color::Red));
@@ -1135,7 +1140,7 @@ fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect) {
     }
     if viewer.shows_image() {
         match &viewer.image {
-            Some(picture) => draw_image(frame, picture, viewer.zoom, area),
+            Some(picture) => draw_image(frame, picture, viewer.zoom, area, actual),
             None => frame.render_widget(Paragraph::new(Line::styled("drawing…", dim())), area),
         }
         return;
@@ -1208,7 +1213,7 @@ fn rich_style(style: &pnxr_preview::rich::Style) -> Style {
 
 /// Draws the zoomed part of a picture centered in `area` with half-block
 /// characters.
-fn draw_image(frame: &mut Frame, picture: &image::RgbaImage, zoom: Zoom, area: Rect) {
+fn draw_image(frame: &mut Frame, picture: &image::RgbaImage, zoom: Zoom, area: Rect, actual: bool) {
     let (x, y, w, h) = zoom.region(picture.width(), picture.height());
     let cropped;
     let shown = if (w, h) == picture.dimensions() {
@@ -1217,7 +1222,7 @@ fn draw_image(frame: &mut Frame, picture: &image::RgbaImage, zoom: Zoom, area: R
         cropped = image::imageops::crop_imm(picture, x, y, w, h).to_image();
         &cropped
     };
-    if crate::graphics::draw_graphics(frame, shown, area) {
+    if crate::graphics::draw_graphics(frame, shown, area, actual) {
         return;
     }
     let sextants = crate::graphics::mode() == crate::graphics::Mode::Sextants;

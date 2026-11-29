@@ -36,13 +36,37 @@ folders; default: `$PANEL`). The exit status is 0 when everything passed.
 Check the report against what the script should do: a passing run that
 created nothing, or changed files it should not, is still wrong.
 
+## The library
+
+Write new scripts with the library: global functions, synchronous, with
+nothing to import and no `await`. They are all in `pnxr.d.ts` (first part).
+
+```ts
+// Put the photos of the active panel in a folder per year.
+for (const photo of panel.files().filter((f) => ["jpg", "png"].includes(f.ext.toLowerCase()))) {
+  const year = format(photo.modified ?? now(), "YYYY");
+  photo.moveTo(panel.dir(year).make());
+  log(`${photo.name} to ${year}`);
+}
+```
+
+- `panel`, `other` (folders), `selection` (files and folders), `file(path)`,
+  `dir(path)`; a file has `text()`, `lines()`, `json()`, `write()`, `copyTo()`,
+  `moveTo()`, `renameTo()`, `remove()`, `image()`; a folder has `list()`, `files()`,
+  `dirs()`, `all()`, `file()`, `dir()`, `make()`, `copyTo()`, `remove()`.
+- `path.join/basename/dirname/ext/stem`; `today()`, `now()`, `format(date, "YYYY-MM-DD")`.
+- `log`, `warn`, `progress(done, total)`; `slug`, `pad`, `sortBy`, `groupBy`, `unique`; `run`.
+- `pnxr.*` (the older, asynchronous API) still works: scripts and plugins that
+  use it keep running. Do not mix the two styles in one script.
+
 ## Rules of the runtime
 
 - One file, no `import`: there are no modules, no Node or Deno APIs, no
   `fetch`, no network and no processes. Only the standard JavaScript
-  library (ES2022) and the global `pnxr`.
-- Print with `pnxr.print(...)`, not `console.log`.
-- Top-level `await` works. Every file function of `pnxr` returns a promise.
+  library (ES2022), the library above and the global `pnxr`.
+- Print with `log(...)` (or `pnxr.print(...)`), not `console.log`.
+- Top-level `await` works for the older `pnxr.*` functions, which return
+  promises; the library needs none.
 - Locations are strings: local paths (relative to the active panel's
   folder) or URIs (`sftp://host/dir`, `s3://bucket/key`,
   `zip:///a.zip!/inside`). Build them with `pnxr.join`, `pnxr.basename`,
@@ -61,11 +85,13 @@ from `pnxr.args`. In `pnxr test` the script may change everything in the test
 folder.
 
 ```ts
-const [folder = "."] = pnxr.args;
-for (const entry of await pnxr.list(folder)) {
-  if (entry.kind === "file" && entry.size === 0) {
-    await pnxr.remove(entry.path);
-    pnxr.print(`removed ${entry.name}`);
+// Remove the empty files of the folder given after the script's name
+// (the active panel when none is given).
+const folder = pnxr.args[0] ? dir(pnxr.args[0]) : panel;
+for (const f of folder.files()) {
+  if (f.size === 0) {
+    f.remove();
+    log(`removed ${f.name}`);
   }
 }
 ```

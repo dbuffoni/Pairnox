@@ -291,6 +291,9 @@ pub struct ViewerSettings {
     /// How the terminal interface draws pictures (the window is not
     /// affected).
     pub terminal_images: TerminalImages,
+    /// The quick view shows a picture smaller than the panel at its own size
+    /// (centred, never enlarged).
+    pub quick_actual_size: bool,
 }
 
 impl Default for ViewerSettings {
@@ -300,6 +303,7 @@ impl Default for ViewerSettings {
             tab_width: 4,
             hex_above_mib: 64,
             terminal_images: TerminalImages::Auto,
+            quick_actual_size: false,
         }
     }
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.3
+
+Small fixes and the script library.
+
+- **Script library**: synchronous functions with nothing to import (`panel`,
+  `other`, `selection`, `file()`, `dir()`, `path`, `log`, `format`, `slug`,
+  `sortBy`...). `pnxr.*` keeps working; `pnxr ai new` writes with the library.
+- **Quick view**: Shift+F12 (or Settings, Viewer) keeps pictures smaller than
+  the panel at their own size, centred.
+- **Basket**: the footer says what Delete and Shift+Delete do.
+- **Keys typed with dead keys or an input method** (accents, quotes) reach the
+  window in the desktop interface.
+
 ## 0.7.2
 
 Windows fixes, checked on a Windows PC.

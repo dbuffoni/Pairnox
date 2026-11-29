@@ -1240,3 +1240,24 @@ Every command, with all its shortcuts, is in the [command list (F9)](#commands-f
   tmux or screen); otherwise block characters. *Settings, Pictures in the
   terminal* (or the variable `PNXR_IMAGES=kitty|iterm2|sixel|blocks|sextants`)
   forces one; sextants are sharper but need a font that has them.
+
+## Script library (0.7.3)
+
+Scripts can use global, synchronous functions, with nothing to import:
+
+```ts
+for (const photo of panel.files().filter((f) => f.ext === "jpg")) {
+  photo.moveTo(panel.dir(format(photo.modified ?? now(), "YYYY")).make());
+}
+```
+
+`panel`, `other`, `selection`, `file()`, `dir()`, `path`, `log`, `warn`,
+`progress`, `today`, `now`, `format`, `slug`, `pad`, `sortBy`, `groupBy`,
+`unique`, `run`. The older `pnxr.*` functions still work. `pnxr run --types`
+prints all the declarations.
+
+## Quick view: small pictures (0.7.3)
+
+Shift+F12 in the quick view (or Settings, Viewer, *Quick view: keep small
+pictures small*) shows a picture smaller than the panel at its own size,
+centred, instead of stretching it. Larger pictures still shrink to fit.
