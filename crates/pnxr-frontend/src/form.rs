@@ -329,9 +329,11 @@ impl<P> FormDialog<P> {
     /// The keys shown under the form.
     pub fn hint(&self) -> String {
         let mut parts = vec![format!("Enter: {}", self.verb), "Tab: next field".to_owned()];
-        if self.fields.iter().any(|f| {
-            matches!(f.kind, FormKind::Toggle(_) | FormKind::Choice { .. })
-        }) {
+        if self
+            .fields
+            .iter()
+            .any(|f| matches!(f.kind, FormKind::Toggle(_) | FormKind::Choice { .. }))
+        {
             parts.push("Space: toggle".to_owned());
         }
         if self.ai {
