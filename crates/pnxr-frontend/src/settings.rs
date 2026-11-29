@@ -353,8 +353,8 @@ impl Field {
             ),
             Wrap => ("Wrap long lines in the viewer.", "Default: no (long lines scroll sideways)."),
             QuickActualSize => (
-                "Quick view: a picture smaller than the panel is shown at its own size, centred, not enlarged.",
-                "Default: no (small pictures are stretched to fill the panel). Larger pictures still shrink to fit. Shift+F9 switches it in the quick view.",
+                "Quick view: a picture smaller than the panel is shown at its own size, centred, never stretched.",
+                "Default: off (small pictures fill the panel). Larger pictures still shrink to fit. Shift+F12 switches it in the quick view.",
             ),
             TabWidth => ("Spaces a tab stands for in the viewer.", "Between 1 and 16."),
             TerminalImages => (
@@ -418,7 +418,7 @@ impl Field {
             BandwidthLimit => "Bandwidth limit in KiB/s (0: none)",
             Retries => "Retries after network errors",
             Wrap => "Wrap long lines",
-            QuickActualSize => "Quick view: do not enlarge small pictures",
+            QuickActualSize => "Quick view: keep small pictures small",
             TabWidth => "Spaces per tab",
             HexAbove => "Open as hex above (MiB)",
             TerminalImages => "Pictures in the terminal",
