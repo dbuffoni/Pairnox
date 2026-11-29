@@ -99,7 +99,7 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 "  Enter   install the plugin, or update it when a newer one exists",
                 "  Del     uninstall it (its permissions are forgotten)",
                 "  Ctrl+A  write the prompt that has another AI write a plugin for you",
-                "  F5      look for new versions     F7  the repositories",
+                "  F5      look for new versions     F7  the repositories (add or remove)",
                 "",
                 "Installed shows in blue; Official plugins come from Pairnox's own list.",
             ],

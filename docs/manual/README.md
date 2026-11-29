@@ -248,7 +248,6 @@ default; the destination can be edited before you confirm.
 | F6 | Move |
 | F2 | Rename |
 | Shift+F2 | Rename many files with a template ([below](#renaming-many-files)) |
-| F9, Files/Multi-rename with AI… | Describe the new names; Claude writes the rule ([below](#renaming-many-files)) |
 | F7 | New folder |
 | F8 or Delete | Delete (to the recycle bin when there is one) |
 | Shift+F8 | Delete permanently |
@@ -334,7 +333,7 @@ marks it `(already exists)` and nothing is renamed at all, so a rename never
 replaces a file or stops halfway. Swapping names (`a` ↔ `b`) and changing
 only the letter case are fine.
 
-**F9, Files/Multi-rename with AI…** asks how the names should change, in
+In the multi-rename form, **Ctrl+A** asks how the names should change, in
 your words ("date first, as YYYY-MM-DD"). Claude writes the rule (template,
 find and replace or regular expression, letter case, counter) from the file
 names only, using your Anthropic API key; the same preview then shows the
@@ -1145,7 +1144,6 @@ on the settings screen (Ctrl+,).
 | F6 | Move |
 | F2 | Rename |
 | Shift+F2 | Multi-rename (with a preview) |
-| (F9 only) | Multi-rename with AI |
 | F7 | New folder |
 | F8, Delete | Delete (to trash) |
 | Shift+F8, Shift+Delete | Delete permanently |
@@ -1241,3 +1239,30 @@ Every command, with all its shortcuts, is in the [command list (F9)](#commands-f
   tmux or screen); otherwise block characters. *Settings, Pictures in the
   terminal* (or the variable `PNXR_IMAGES=kitty|iterm2|sixel|blocks|sextants`)
   forces one; sextants are sharper but need a font that has them.
+
+
+## Scripts and the script library (0.7.3)
+
+Settings, **Scripts…** lists your scripts with their title, what they do and
+their key. Enter runs, F4 edits (title, description, key, the code in your
+editor, a test on sample files), Ins starts a new one, Del moves it to
+`.deleted`, Ctrl+A asks the AI to write one.
+
+Scripts use global, synchronous functions, with nothing to import:
+
+```ts
+for (const photo of panel.files().filter((f) => f.ext === "jpg")) {
+  photo.moveTo(panel.dir(format(photo.modified ?? now(), "YYYY")).make());
+}
+```
+
+`panel`, `other`, `selection`, `file()`, `dir()`, `path`, `log`, `warn`,
+`progress`, `today`, `now`, `format`, `slug`, `pad`, `sortBy`, `groupBy`,
+`unique`, `run`. The older `pnxr.*` functions still work. `pnxr run --types`
+prints all the declarations.
+
+## Plugins (0.7.3)
+
+Settings, **Plugins…**: Enter installs or updates (the window stays open), Del
+uninstalls, Ctrl+A writes a prompt you can give any AI to have it write a plugin
+(copy it or save it to a file). Installed plugins are marked in blue.

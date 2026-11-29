@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.3
+
+Forms, the AI window, scripts and plugins in one place.
+
+- **Search and Select by mask are forms** (Ctrl+F2, + and -): one field per
+  thing (name, text, sizes, ages), toggles for regular expressions, case and
+  archives, mistakes shown under their field, Ctrl+S saves a search. The old
+  `re:` and `has:` words still work.
+- **Multi-rename is one form**: template, find and replace, regular
+  expression, letter case, counter, ready-made rules, live preview. Ctrl+A asks
+  the AI to fill the rule (the separate "Multi-rename with AI" command is gone).
+- **One small window asks the AI** (Ctrl+A in forms and lists): Generate when
+  there is nothing yet, Refine or Redo when there is.
+- **Scripts window** (Settings, Scripts…): title, description and key of every
+  script; new, edit (title, description, key, code in your editor, test in a
+  sandbox), run, delete (moved to `.deleted`), Ctrl+A writes one with the AI.
+  The command list shows the titles.
+- **Plugins window**: `Installed` in blue, install and update keep the window
+  open, intro line, F1, Ctrl+A writes the prompt to give another AI (copy or
+  save). Plugin commands are marked `(P)` in the command list.
+- **Script library**: synchronous functions with nothing to import (`panel`,
+  `selection`, `file()`, `dir()`, `path`, `log`, `format`, `slug`, `sortBy`...).
+  `pnxr.*` keeps working. The AI writes with it and comments the code.
+- **Quick view**: Shift+F12 keeps small pictures at their own size; a folder
+  shows how many files and folders it holds; the basket opens after "add all"
+  from search results.
+- **Keys typed with dead keys or an input method** (accents) reach the window.
+- Removed: the native "Generate random files" (use the `random-file` plugin).
+  HEIC is decoded in pure Rust.
+
 ## 0.7.2
 
 Windows fixes, checked on a Windows PC.

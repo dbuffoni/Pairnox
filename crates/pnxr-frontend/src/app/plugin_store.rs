@@ -49,7 +49,7 @@ fn store_dialog(items: Vec<String>, rows: Vec<StoreRow>) -> ChooseDialog {
     let mut dialog = ChooseDialog::new("Plugins", items, ChoosePurpose::PluginStore(rows));
     dialog.footer = crate::hints::list(
         "install or update",
-        &["Del: uninstall", "Ctrl+A: ask the AI", "F5: refresh", "F7: repositories", "F1: help"],
+        &["Del: uninstall", "Ctrl+A: ask the AI", "F1: help"],
         "close",
     );
     dialog.intro = vec![
