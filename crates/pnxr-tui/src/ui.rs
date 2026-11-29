@@ -1186,7 +1186,7 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
     let height = if filtering {
         (area.height * 7 / 10).max(8).min(room)
     } else {
-        (visual.len() as u16 + 3).clamp(5, room)
+        (visual.len() as u16 + dialog.intro.len() as u16 + 3).clamp(5, room)
     };
     let rect = centered(area, width, height);
     frame.render_widget(Clear, rect);
@@ -1196,7 +1196,8 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
         .title_bottom(Line::styled(format!(" {footer} "), dim()));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
-    let rows = inner.height as usize;
+    let intro = dialog.intro.len().min(inner.height.saturating_sub(2) as usize);
+    let rows = (inner.height as usize).saturating_sub(intro);
     // Scrolling is by visual row: the cursor's item stays in view.
     let last_of_cursor = visual.iter().rposition(|(i, _)| *i == dialog.cursor).unwrap_or(0);
     let offset = (last_of_cursor + 1).saturating_sub(rows);
@@ -1209,12 +1210,39 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
             .take(rows)
             .map(|(i, item)| {
                 let text = fit(item, inner.width as usize);
-                if *i == dialog.cursor { Line::styled(text, highlight()) } else { Line::raw(text) }
+                if *i == dialog.cursor {
+                    Line::styled(text, highlight())
+                } else if matches!(dialog.purpose, ChoosePurpose::PluginStore(_)) {
+                    installed_marked(&text)
+                } else {
+                    Line::raw(text)
+                }
             })
             .collect()
     };
-    frame.render_widget(Paragraph::new(lines), inner);
+    let mut all: Vec<Line> =
+        dialog.intro.iter().take(intro).map(|l| Line::styled(l.clone(), dim())).collect();
+    all.extend(lines);
+    frame.render_widget(Paragraph::new(all), inner);
     rows
+}
+
+/// A plugin row with its `Installed` flag in blue.
+fn installed_marked(text: &str) -> Line<'static> {
+    match text.find("Installed") {
+        Some(at) => {
+            let end = at + "Installed".len();
+            Line::from(vec![
+                Span::raw(text[..at].to_owned()),
+                Span::styled(
+                    "Installed",
+                    Style::new().fg(Color::LightBlue).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(text[end..].to_owned()),
+            ])
+        }
+        None => Line::raw(text.to_owned()),
+    }
 }
 
 /// Draws the full-screen viewer; returns its page height.

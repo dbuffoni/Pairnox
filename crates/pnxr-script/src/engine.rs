@@ -10,8 +10,8 @@ use pnxr_vfs::ProviderRegistry;
 
 use crate::{Invocation, Output, Permissions, ScriptError, ops};
 
-/// The JavaScript that defines the `pnxr` global.
-const SDK: &str = include_str!("../js/sdk.js");
+/// The JavaScript that defines the `pnxr` global and the script library.
+const SDK: &str = concat!(include_str!("../js/sdk.js"), "\n", include_str!("../js/library.js"));
 
 /// How to run a script.
 pub struct ScriptOptions {

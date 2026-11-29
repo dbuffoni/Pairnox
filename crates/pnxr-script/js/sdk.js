@@ -75,6 +75,7 @@
   };
   Object.freeze(pnxr);
   Object.defineProperty(globalThis, "pnxr", { value: pnxr, enumerable: true });
-  // Scripts see `pnxr`, not the runtime's internals.
-  delete globalThis.Deno;
+  // The library (library.js) is built from the same operations, then hides
+  // them: scripts see `pnxr` and the library, not the runtime's internals.
+  Object.defineProperty(globalThis, "__pnxr", { value: { ops, text }, configurable: true });
 })(globalThis);

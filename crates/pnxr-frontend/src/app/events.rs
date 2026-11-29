@@ -384,6 +384,9 @@ impl App {
                 self.ai_script_done(file, result, back)
             }
             AppEvent::PluginStore { rows, problems } => self.show_plugin_store(rows, problems),
+            AppEvent::PluginInstalled { message, error, cursor } => {
+                self.plugin_installed(message, error, cursor)
+            }
             AppEvent::PluginRepoChecked { repository, result } => {
                 self.plugin_repo_checked(repository, result)
             }

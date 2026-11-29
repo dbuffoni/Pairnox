@@ -411,6 +411,35 @@ async fn the_scripts_window_lists_creates_edits_and_deletes() {
 
 #[cfg(feature = "scripting")]
 #[tokio::test]
+async fn the_plugins_window_flags_installed_ones_and_stays_open() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::RunScript);
+    h.key("Down");
+    h.key("Enter");
+    let row = pnxr_tui::StoreRow {
+        name: "hello".into(),
+        selector: "hello@official".into(),
+        installed: Some("1.0.0".into()),
+        update: false,
+    };
+    h.app.handle_event(AppEvent::PluginStore {
+        rows: vec![("Official   hello 1.0.0  Installed  Says hello".into(), row)],
+        problems: Vec::new(),
+    });
+    let screen = h.screen();
+    assert!(screen.contains("Installed  Says hello"), "{screen}");
+    assert!(!screen.contains("[installed"), "no bracketed version: {screen}");
+    assert!(screen.contains("the window stays open"), "the intro line: {screen}");
+    // Enter on an installed plugin that is up to date changes nothing and keeps the window.
+    h.key("Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Choose(_))));
+    assert!(h.status().contains("up to date"), "{}", h.status());
+    h.key("F1");
+    assert!(h.screen().contains("Installed shows in blue"));
+}
+
+#[cfg(feature = "scripting")]
+#[tokio::test]
 async fn the_plugins_window_offers_a_prompt_for_another_ai() {
     let mut h = Harness::new().await;
     h.app.perform(Action::RunScript);

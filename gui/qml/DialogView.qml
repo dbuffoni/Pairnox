@@ -739,6 +739,12 @@ Item {
                 return widest + 48
             }
             width: Math.min(maxWidth, Math.max(theme.width * 0.6, 560, wanted))
+            Lines {
+                visible: dialogs.view.intro.length > 0
+                model: dialogs.view.intro
+                fixed: false
+                room: chooseBox.width - 48
+            }
             CursorList {
                 fixed: true
                 keepsSize: dialogs.view.keeps_size

@@ -49,9 +49,13 @@ fn store_dialog(items: Vec<String>, rows: Vec<StoreRow>) -> ChooseDialog {
     let mut dialog = ChooseDialog::new("Plugins", items, ChoosePurpose::PluginStore(rows));
     dialog.footer = crate::hints::list(
         "install or update",
-        &["Del: uninstall", "F5: refresh", "F7: repositories"],
+        &["Del: uninstall", "Ctrl+A: ask the AI", "F5: refresh", "F7: repositories", "F1: help"],
         "close",
     );
+    dialog.intro = vec![
+        "Plugins add commands, columns and previews. Enter installs or updates the one".into(),
+        "under the cursor; the window stays open.".into(),
+    ];
     dialog
 }
 
@@ -94,13 +98,25 @@ mod live {
     }
 
     fn line(row: &Row) -> String {
-        let state = row.state();
-        let state = if state.is_empty() { String::new() } else { format!("  [{state}]") };
+        let state = state_text(row);
         let origin = if row.entry.official { "Official" } else { "Unofficial" };
         format!(
             "{:<10} {} {}{state}  {}",
             origin, row.entry.name, row.entry.version, row.entry.description
         )
+    }
+
+    /// What follows the name: `Installed`, `Installed, update 1.2`, or what
+    /// stops the plugin from being installed.
+    fn state_text(row: &Row) -> String {
+        if row.entry.needs_newer {
+            return "  requires a newer Pairnox".into();
+        }
+        match (&row.installed, row.update) {
+            (Some(_), true) => format!("  Installed, update {}", row.entry.version),
+            (Some(_), false) => "  Installed".into(),
+            (None, _) => String::new(),
+        }
     }
 
     fn to_row(row: &Row) -> StoreRow {
@@ -259,7 +275,11 @@ impl App {
             items.extend(message_rows("F7 shows the repositories, F5 tries again"));
         }
         let rows = rows.into_iter().map(|(_, r)| r).collect();
-        self.overlay = Some(Overlay::Choose(store_dialog(items, rows)));
+        let mut dialog = store_dialog(items, rows);
+        if let Some(cursor) = self.plugin_store_cursor.take() {
+            dialog.move_cursor(cursor as isize);
+        }
+        self.overlay = Some(Overlay::Choose(dialog));
     }
 
     /// Enter on a row of the plugin list.
@@ -278,14 +298,27 @@ impl App {
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
             match result {
-                Ok(message) => {
-                    AppEvent::TaskDone { message, error: false, reload: false, focus: None }
-                }
-                Err(message) => {
-                    AppEvent::TaskDone { message, error: true, reload: false, focus: None }
-                }
+                Ok(message) => AppEvent::PluginInstalled { message, error: false, cursor },
+                Err(message) => AppEvent::PluginInstalled { message, error: true, cursor },
             }
         });
+    }
+
+    /// An install or update ended: the list is loaded again, with the
+    /// cursor where it was, and the result is on the status line.
+    pub(super) fn plugin_installed(&mut self, message: String, error: bool, cursor: usize) {
+        self.apply_key_overrides();
+        self.plugin_store_cursor = Some(cursor);
+        if error {
+            self.set_error(message.clone());
+        } else {
+            self.set_status(message.clone());
+        }
+        if matches!(&self.overlay, Some(Overlay::Choose(d))
+            if matches!(d.purpose, ChoosePurpose::PluginStore(_)))
+        {
+            self.open_plugin_store(false);
+        }
     }
 
     /// Keys of the plugin list and the repository list; `None` when the key
@@ -301,6 +334,11 @@ impl App {
                 _ if press.chord.ctrl && press.chord.key == Key::Char('a') => {
                     self.open_plugin_prompt();
                     Some(false)
+                }
+                Some(Key::Enter) => {
+                    let rows = rows.clone();
+                    self.plugin_store_chosen(&rows, dialog.cursor);
+                    Some(true)
                 }
                 Some(Key::F(5)) => {
                     self.open_plugin_store(true);

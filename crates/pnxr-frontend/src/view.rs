@@ -282,6 +282,8 @@ pub enum OverlayView {
         /// A row too long for the window goes on to the next line (a plugin
         /// description) instead of losing its middle (a path).
         wrap: bool,
+        /// Lines above the list.
+        intro: Vec<String>,
     },
     /// Information to read.
     Message {
@@ -1026,6 +1028,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
                 dialog.purpose,
                 crate::ChoosePurpose::PluginStore(_) | crate::ChoosePurpose::MessageLog(_)
             ),
+            intro: dialog.intro.clone(),
         },
         Overlay::Message(dialog) => OverlayView::Message {
             title: dialog.title.clone(),

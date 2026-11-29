@@ -54,7 +54,7 @@ pub mod view;
 pub mod viewer;
 
 pub use app::{
-    App, AppEvent, ColumnCells, ColumnHead, External, PickMode, Status, display_location,
+    App, AppEvent, ColumnCells, ColumnHead, External, PickMode, Status, StoreRow, display_location,
     resolve_location, side_index,
 };
 pub use dialogs::{

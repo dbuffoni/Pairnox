@@ -204,6 +204,15 @@ pub enum AppEvent {
         /// What went wrong with some repositories.
         problems: Vec<String>,
     },
+    /// A plugin was installed or updated (or that failed).
+    PluginInstalled {
+        /// What happened.
+        message: String,
+        /// It failed.
+        error: bool,
+        /// The row it was done on.
+        cursor: usize,
+    },
     /// A plugin repository to add was checked.
     PluginRepoChecked {
         /// The repository.
@@ -246,6 +255,7 @@ impl AppEvent {
                 | AppEvent::Rendered { .. }
                 | AppEvent::ScriptDone { .. }
                 | AppEvent::PluginStore { .. }
+                | AppEvent::PluginInstalled { .. }
                 | AppEvent::PluginRepoChecked { .. }
                 | AppEvent::AiRenameDone { .. }
                 | AppEvent::AiScriptDone { .. }
@@ -440,6 +450,8 @@ pub struct App {
     pub basket: Vec<VfsPath>,
     /// Text waiting to go to the system clipboard.
     clipboard: Option<String>,
+    /// The row of the plugin list to go back to after an install.
+    plugin_store_cursor: Option<usize>,
     /// The messages the status line showed, oldest first.
     pub(crate) messages: Vec<message_log::LogLine>,
     /// Where the terminal interface writes the folder it ends in.
@@ -789,6 +801,7 @@ impl App {
         let mut app = App {
             basket: Vec::new(),
             clipboard: None,
+            plugin_store_cursor: None,
             messages: Vec::new(),
             cwd_file: None,
             password_declined: HashSet::new(),

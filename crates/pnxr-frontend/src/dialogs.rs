@@ -700,6 +700,8 @@ pub struct ChooseDialog {
     pub footer: String,
     /// What was typed to filter the rows, for lists that filter.
     pub query: Option<String>,
+    /// Lines above the list that say what it is.
+    pub intro: Vec<String>,
 }
 
 impl ChooseDialog {
@@ -712,6 +714,7 @@ impl ChooseDialog {
             purpose,
             footer: crate::hints::list("choose", &[], "cancel"),
             query: None,
+            intro: Vec::new(),
         }
     }
 

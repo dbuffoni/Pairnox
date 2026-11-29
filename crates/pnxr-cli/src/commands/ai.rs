@@ -290,9 +290,10 @@ mod engine {
              Answer with `summary` (one or two sentences for the user on what it does and any \
              limits) and `files`:\n\
              - for a script: one file, a short kebab-case name ending in .ts \
-             (e.g. `sort-photos.ts`). It runs from the command list on the active panel: read \
-             `pnxr.context` (panel folder, other folder, selection) when it is not null, and \
-             fall back to `pnxr.args[0]` as the folder otherwise.\n\
+             (e.g. `sort-photos.ts`). It runs from the command list on the active panel: use the library (`panel`, \
+             `other`, `selection`, `file()`, `dir()`: synchronous, no `await`, no import) and \
+             not the older asynchronous `pnxr.*` functions; `pnxr.args[0]` is a folder given \
+             on the command line.\n\
              - for a plugin: `plugin.json` and its script (`main.ts`); ask in the manifest \
              only for `$PANEL`, `$OTHER` or `$SELECTION`, and give every command a \
              \"short\" name of at most 8 characters for the bottom bar.\n\
@@ -303,7 +304,7 @@ mod engine {
              `// key: <chord>`. When the request cannot be done with the API below, answer \
              with no files and say why in `summary`.\n\
              Paths are relative, without folders other than the plugin's own. Use only the \
-             `pnxr` API below and standard JavaScript. Print a short line about what was done.\n\n\
+             library and `pnxr` API below and standard JavaScript. Print a short line about what was done.\n\n\
              <guide>\n{}\n</guide>\n\n<api file=\"pnxr.d.ts\">\n{}\n</api>",
             pnxr_script::GUIDE,
             pnxr_script::TYPES

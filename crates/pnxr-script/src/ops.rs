@@ -91,6 +91,17 @@ deno_core::extension!(
         op_pnxr_remove,
         op_pnxr_copy,
         op_pnxr_run,
+        op_sync_list,
+        op_sync_stat,
+        op_sync_exists,
+        op_sync_read_text,
+        op_sync_image_hash,
+        op_sync_write_text,
+        op_sync_mkdir,
+        op_sync_rename,
+        op_sync_remove,
+        op_sync_copy,
+        op_sync_run,
     ],
     options = { state: ScriptState },
     state = |op_state, options| op_state.put(options.state),
@@ -183,22 +194,52 @@ fn locate(
     text: &str,
     access: Access,
 ) -> Result<(Arc<ProviderRegistry>, VfsPath), JsErrorBox> {
-    let state = state.borrow();
+    locate_in(&state.borrow(), text, access)
+}
+
+/// [`locate`] for an op that has the state itself.
+fn locate_in(
+    state: &OpState,
+    text: &str,
+    access: Access,
+) -> Result<(Arc<ProviderRegistry>, VfsPath), JsErrorBox> {
     let script = state.borrow::<ScriptState>();
     let path = resolve(&script.base, text)?;
     script.permissions.check(&path, access).map_err(|e| JsErrorBox::new("PermissionDenied", e))?;
     Ok((script.registry.clone(), path))
 }
 
-/// The provider and checked path for `text`.
-async fn open(
-    state: &Rc<RefCell<OpState>>,
-    text: &str,
-    access: Access,
-) -> Result<(Arc<dyn Provider>, VfsPath), JsErrorBox> {
-    let (registry, path) = locate(state, text, access)?;
-    let provider = registry.provider_for(&path).await.map_err(vfs_error)?;
-    Ok((provider, path))
+/// The runtime that drives the work of the synchronous functions: the
+/// script's own runtime is stopped while the script waits, so network
+/// providers need another one.
+fn runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("pnxr-script-io")
+            .enable_all()
+            .build()
+            .expect("the runtime of the script functions")
+    })
+}
+
+/// Runs `work` on [`runtime`] and waits for it: what a synchronous function
+/// of the library does.
+fn block<T: Send + 'static>(work: impl std::future::Future<Output = T> + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    runtime().spawn(async move {
+        let _ = sender.send(work.await);
+    });
+    receiver.recv().expect("the runtime of the script functions stopped")
+}
+
+/// The provider for an already checked path.
+async fn provider_of(
+    registry: &ProviderRegistry,
+    path: &VfsPath,
+) -> Result<Arc<dyn Provider>, JsErrorBox> {
+    registry.provider_for(path).await.map_err(vfs_error)
 }
 
 #[op2]
@@ -224,34 +265,31 @@ fn op_pnxr_print(state: &mut OpState, #[string] text: &str) {
     (state.borrow::<ScriptState>().output)(text);
 }
 
-#[op2]
-#[serde]
-async fn op_pnxr_list(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
+// Each function of the API is written once, as an `…_impl` that works on a
+// checked location. The asynchronous op (`pnxr.list`, kept for old scripts and
+// plugins) awaits it; the synchronous op (the library: `dir().list()`)
+// waits for it on its own runtime.
+
+async fn list_impl(
+    registry: Arc<ProviderRegistry>,
+    path: VfsPath,
 ) -> Result<Vec<ScriptEntry>, JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Read).await?;
+    let provider = provider_of(&registry, &path).await?;
     let entries = collect_listing(provider.as_ref(), &path).await.map_err(vfs_error)?;
     Ok(entries.iter().map(|entry| ScriptEntry::new(entry, &path.join(&entry.name))).collect())
 }
 
-#[op2]
-#[serde]
-async fn op_pnxr_stat(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
+async fn stat_impl(
+    registry: Arc<ProviderRegistry>,
+    path: VfsPath,
 ) -> Result<ScriptEntry, JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Read).await?;
+    let provider = provider_of(&registry, &path).await?;
     let entry = provider.stat(&path).await.map_err(vfs_error)?;
     Ok(ScriptEntry::new(&entry, &path))
 }
 
-#[op2]
-async fn op_pnxr_exists(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
-) -> Result<bool, JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Read).await?;
+async fn exists_impl(registry: Arc<ProviderRegistry>, path: VfsPath) -> Result<bool, JsErrorBox> {
+    let provider = provider_of(&registry, &path).await?;
     match provider.stat(&path).await {
         Ok(_) => Ok(true),
         Err(VfsError::NotFound(_)) => Ok(false),
@@ -259,13 +297,11 @@ async fn op_pnxr_exists(
     }
 }
 
-#[op2]
-#[string]
-async fn op_pnxr_read_text(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
+async fn read_text_impl(
+    registry: Arc<ProviderRegistry>,
+    path: VfsPath,
 ) -> Result<String, JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Read).await?;
+    let provider = provider_of(&registry, &path).await?;
     let reader = provider.read(&path, 0).await.map_err(vfs_error)?;
     let mut data = Vec::new();
     let mut limited = reader.take(READ_TEXT_LIMIT + 1);
@@ -276,14 +312,11 @@ async fn op_pnxr_read_text(
     String::from_utf8(data).map_err(|_| JsErrorBox::type_error(format!("{path}: not UTF-8 text")))
 }
 
-/// The perceptual hash of a picture (`null` when it is not one, or a flat one).
-#[op2]
-#[serde]
-async fn op_pnxr_image_hash(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
+async fn image_hash_impl(
+    registry: Arc<ProviderRegistry>,
+    path: VfsPath,
 ) -> Result<Option<crate::imagehash::ImageInfo>, JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Read).await?;
+    let provider = provider_of(&registry, &path).await?;
     let entry = provider.stat(&path).await.map_err(vfs_error)?;
     let size = entry.size;
     if size > crate::imagehash::PICTURE_LIMIT {
@@ -312,27 +345,12 @@ async fn op_pnxr_image_hash(
     Ok(info)
 }
 
-#[op2]
-async fn op_pnxr_write_text(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
-    #[string] text: String,
+async fn write_impl(
+    registry: Arc<ProviderRegistry>,
+    path: VfsPath,
+    bytes: Vec<u8>,
 ) -> Result<(), JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Write).await?;
-    let options = WriteOptions { size_hint: Some(text.len() as u64), ..WriteOptions::truncate() };
-    let mut sink = provider.write(&path, options).await.map_err(vfs_error)?;
-    let io = |e| vfs_error(VfsError::from_io(&path, e));
-    sink.write_all(text.as_bytes()).await.map_err(io)?;
-    sink.shutdown().await.map_err(io)
-}
-
-#[op2]
-async fn op_pnxr_write_bytes(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
-    #[buffer(copy)] bytes: Vec<u8>,
-) -> Result<(), JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Write).await?;
+    let provider = provider_of(&registry, &path).await?;
     let options = WriteOptions { size_hint: Some(bytes.len() as u64), ..WriteOptions::truncate() };
     let mut sink = provider.write(&path, options).await.map_err(vfs_error)?;
     let io = |e| vfs_error(VfsError::from_io(&path, e));
@@ -340,23 +358,17 @@ async fn op_pnxr_write_bytes(
     sink.shutdown().await.map_err(io)
 }
 
-#[op2]
-async fn op_pnxr_mkdir(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
-) -> Result<(), JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Write).await?;
+async fn mkdir_impl(registry: Arc<ProviderRegistry>, path: VfsPath) -> Result<(), JsErrorBox> {
+    let provider = provider_of(&registry, &path).await?;
     provider.create_dir(&path).await.map_err(vfs_error)
 }
 
-#[op2]
-async fn op_pnxr_rename(
-    state: Rc<RefCell<OpState>>,
-    #[string] from: String,
-    #[string] to: String,
+async fn rename_impl(
+    registry: Arc<ProviderRegistry>,
+    from: VfsPath,
+    to: VfsPath,
 ) -> Result<(), JsErrorBox> {
-    let (provider, from) = open(&state, &from, Access::Write).await?;
-    let (_, to) = locate(&state, &to, Access::Write)?;
+    let provider = provider_of(&registry, &from).await?;
     if from.provider_key() != to.provider_key() {
         return Err(JsErrorBox::type_error(format!(
             "{from} and {to} are in different locations: use copy, then remove"
@@ -365,12 +377,8 @@ async fn op_pnxr_rename(
     provider.rename(&from, &to).await.map_err(vfs_error)
 }
 
-#[op2]
-async fn op_pnxr_remove(
-    state: Rc<RefCell<OpState>>,
-    #[string] path: String,
-) -> Result<(), JsErrorBox> {
-    let (provider, path) = open(&state, &path, Access::Write).await?;
+async fn remove_impl(registry: Arc<ProviderRegistry>, path: VfsPath) -> Result<(), JsErrorBox> {
+    let provider = provider_of(&registry, &path).await?;
     let entry = provider.stat(&path).await.map_err(vfs_error)?;
     let removed = if entry.is_dir() {
         provider.remove_dir(&path).await
@@ -380,20 +388,12 @@ async fn op_pnxr_remove(
     removed.map_err(vfs_error)
 }
 
-#[op2]
-#[serde]
-async fn op_pnxr_copy(
-    state: Rc<RefCell<OpState>>,
-    #[serde] sources: Vec<String>,
-    #[string] destination: String,
-    #[string] conflict: String,
+async fn copy_impl(
+    registry: Arc<ProviderRegistry>,
+    paths: Vec<VfsPath>,
+    destination: VfsPath,
+    conflict: ConflictPolicy,
 ) -> Result<CopyReport, JsErrorBox> {
-    let conflict: ConflictPolicy = conflict_policy(&conflict)?;
-    let mut paths = Vec::new();
-    for source in &sources {
-        paths.push(locate(&state, source, Access::Read)?.1);
-    }
-    let (registry, destination) = locate(&state, &destination, Access::Write)?;
     let plan = plan_copy(&registry, &paths, &destination, PlanOptions::default())
         .await
         .map_err(vfs_error)?;
@@ -412,6 +412,222 @@ async fn op_pnxr_copy(
         failed,
         bytes: report.bytes as f64,
     })
+}
+
+/// The checked locations of a copy: the sources and the destination.
+fn copy_locations(
+    state: &OpState,
+    sources: &[String],
+    destination: &str,
+) -> Result<(Arc<ProviderRegistry>, Vec<VfsPath>, VfsPath), JsErrorBox> {
+    let mut paths = Vec::new();
+    for source in sources {
+        paths.push(locate_in(state, source, Access::Read)?.1);
+    }
+    let (registry, destination) = locate_in(state, destination, Access::Write)?;
+    Ok((registry, paths, destination))
+}
+
+// ---- the asynchronous ops (`pnxr.list(…)` and the rest)
+
+#[op2]
+#[serde]
+async fn op_pnxr_list(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+) -> Result<Vec<ScriptEntry>, JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Read)?;
+    list_impl(registry, path).await
+}
+
+#[op2]
+#[serde]
+async fn op_pnxr_stat(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+) -> Result<ScriptEntry, JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Read)?;
+    stat_impl(registry, path).await
+}
+
+#[op2]
+async fn op_pnxr_exists(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+) -> Result<bool, JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Read)?;
+    exists_impl(registry, path).await
+}
+
+#[op2]
+#[string]
+async fn op_pnxr_read_text(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+) -> Result<String, JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Read)?;
+    read_text_impl(registry, path).await
+}
+
+/// The perceptual hash of a picture (`null` when it is not one, or a flat one).
+#[op2]
+#[serde]
+async fn op_pnxr_image_hash(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+) -> Result<Option<crate::imagehash::ImageInfo>, JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Read)?;
+    image_hash_impl(registry, path).await
+}
+
+#[op2]
+async fn op_pnxr_write_text(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+    #[string] text: String,
+) -> Result<(), JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Write)?;
+    write_impl(registry, path, text.into_bytes()).await
+}
+
+#[op2]
+async fn op_pnxr_write_bytes(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+    #[buffer(copy)] bytes: Vec<u8>,
+) -> Result<(), JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Write)?;
+    write_impl(registry, path, bytes).await
+}
+
+#[op2]
+async fn op_pnxr_mkdir(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+) -> Result<(), JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Write)?;
+    mkdir_impl(registry, path).await
+}
+
+#[op2]
+async fn op_pnxr_rename(
+    state: Rc<RefCell<OpState>>,
+    #[string] from: String,
+    #[string] to: String,
+) -> Result<(), JsErrorBox> {
+    let (registry, from) = locate(&state, &from, Access::Write)?;
+    let (_, to) = locate(&state, &to, Access::Write)?;
+    rename_impl(registry, from, to).await
+}
+
+#[op2]
+async fn op_pnxr_remove(
+    state: Rc<RefCell<OpState>>,
+    #[string] path: String,
+) -> Result<(), JsErrorBox> {
+    let (registry, path) = locate(&state, &path, Access::Write)?;
+    remove_impl(registry, path).await
+}
+
+#[op2]
+#[serde]
+async fn op_pnxr_copy(
+    state: Rc<RefCell<OpState>>,
+    #[serde] sources: Vec<String>,
+    #[string] destination: String,
+    #[string] conflict: String,
+) -> Result<CopyReport, JsErrorBox> {
+    let conflict = conflict_policy(&conflict)?;
+    let (registry, paths, destination) = copy_locations(&state.borrow(), &sources, &destination)?;
+    copy_impl(registry, paths, destination, conflict).await
+}
+
+// ---- the synchronous ops of the library (`list()`, `file(…).text()`, …)
+
+#[op2]
+#[serde]
+fn op_sync_list(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<Vec<ScriptEntry>, JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Read)?;
+    block(list_impl(registry, path))
+}
+
+#[op2]
+#[serde]
+fn op_sync_stat(state: &mut OpState, #[string] path: String) -> Result<ScriptEntry, JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Read)?;
+    block(stat_impl(registry, path))
+}
+
+#[op2(fast)]
+fn op_sync_exists(state: &mut OpState, #[string] path: String) -> Result<bool, JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Read)?;
+    block(exists_impl(registry, path))
+}
+
+#[op2]
+#[string]
+fn op_sync_read_text(state: &mut OpState, #[string] path: String) -> Result<String, JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Read)?;
+    block(read_text_impl(registry, path))
+}
+
+#[op2]
+#[serde]
+fn op_sync_image_hash(
+    state: &mut OpState,
+    #[string] path: String,
+) -> Result<Option<crate::imagehash::ImageInfo>, JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Read)?;
+    block(image_hash_impl(registry, path))
+}
+
+#[op2(fast)]
+fn op_sync_write_text(
+    state: &mut OpState,
+    #[string] path: String,
+    #[string] text: String,
+) -> Result<(), JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Write)?;
+    block(write_impl(registry, path, text.into_bytes()))
+}
+
+#[op2(fast)]
+fn op_sync_mkdir(state: &mut OpState, #[string] path: String) -> Result<(), JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Write)?;
+    block(mkdir_impl(registry, path))
+}
+
+#[op2(fast)]
+fn op_sync_rename(
+    state: &mut OpState,
+    #[string] from: String,
+    #[string] to: String,
+) -> Result<(), JsErrorBox> {
+    let (registry, from) = locate_in(state, &from, Access::Write)?;
+    let (_, to) = locate_in(state, &to, Access::Write)?;
+    block(rename_impl(registry, from, to))
+}
+
+#[op2(fast)]
+fn op_sync_remove(state: &mut OpState, #[string] path: String) -> Result<(), JsErrorBox> {
+    let (registry, path) = locate_in(state, &path, Access::Write)?;
+    block(remove_impl(registry, path))
+}
+
+#[op2]
+#[serde]
+fn op_sync_copy(
+    state: &mut OpState,
+    #[serde] sources: Vec<String>,
+    #[string] destination: String,
+    #[string] conflict: String,
+) -> Result<CopyReport, JsErrorBox> {
+    let conflict = conflict_policy(&conflict)?;
+    let (registry, paths, destination) = copy_locations(state, &sources, &destination)?;
+    block(copy_impl(registry, paths, destination, conflict))
 }
 
 /// A conflict policy by its name in the API.
@@ -449,20 +665,40 @@ async fn op_pnxr_run(
     #[serde] args: Vec<String>,
     #[string] cwd: Option<String>,
 ) -> Result<RunReport, JsErrorBox> {
-    let (base, allowed) = {
-        let state = state.borrow();
-        let script = state.borrow::<ScriptState>();
-        (script.base.clone(), script.permissions.check_run(&program))
-    };
-    allowed.map_err(|e| JsErrorBox::new("PermissionDenied", e))?;
-    let dir = match cwd {
+    let dir = run_folder(&state.borrow(), &program, cwd)?;
+    run_impl(program, args, dir).await
+}
+
+#[op2]
+#[serde]
+fn op_sync_run(
+    state: &mut OpState,
+    #[string] program: String,
+    #[serde] args: Vec<String>,
+    #[string] cwd: Option<String>,
+) -> Result<RunReport, JsErrorBox> {
+    let dir = run_folder(state, &program, cwd)?;
+    block(run_impl(program, args, dir))
+}
+
+/// Checks that `program` may run and gives the folder it starts in.
+fn run_folder(state: &OpState, program: &str, cwd: Option<String>) -> Result<PathBuf, JsErrorBox> {
+    let script = state.borrow::<ScriptState>();
+    script.permissions.check_run(program).map_err(|e| JsErrorBox::new("PermissionDenied", e))?;
+    match cwd {
         Some(text) => {
-            let path = locate(&state, &text, Access::Read)?.1;
-            path.to_local_path()
-                .ok_or_else(|| JsErrorBox::type_error("cwd must be a local folder"))?
+            let path = locate_in(state, &text, Access::Read)?.1;
+            path.to_local_path().ok_or_else(|| JsErrorBox::type_error("cwd must be a local folder"))
         }
-        None => base,
-    };
+        None => Ok(script.base.clone()),
+    }
+}
+
+async fn run_impl(
+    program: String,
+    args: Vec<String>,
+    dir: PathBuf,
+) -> Result<RunReport, JsErrorBox> {
     let mut command = tokio::process::Command::new(&program);
     pnxr_vfs::proc::hide_console(command.as_std_mut());
     let output = command

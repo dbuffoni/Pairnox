@@ -39,8 +39,10 @@ pub use engine::{ScriptOptions, run, transpile};
 pub use ops::{Invocation, Output, READ_TEXT_LIMIT};
 pub use permissions::{Access, Permissions};
 
-/// The TypeScript declarations of the `pnxr` API, for editors.
-pub const TYPES: &str = include_str!("../js/pnxr.d.ts");
+/// The TypeScript declarations of the script library and of the older
+/// `pnxr` API, for editors and for the AI.
+pub const TYPES: &str =
+    concat!(include_str!("../js/library.d.ts"), "\n", include_str!("../js/pnxr.d.ts"));
 
 /// How to write and test scripts and plugins, for people and AI
 /// assistants (`pnxr run --guide`).

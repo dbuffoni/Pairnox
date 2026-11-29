@@ -31,7 +31,7 @@ use pnxr_vfs::VfsPath;
 pub use mouse::{Pointer, hit};
 pub use pnxr_frontend::{
     App, AppEvent, ChoosePurpose, ConfirmPurpose, External, InputPurpose, KeyPress, Overlay,
-    PickMode, Status, TextField, display_location, resolve_location,
+    PickMode, Status, StoreRow, TextField, display_location, resolve_location,
 };
 pub use terminal::key_press;
 pub use ui::draw;
