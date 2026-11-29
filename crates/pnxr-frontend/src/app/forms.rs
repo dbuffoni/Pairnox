@@ -1,9 +1,10 @@
 //! Forms: what each one asks and what happens when it is answered.
 
 use super::*;
-use crate::dialogs::{AppForm, FormPurpose};
+use crate::dialogs::{AiTarget, AppForm, FormPurpose};
 use crate::form::{FormEvent, FormField};
 use crate::searches::SearchForm;
+use pnxr_ops::CaseChange;
 
 impl App {
     // --------------------------------------------------------------- search
@@ -117,6 +118,45 @@ impl App {
         }
     }
 
+    // --------------------------------------------------------- multi-rename
+
+    /// Shift+F2: the multi-rename form for `paths`, filled in from `rule`.
+    pub(super) fn open_multi_rename(&mut self, paths: Vec<VfsPath>, rule: &RenameRule) {
+        let mut form = rename_form(paths, rule);
+        refresh_rename_notes(&mut form);
+        self.overlay = Some(Overlay::Form(form));
+    }
+
+    /// Puts a ready-made rule (written as in the template field) in the form.
+    pub(super) fn use_rename_preset(&mut self, form: &mut AppForm, text: &str) {
+        if let Ok(rule) = crate::renames::parse_rule(text) {
+            fill_rename_form(form, &rule);
+            form.focus_on(0);
+            refresh_rename_notes(form);
+        }
+    }
+
+    fn run_rename_form(&mut self, mut form: AppForm) -> Option<Overlay> {
+        let FormPurpose::MultiRename(paths) = form.purpose.clone() else {
+            return Some(Overlay::Form(form));
+        };
+        match rename_rule_of(&form) {
+            Ok(rule) => {
+                self.confirm_renames(paths, &rule, None);
+                None
+            }
+            Err((id, message)) => {
+                if let Some(field) = form.field_mut(id) {
+                    field.error = Some(message);
+                }
+                if let Some(at) = form.fields.iter().position(|f| f.id == id) {
+                    form.focus_on(at);
+                }
+                Some(Overlay::Form(form))
+            }
+        }
+    }
+
     // ------------------------------------------------------------- the keys
 
     /// A key for an open form.
@@ -137,6 +177,11 @@ impl App {
 
     fn form_event(&mut self, mut form: AppForm, event: FormEvent) -> Option<Overlay> {
         match (&form.purpose, event) {
+            (FormPurpose::AiPrompt(_), FormEvent::Cancel) => self.ai_prompt_cancelled(form),
+            (FormPurpose::ScriptEdit(_), FormEvent::Cancel) => {
+                self.open_scripts();
+                None
+            }
             (_, FormEvent::Cancel) => None,
             (FormPurpose::SelectMask, FormEvent::Changed(_)) => {
                 self.refresh_mask_notes(&mut form);
@@ -160,6 +205,37 @@ impl App {
                 help.back = true;
                 Some(Overlay::Message(help))
             }
+            (FormPurpose::MultiRename(_), FormEvent::Changed(_)) => {
+                refresh_rename_notes(&mut form);
+                Some(Overlay::Form(form))
+            }
+            (FormPurpose::MultiRename(_), FormEvent::Submit) => self.run_rename_form(form),
+            (FormPurpose::MultiRename(_), FormEvent::Pressed("presets")) => {
+                let rows = crate::renames::PRESETS
+                    .iter()
+                    .map(|(name, rule)| format!("{name:<36} {rule}"))
+                    .collect();
+                Some(Overlay::Choose(ChooseDialog::new(
+                    "Ready-made rename rules",
+                    rows,
+                    ChoosePurpose::RenamePresets(Box::new(form)),
+                )))
+            }
+            (FormPurpose::MultiRename(paths), FormEvent::Ai) => {
+                let target = AiTarget::Rename { paths: paths.clone(), back: Box::new(form) };
+                self.open_ai_prompt(target);
+                None
+            }
+            (FormPurpose::MultiRename(_), FormEvent::Help) => {
+                let mut help = MessageDialog::new("Multi-rename", crate::renames::help_lines());
+                help.then_form = Some(Box::new(form));
+                help.back = true;
+                Some(Overlay::Message(help))
+            }
+            (FormPurpose::AiPrompt(_), FormEvent::Submit) => self.ai_prompt_submitted(form),
+            (FormPurpose::AiPrompt(_), FormEvent::Help) => Some(self.ai_prompt_help(form)),
+            (FormPurpose::ScriptEdit(_), event) => self.script_form_event(form, event),
+            (FormPurpose::PluginPrompt, event) => self.plugin_prompt_event(form, event),
             (FormPurpose::Search, FormEvent::Changed(id)) => {
                 refresh_search_badges(&mut form, id);
                 Some(Overlay::Form(form))
@@ -263,4 +339,108 @@ pub(crate) fn search_form(search: &SearchForm) -> AppForm {
     form.can_save = true;
     refresh_search_badges(&mut form, "");
     form
+}
+
+// ------------------------------------------------------- multi-rename form
+
+const CASES: [&str; 4] = ["Keep", "lower case", "UPPER CASE", "Title Case"];
+
+fn case_index(case: CaseChange) -> usize {
+    match case {
+        CaseChange::Unchanged => 0,
+        CaseChange::Lower => 1,
+        CaseChange::Upper => 2,
+        CaseChange::Title => 3,
+    }
+}
+
+/// The multi-rename form for `paths` with `rule` in it.
+pub(super) fn rename_form(paths: Vec<VfsPath>, rule: &RenameRule) -> AppForm {
+    let mut form = AppForm::new(
+        "Multi-rename",
+        FormPurpose::MultiRename(paths),
+        vec![
+            FormField::text("template", "Template", &rule.template),
+            FormField::text("find", "Find", &rule.find).gap(),
+            FormField::text("replace", "Replace with", &rule.replace),
+            FormField::toggle("regex", "Find is a regular expression", rule.regex),
+            FormField::choice("case", "Letter case", &CASES, case_index(rule.case)),
+            FormField::text("start", "Counter starts at", &rule.counter_start.to_string()).gap(),
+            FormField::text("step", "Counter step", &rule.counter_step.to_string()),
+            FormField::text("width", "Counter digits", &rule.counter_width.to_string()),
+            FormField::button("presets", "Ready-made rules…").gap(),
+        ],
+    );
+    form.intro = vec![
+        "Template: [N] name, [E] extension, [X] extension with the dot, [C] counter, [P] folder."
+            .into(),
+    ];
+    form.verb = "rename".into();
+    form.ai = true;
+    form.has_help = true;
+    form
+}
+
+fn fill_rename_form(form: &mut AppForm, rule: &RenameRule) {
+    form.set_value("template", &rule.template);
+    form.set_value("find", &rule.find);
+    form.set_value("replace", &rule.replace);
+    form.set_on("regex", rule.regex);
+    if let Some(field) = form.field_mut("case") {
+        field.kind = crate::form::FormKind::Choice {
+            options: CASES.iter().map(|s| (*s).to_owned()).collect(),
+            index: case_index(rule.case),
+        };
+    }
+    form.set_value("start", &rule.counter_start.to_string());
+    form.set_value("step", &rule.counter_step.to_string());
+    form.set_value("width", &rule.counter_width.to_string());
+}
+
+/// The rule the form asks for, or the field that is wrong and why. The
+/// template field may still carry options after a `|`, as before.
+pub(super) fn rename_rule_of(form: &AppForm) -> Result<RenameRule, (&'static str, String)> {
+    let mut rule =
+        crate::renames::parse_rule(form.value("template")).map_err(|e| ("template", e))?;
+    if !form.value("find").is_empty() {
+        rule.find = form.value("find").to_owned();
+        rule.replace = form.value("replace").to_owned();
+        rule.regex = form.on("regex");
+    }
+    rule.case = match form.chosen("case") {
+        1 => CaseChange::Lower,
+        2 => CaseChange::Upper,
+        3 => CaseChange::Title,
+        _ => rule.case,
+    };
+    // A counter field that still has its usual value leaves what the
+    // template says (`| width=3`) alone.
+    let defaults = RenameRule::default();
+    let number = |id: &'static str,
+                  what: &str,
+                  usual: u64,
+                  current: u64|
+     -> Result<u64, (&'static str, String)> {
+        let text = form.value(id).trim();
+        if text.is_empty() {
+            return Ok(current);
+        }
+        let typed: u64 = text.parse().map_err(|_| (id, format!("{what} must be a number")))?;
+        Ok(if typed == usual { current } else { typed })
+    };
+    rule.counter_start = number("start", "The start", defaults.counter_start, rule.counter_start)?;
+    rule.counter_step = number("step", "The step", defaults.counter_step, rule.counter_step)?;
+    rule.counter_width =
+        number("width", "The digits", defaults.counter_width as u64, rule.counter_width as u64)?
+            as usize;
+    Ok(rule)
+}
+
+pub(super) fn refresh_rename_notes(form: &mut AppForm) {
+    let FormPurpose::MultiRename(paths) = &form.purpose else { return };
+    let paths = paths.clone();
+    form.notes = match rename_rule_of(form) {
+        Ok(rule) => rule_preview(&paths, &rule),
+        Err((_, message)) => vec![format!("  {message}")],
+    };
 }

@@ -90,10 +90,11 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 "Enter puts it in the question, where you can edit it before selecting.",
             ],
         ),
+        ChoosePurpose::Scripts(_) => Some(("Scripts".to_owned(), crate::app::scripts_help())),
         ChoosePurpose::RenamePresets(_) => one(
             "Ready-made rename rules",
             &[
-                "Each row is a rule for the multi-rename question. Enter puts it there,",
+                "Each row is a rule for the multi-rename form. Enter puts it in the fields,",
                 "with the preview, so you can edit it before renaming.",
             ],
         ),

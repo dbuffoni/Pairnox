@@ -269,12 +269,12 @@ async fn multi_rename_previews_then_renames() {
     h.type_text("*.txt");
     h.key("Enter");
     h.key("Shift+F2");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("template dialog") };
-    assert_eq!(dialog.preview, ["  (no name changes)"]);
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the multi-rename form") };
+    assert_eq!(form.notes, ["  (no name changes)"]);
     h.key("Ctrl+U");
     h.type_text("file[C][X]");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("template dialog") };
-    assert!(dialog.preview.iter().any(|l| l.contains("a.txt → file1.txt")), "{:?}", dialog.preview);
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the form") };
+    assert!(form.notes.iter().any(|l| l.contains("a.txt → file1.txt")), "{:?}", form.notes);
     assert!(h.screen().contains("a.txt → file1.txt"), "the preview is drawn");
     h.key("Enter");
     h.settle().await;
@@ -287,35 +287,146 @@ async fn multi_rename_previews_then_renames() {
 }
 
 #[tokio::test]
-async fn multi_rename_has_options_presets_and_help() {
+async fn multi_rename_form_has_fields_presets_and_help() {
     let mut h = Harness::new().await;
     h.key("+");
     h.type_text("*.txt");
     h.key("Enter");
     h.key("Shift+F2");
-    h.type_text("doc-[C][X] | width=3 | upper");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
-    assert!(dialog.hint().contains("Ctrl+O: ready-made    F1: help"), "{}", dialog.hint());
-    assert!(dialog.preview[0].contains("2 of 2 names change"), "{:?}", dialog.preview);
-    assert!(
-        dialog.preview.iter().any(|l| l.contains("a.txt → DOC-001.TXT")),
-        "{:?}",
-        dialog.preview
-    );
-    h.type_text("[N] | bogus");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
-    assert!(dialog.preview[0].contains("Unknown option"), "{:?}", dialog.preview);
+    // The old way of writing options after a | still works in the template.
+    h.key("Ctrl+U");
+    h.type_text("doc-[C][X] | width=3");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form") };
+    assert!(form.hint().contains("Ctrl+A: ask the AI"), "{}", form.hint());
+    assert!(form.hint().contains("F1: help"), "{}", form.hint());
+    assert!(form.notes[0].contains("2 of 2 names change"), "{:?}", form.notes);
+    assert!(form.notes.iter().any(|l| l.contains("a.txt → doc-001.txt")), "{:?}", form.notes);
+    // The fields: letter case is a choice, the counter has its own fields.
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Right");
+    h.key("Right");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form") };
+    assert!(form.notes.iter().any(|l| l.contains("DOC-001.TXT")), "{:?}", form.notes);
+    // A mistake is shown under its field.
+    h.key("Tab");
+    h.type_text("x");
+    h.key("Enter");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form stays open") };
+    assert!(form.field("start").unwrap().error.as_deref().unwrap().contains("number"));
+    h.key("Ctrl+U");
     h.key("F1");
     assert!(h.screen().contains("Rename many files"));
     h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))), "help returns to the question");
-    h.key("Ctrl+O");
-    assert!(h.screen().contains("Ready-made rename rules"));
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "help returns to the form");
+    // Ready-made rules fill the fields.
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Enter");
+    assert!(h.screen().contains("Ready-made rename rules"), "{}", h.screen());
     h.key("Down");
     h.key("Down");
     h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
-    assert_eq!(dialog.field.text(), "[C][X] | width=3");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form") };
+    assert_eq!(form.value("template"), "[C][X]");
+    assert_eq!(form.value("width"), "3");
+}
+
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn ctrl_a_in_the_rename_form_opens_the_ai_window_and_esc_goes_back() {
+    let mut h = Harness::with_settings(|c| {
+        let local = pnxr_config::AiProvider::presets().into_iter().find(|p| p.name == "local");
+        let local = local.unwrap();
+        c.ai.default = local.name.clone();
+        c.ai.set(local);
+    })
+    .await;
+    h.key("+");
+    h.type_text("*.txt");
+    h.key("Enter");
+    h.key("Shift+F2");
+    h.key("Ctrl+A");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the AI window") };
+    assert!(form.title.contains("Ask the AI"));
+    assert!(form.field("mode").is_some(), "there is a rule to refine or redo");
+    assert!(h.screen().contains("Refine what is there"));
+    h.key("Enter");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still open") };
+    assert!(form.field("prompt").unwrap().error.is_some(), "an empty request is refused");
+    h.key("Esc");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("back to the rename form") };
+    assert_eq!(form.title, "Multi-rename");
+}
+
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn the_scripts_window_lists_creates_edits_and_deletes() {
+    let mut h = Harness::new().await;
+    let scripts = h.app.context().paths.scripts_dir();
+    fs::create_dir_all(&scripts).unwrap();
+    fs::write(
+        scripts.join("tidy.ts"),
+        "// title: Tidy up\n// description: Puts things away.\nlog(1);\n",
+    )
+    .unwrap();
+    h.app.open_scripts();
+    let screen = h.screen();
+    assert!(screen.contains("Tidy up") && screen.contains("Puts things away."), "{screen}");
+    // Ins asks for a name and starts a script from a template.
+    h.key("Insert");
+    h.type_text("Count lines");
+    h.key("Enter");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the script form") };
+    assert_eq!(form.value("title"), "Count lines");
+    assert!(scripts.join("count-lines.ts").exists());
+    // Title, description and key are saved in the file and the keymap.
+    h.key("Tab");
+    h.type_text("Counts them.");
+    h.key("Tab");
+    h.type_text("Ctrl+Alt+L");
+    h.key("Enter");
+    let source = fs::read_to_string(scripts.join("count-lines.ts")).unwrap();
+    assert!(source.contains("// description: Counts them."), "{source}");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Choose(_))), "back to the list");
+    // A key that is taken is refused under its field.
+    h.key("F4");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Ctrl+U");
+    h.type_text("F5");
+    h.key("Enter");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form stays open") };
+    assert!(form.field("key").unwrap().error.as_deref().unwrap().contains("is used by"));
+    h.key("Esc");
+    // Delete moves the file to .deleted.
+    h.key("Delete");
+    let deleted = scripts.join(".deleted");
+    assert!(deleted.read_dir().unwrap().count() == 1, "the script is kept");
+    assert!(h.screen().contains("Tidy up") || h.screen().contains("Count lines"));
+}
+
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn the_plugins_window_offers_a_prompt_for_another_ai() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::RunScript);
+    h.key("Down");
+    h.key("Enter");
+    // The list of plugins has Ctrl+A.
+    h.key("Ctrl+A");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the prompt form") };
+    assert!(form.title.contains("Prompt for another AI"));
+    h.key("Enter");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("an empty idea is refused") };
+    assert!(form.field("idea").unwrap().error.is_some());
+    h.type_text("count the lines of text files");
+    h.key("Enter");
+    assert!(h.app.overlay().is_none());
+    assert!(h.status().contains("Copied"), "{}", h.status());
 }
 
 #[tokio::test]
@@ -778,9 +889,9 @@ async fn scripts_and_plugin_commands_are_listed_and_take_keys() {
     let screen = h.screen();
     assert!(screen.contains(" Plugins ") && screen.contains(" Scripts "), "{screen}");
     h.type_text("tidy");
-    assert!(h.screen().contains("Files/Tidy this folder"), "the manifest's category");
+    assert!(h.screen().contains("Files/(P) Tidy this folder"), "the manifest's category");
     h.type_text("statistics");
-    assert!(h.screen().contains("Plugins/Folder statistics"));
+    assert!(h.screen().contains("Plugins/(P) Folder statistics"));
     h.type_text("hello");
     assert!(h.screen().contains("Scripts/hello.ts"));
     h.key("Ctrl+K");

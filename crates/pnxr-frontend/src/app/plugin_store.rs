@@ -298,6 +298,10 @@ impl App {
         let key = press.plain();
         match &mut dialog.purpose {
             ChoosePurpose::PluginStore(rows) => match key {
+                _ if press.chord.ctrl && press.chord.key == Key::Char('a') => {
+                    self.open_plugin_prompt();
+                    Some(false)
+                }
                 Some(Key::F(5)) => {
                     self.open_plugin_store(true);
                     Some(false)

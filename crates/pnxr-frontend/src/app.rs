@@ -34,6 +34,7 @@ use crate::dialogs::{
 use crate::input::KeyPress;
 use crate::viewer::{self, QUICK_VIEW_LIMIT, VIEW_LIMIT, Viewer};
 
+mod ai_prompt;
 mod ai_providers;
 mod archives;
 mod checksums;
@@ -48,11 +49,13 @@ mod keys;
 mod logins;
 mod message_log;
 mod palette;
+mod plugin_prompt;
 mod plugin_store;
 mod plugin_views;
 mod plugins;
 mod pointer;
 mod properties;
+mod scripts_window;
 mod settings_screen;
 mod terminal;
 
@@ -62,6 +65,7 @@ pub use install_command::InstallRow;
 pub use plugin_store::{RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
+pub(crate) use scripts_window::scripts_help;
 
 /// What the quick view knows about the entries of a folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +167,17 @@ pub enum AppEvent {
         paths: Vec<VfsPath>,
         /// The rule and Claude's explanation, or why there is none.
         result: Result<(RenameRule, String), String>,
+        /// The multi-rename form the question came from.
+        back: Box<crate::dialogs::AppForm>,
+    },
+    /// Claude wrote (or changed) a script, or could not.
+    AiScriptDone {
+        /// The script to change, when there was one.
+        file: Option<std::path::PathBuf>,
+        /// What Claude made, or why it could not.
+        result: Result<crate::scripts::Draft, String>,
+        /// The form to go back to when it failed.
+        back: Option<Box<crate::dialogs::AppForm>>,
     },
     /// A synchronization deleted what it had to; these copies are next.
     SyncCopies {
@@ -233,6 +248,7 @@ impl AppEvent {
                 | AppEvent::PluginStore { .. }
                 | AppEvent::PluginRepoChecked { .. }
                 | AppEvent::AiRenameDone { .. }
+                | AppEvent::AiScriptDone { .. }
                 | AppEvent::SyncCopies { .. }
                 | AppEvent::Compared { .. }
         )
@@ -1003,21 +1019,6 @@ impl App {
         });
     }
 
-    /// The question of Select, Unselect and Keep only: the last mask (or
-    /// `text`) in the field, and a live count of the files that match.
-    /// The multi-rename question, with `text` in the field.
-    fn ask_multi_rename(&mut self, targets: Vec<VfsPath>, text: &str) {
-        let preview = template_preview(&targets, text);
-        let mut dialog = InputDialog::new(
-            "Multi-rename",
-            "Template: [N] name, [E] extension, [C] counter, [P] folder; options after | (F1 explains, Ctrl+O: ready-made):",
-            text,
-            InputPurpose::MultiRename(targets),
-        );
-        dialog.preview = preview;
-        self.overlay = Some(Overlay::Input(dialog));
-    }
-
     fn ask(&mut self, title: &str, prompt: &str, initial: &str, purpose: InputPurpose) {
         self.overlay = Some(Overlay::Input(InputDialog::new(title, prompt, initial, purpose)));
     }
@@ -1126,9 +1127,7 @@ impl App {
                 self.overlay = Some(Overlay::Input(dialog));
             }
             Action::MultiRename if nothing => self.set_error("Nothing to rename"),
-            Action::MultiRename => self.ask_multi_rename(targets, "[N][X]"),
-            Action::AiRename if nothing => self.set_error("Nothing to rename"),
-            Action::AiRename => self.ask_ai_rename(targets),
+            Action::MultiRename => self.open_multi_rename(targets, &RenameRule::default()),
             Action::MakeDir => self.ask("New folder", "Name:", "", InputPurpose::MakeDir),
             Action::Delete | Action::DeleteForever if nothing => {
                 self.set_error("Nothing to delete")
@@ -1306,7 +1305,7 @@ impl App {
                 self.overlay = Some(Overlay::Choose(dialog));
             }
             Action::RunScript => self.choose_plugin_command(),
-            Action::AiScript => self.ask_ai_script(),
+            Action::AiScript => self.open_ai_prompt(crate::dialogs::AiTarget::NewScript),
             Action::InstallServe => {
                 let mut dialog = InputDialog::new(
                     "Install pnxr serve",
@@ -1484,11 +1483,8 @@ impl App {
                 });
             }
             InputPurpose::GitCommit(dir) => self.git_commit(dir, text),
-            InputPurpose::MultiRename(paths) => match crate::renames::parse_rule(&text) {
-                Ok(rule) => self.confirm_renames(paths, &rule, None),
-                Err(e) => self.set_error(e),
-            },
-            InputPurpose::AiRename(paths) => self.write_rename_with_ai(paths, text),
+            InputPurpose::NewScript => self.new_script_typed(&text),
+            InputPurpose::SavePluginPrompt(prompt) => self.save_plugin_prompt(&prompt, &text),
             InputPurpose::AddPluginRepo => self.plugin_repo_typed(&text),
             InputPurpose::FunctionKeyName(id) => self.function_key_name_typed(&id, &text),
             InputPurpose::NewConnection => match crate::connections::check(&text) {
@@ -1642,7 +1638,6 @@ impl App {
             InputPurpose::SettingValue { field, .. } => self.setting_typed(field, &text),
             InputPurpose::SendSettings(_) => self.send_settings(&text),
             InputPurpose::FetchSettings(_) => self.fetch_settings(&text),
-            InputPurpose::AiScript => self.write_script_with_ai(text),
             InputPurpose::InstallServe => self.install_serve(&text),
             InputPurpose::InstallCommandFolder => self.install_command_folder(&text),
             InputPurpose::AiKey { provider, then } => self.ai_key_typed(&provider, then, &text),
@@ -1864,6 +1859,7 @@ impl App {
             ChoosePurpose::PluginStore(rows) => self.plugin_store_chosen(&rows, cursor),
             ChoosePurpose::InstallCommand(rows) => self.install_command_chosen(&rows, cursor),
             ChoosePurpose::AiProviders(names) => self.ai_provider_chosen(&names, cursor),
+            ChoosePurpose::Scripts(files) => self.scripts_chosen(&files, cursor),
             ChoosePurpose::AiPresets(presets) => self.ai_preset_chosen(&presets, cursor),
             ChoosePurpose::AiProvider(name) => self.ai_provider_row(&name, cursor),
             ChoosePurpose::MessageLog(lines) => {
@@ -1902,10 +1898,11 @@ impl App {
             ChoosePurpose::GitBranches { dir, names } => {
                 self.git_branch_chosen(dir, &names, cursor)
             }
-            ChoosePurpose::RenamePresets(paths) => {
+            ChoosePurpose::RenamePresets(mut form) => {
                 if let Some((_, text)) = crate::renames::PRESETS.get(cursor) {
-                    self.ask_multi_rename(paths, text);
+                    self.use_rename_preset(&mut form, text);
                 }
+                self.overlay = Some(Overlay::Form(*form));
             }
             ChoosePurpose::MaskPresets(mut form) => {
                 if let Some((_, mask)) = crate::masks::PRESETS.get(cursor) {
@@ -2569,14 +2566,10 @@ fn rename_lines(
     lines
 }
 
-/// The live preview of the Ctrl+M dialog: the first new names `template`
+/// The live preview of the multi-rename form: the first new names `rule`
 /// gives `paths`, or why it cannot be used.
-fn template_preview(paths: &[VfsPath], template: &str) -> Vec<String> {
-    let rule = match crate::renames::parse_rule(template) {
-        Ok(rule) => rule,
-        Err(e) => return vec![format!("  {e}")],
-    };
-    match preview_renames(paths, &rule) {
+fn rule_preview(paths: &[VfsPath], rule: &RenameRule) -> Vec<String> {
+    match preview_renames(paths, rule) {
         Ok(names) => {
             let changed =
                 paths.iter().zip(&names).filter(|(p, n)| p.file_name() != Some(n.as_str())).count();

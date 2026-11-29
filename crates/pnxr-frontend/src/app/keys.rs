@@ -254,26 +254,6 @@ impl App {
                     self.ask_pack_format(paths.clone(), dialog.field.text());
                     return None;
                 }
-                if let InputPurpose::MultiRename(paths) = &dialog.purpose {
-                    if press.chord.ctrl && press.chord.key == Key::Char('o') {
-                        let rows = crate::renames::PRESETS
-                            .iter()
-                            .map(|(name, rule)| format!("{name:<36} {rule}"))
-                            .collect();
-                        return Some(Overlay::Choose(ChooseDialog::new(
-                            "Ready-made rename rules",
-                            rows,
-                            ChoosePurpose::RenamePresets(paths.clone()),
-                        )));
-                    }
-                    if key == Some(Key::F(1)) {
-                        let mut help =
-                            MessageDialog::new("Multi-rename", crate::renames::help_lines());
-                        help.then = Some(dialog);
-                        help.back = true;
-                        return Some(Overlay::Message(help));
-                    }
-                }
                 if key == Some(Key::F(1))
                     && let Some((title, text)) = crate::help::input_help(&dialog.purpose)
                 {
@@ -310,10 +290,6 @@ impl App {
                         }
                         InputPurpose::QuickFilter => {
                             self.workspace.active_mut().set_filter(dialog.field.text())
-                        }
-                        // The new names follow the template as it is typed.
-                        InputPurpose::MultiRename(paths) => {
-                            dialog.preview = template_preview(paths, dialog.field.text())
                         }
                         _ => {}
                     }

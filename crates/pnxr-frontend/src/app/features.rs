@@ -536,6 +536,9 @@ impl App {
         if let Some(handled) = self.ai_providers_key(dialog, press) {
             return Some(handled);
         }
+        if let Some(handled) = self.scripts_key(dialog, press) {
+            return Some(handled);
+        }
         if let Some(handled) = self.message_log_key(dialog, press) {
             return Some(handled);
         }
@@ -661,7 +664,6 @@ impl App {
                             | Action::DeleteForever
                             | Action::Pack
                             | Action::MultiRename
-                            | Action::AiRename
                     )
                 );
                 let action = action.filter(|_| acts_on_files)?;

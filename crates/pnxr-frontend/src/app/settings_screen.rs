@@ -97,6 +97,14 @@ impl App {
                 self.open_ai_providers();
                 return self.overlay.take();
             }
+            Command::Scripts => {
+                self.open_scripts();
+                return self.overlay.take();
+            }
+            Command::Plugins => {
+                self.open_plugin_store(false);
+                return self.overlay.take();
+            }
             Command::SendTo => (
                 "Send settings",
                 "Machine (agent://host, scs://host) or settings file or folder:",

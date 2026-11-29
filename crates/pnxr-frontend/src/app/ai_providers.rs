@@ -10,10 +10,8 @@ use super::*;
 pub enum AiThen {
     /// Nothing: the key was asked for from the providers list.
     Nothing,
-    /// Ask what the script should do.
-    Script,
-    /// Ask how to rename these.
-    Rename(Vec<VfsPath>),
+    /// Open the AI window for this.
+    Prompt(Box<crate::dialogs::AiTarget>),
 }
 
 /// A text of a provider typed in a question.
@@ -401,8 +399,7 @@ impl App {
                 self.set_status(format!("Key saved in {} (only you can read it)", file.display()));
                 match then {
                     AiThen::Nothing => {}
-                    AiThen::Script => self.ask_ai_script(),
-                    AiThen::Rename(targets) => self.ask_ai_rename(targets),
+                    AiThen::Prompt(target) => self.open_ai_prompt(*target),
                 }
             }
             Err(e) => self.set_error(format!("Cannot save the key: {e}")),

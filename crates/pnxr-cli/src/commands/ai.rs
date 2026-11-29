@@ -23,7 +23,18 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
     match args.action {
         AiAction::Key { provider } => engine::save_key(context, provider.as_deref()),
         AiAction::Providers => engine::providers(context),
-        AiAction::New { description, plugin, out, fixture, tries, model, provider, force } => {
+        AiAction::New {
+            description,
+            plugin,
+            out,
+            fixture,
+            tries,
+            model,
+            provider,
+            force,
+            from,
+            draft,
+        } => {
             let request = engine::Request {
                 description: description.join(" "),
                 plugin,
@@ -33,6 +44,8 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
                 model,
                 provider,
                 force,
+                from,
+                draft,
             };
             engine::new(context, request).await
         }
@@ -79,6 +92,10 @@ mod engine {
         pub model: Option<String>,
         pub provider: Option<String>,
         pub force: bool,
+        /// An existing script to change.
+        pub from: Option<String>,
+        /// Print the script as JSON instead of saving it.
+        pub draft: bool,
     }
 
     /// What Claude answers each time (structured output).
@@ -190,6 +207,10 @@ mod engine {
             crate::out!("asking {} (try {attempt} of {})…", client.model, request.tries);
             let content = client.ask(&system_prompt(), &messages, answer_schema()).await?;
             let answer: Answer = parse_answer(&content)?;
+            if answer.files.is_empty() {
+                // Claude says it cannot be done with the API: tell why.
+                return Err(format!("this cannot be done: {}", answer.summary.trim()).into());
+            }
             // The assistant turn goes back unchanged (thinking included).
             messages.push(json!({ "role": "assistant", "content": content }));
             let folder = draft.path().join(format!("try-{attempt}"));
@@ -211,6 +232,13 @@ mod engine {
                 keep: false,
             };
             let report = script_test::report(context, &test).await?;
+            if report.passed && request.draft && !request.plugin {
+                let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let code = fs::read_to_string(&target)?;
+                let json = json!({ "summary": answer.summary.trim(), "name": name, "code": code });
+                crate::out!("{json}");
+                return Ok(ExitCode::SUCCESS);
+            }
             if report.passed {
                 let saved = save(context, &request, &target)?;
                 crate::out!("{}", answer.summary.trim());
@@ -243,7 +271,14 @@ mod engine {
 
     fn first_message(request: &Request) -> String {
         let kind = if request.plugin { "a plugin" } else { "a script" };
-        format!("Write {kind} that does this:\n\n{}", request.description)
+        match request.from.as_deref().and_then(|file| fs::read_to_string(file).ok()) {
+            Some(code) => format!(
+                "Change this script as asked, keeping what works. Answer with the whole new \
+                 script.\n\n<script>\n{code}\n</script>\n\nWhat to change:\n\n{}",
+                request.description
+            ),
+            None => format!("Write {kind} that does this:\n\n{}", request.description),
+        }
     }
 
     /// Everything Claude needs: the guide, the API and the answer format.
@@ -261,6 +296,12 @@ mod engine {
              - for a plugin: `plugin.json` and its script (`main.ts`); ask in the manifest \
              only for `$PANEL`, `$OTHER` or `$SELECTION`, and give every command a \
              \"short\" name of at most 8 characters for the bottom bar.\n\
+             Comment the code well: a header comment saying what the script does, then a \
+             short comment before each step, so that someone who does not program can follow it. \
+             Start a script with these header lines, so that Pairnox can list it: \
+             `// title: <short name>`, `// description: <one sentence>` and, only when asked, \
+             `// key: <chord>`. When the request cannot be done with the API below, answer \
+             with no files and say why in `summary`.\n\
              Paths are relative, without folders other than the plugin's own. Use only the \
              `pnxr` API below and standard JavaScript. Print a short line about what was done.\n\n\
              <guide>\n{}\n</guide>\n\n<api file=\"pnxr.d.ts\">\n{}\n</api>",
