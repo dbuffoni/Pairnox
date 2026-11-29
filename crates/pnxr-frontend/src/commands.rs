@@ -59,6 +59,17 @@ impl CommandEntry {
         format!("{}/{}", self.category, self.label)
     }
 
+    /// The command comes from a plugin (a script or a built-in does not).
+    pub fn is_plugin(&self) -> bool {
+        matches!(self.target, Target::Plugin(PluginChoice::Command { .. }))
+    }
+
+    /// The name as the list draws it: a plugin's command has `(P)` to the
+    /// left of its name (`Files/(P) Tidy this folder`).
+    pub fn display_name(&self) -> String {
+        if self.is_plugin() { format!("{}/(P) {}", self.category, self.label) } else { self.name() }
+    }
+
     /// What it does, in a sentence or two (F1 in the command list).
     pub fn help(&self) -> String {
         match &self.target {
@@ -293,6 +304,7 @@ mod tests {
         palette.move_category(-1);
         assert_eq!(palette.shown().len(), 1, "Plugins");
         assert_eq!(palette.selected().unwrap().name(), "Plugins/Tidy this folder");
+        assert_eq!(palette.selected().unwrap().display_name(), "Plugins/(P) Tidy this folder");
         palette.move_category(1);
         assert_eq!(palette.category, 0, "wraps to All");
         palette.set_category(1);

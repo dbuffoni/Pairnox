@@ -291,6 +291,9 @@ pub struct ViewerSettings {
     /// How the terminal interface draws pictures (the window is not
     /// affected).
     pub terminal_images: TerminalImages,
+    /// The quick view shows a picture smaller than the panel at its own size
+    /// (centred, never enlarged).
+    pub quick_actual_size: bool,
 }
 
 impl Default for ViewerSettings {
@@ -300,6 +303,7 @@ impl Default for ViewerSettings {
             tab_width: 4,
             hex_above_mib: 64,
             terminal_images: TerminalImages::Auto,
+            quick_actual_size: false,
         }
     }
 }
@@ -353,6 +357,13 @@ pub struct SavedSearch {
     /// Size and age conditions: `>10M`, `<1G`, `newer:7d`, `older:2w`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub filters: String,
+    /// Upper and lower case count in the text to find.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub case_sensitive: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// A saved remote location. Secrets are never stored: authentication uses

@@ -35,6 +35,20 @@ pub enum Overlay {
     Jobs(JobsView),
     /// Ctrl+,: options and shortcuts.
     Settings(SettingsScreen),
+    /// Several fields in one window.
+    Form(AppForm),
+}
+
+/// A form of the application.
+pub type AppForm = crate::form::FormDialog<FormPurpose>;
+
+/// What a form is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormPurpose {
+    /// Ctrl+F2: search for files.
+    Search,
+    /// + and -: select, unselect or keep only the files that match a mask.
+    SelectMask,
 }
 
 /// A password carried along while a dialog asks the next question. It never
@@ -82,12 +96,6 @@ pub enum InputPurpose {
     MoveTo(Vec<VfsPath>),
     /// Create a folder with the typed name.
     MakeDir,
-    /// Generate random text files: the name is asked.
-    GenerateName,
-    /// Generate random text files: how many (the name is known).
-    GenerateCount(String),
-    /// Generate random text files: the size (name and number are known).
-    GenerateSize(String, u64),
     /// Rename this item.
     Rename(VfsPath),
     /// Multi-rename these files with the typed template.
@@ -172,12 +180,6 @@ pub enum InputPurpose {
         /// Its location.
         uri: String,
     },
-    /// Select entries matching the typed mask.
-    SelectMask,
-    /// Unselect entries matching the typed mask.
-    UnselectMask,
-    /// Keep selected only the entries matching the typed mask.
-    KeepMask,
     /// The message of a Git commit in this folder.
     GitCommit(std::path::PathBuf),
     /// Filter the panel while typing.
@@ -218,20 +220,6 @@ pub enum InputPurpose {
     },
     /// The password of an encrypted archive (the container file).
     ArchivePassword(VfsPath),
-    /// First search question: the name mask.
-    SearchName,
-    /// Second search question: the text to find.
-    SearchContent {
-        /// Mask from the first question.
-        mask: String,
-    },
-    /// Third search question: size and age conditions.
-    SearchFilters {
-        /// Mask from the first question.
-        mask: String,
-        /// Text from the second question.
-        content: String,
-    },
     /// The name a search is saved under.
     NameSearch,
     /// Where to write the listing (empty: the clipboard).
@@ -321,7 +309,6 @@ impl InputPurpose {
             InputPurpose::AiKey { .. } => 11,
             purpose if purpose.is_address() => 8,
             InputPurpose::MultiRename(_) | InputPurpose::AiRename(_) => 8,
-            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => 6,
             _ => 1,
         }
     }
@@ -391,13 +378,6 @@ impl InputDialog {
     pub fn hint(&self) -> String {
         match &self.purpose {
             InputPurpose::PackInto(_) => crate::hints::question(&["Ctrl+O: more options"]),
-            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => {
-                crate::hints::question(&[
-                    "F2: select / unselect / keep only",
-                    "Ctrl+O: presets",
-                    "F1: help",
-                ])
-            }
             InputPurpose::MultiRename(_) => {
                 crate::hints::question(&["Ctrl+O: ready-made", "F1: help"])
             }
@@ -620,7 +600,7 @@ pub enum ChoosePurpose {
     },
     /// Ready-made masks; the choice opens the selection question for
     /// `purpose` with the mask in it.
-    MaskPresets(InputPurpose),
+    MaskPresets(Box<AppForm>),
     /// The Git actions for the folder `dir` and the files `files` (names
     /// relative to `dir`).
     Git {
@@ -731,6 +711,8 @@ pub struct MessageDialog {
     pub then: Option<InputDialog>,
     /// Or Enter goes back to this list.
     pub then_choose: Option<Box<ChooseDialog>>,
+    /// Or Enter goes back to this form.
+    pub then_form: Option<Box<AppForm>>,
     /// Enter goes back to the dialog it came from (a help window).
     pub back: bool,
     /// Enter or Esc goes back to the settings screen.
@@ -752,6 +734,7 @@ impl MessageDialog {
             lines,
             then: None,
             then_choose: None,
+            then_form: None,
             back: false,
             back_to_settings: None,
             logo: false,

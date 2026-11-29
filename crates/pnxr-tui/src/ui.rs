@@ -89,6 +89,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         match overlay {
             Overlay::Help => draw_help(frame, app),
             Overlay::Commands(palette) => draw_commands(frame, app, palette),
+            Overlay::Form(form) => draw_form(frame, form),
             Overlay::Input(dialog) => {
                 let hint = app.with_back(dialog.hint());
                 let mut scroll = app.dialog_scroll;
@@ -397,9 +398,14 @@ fn fit_end(text: &str, width: usize) -> String {
 }
 
 fn draw_quick_view(frame: &mut Frame, app: &App, area: Rect) {
+    let actual = app.context().config.viewer.quick_actual_size;
     let mut block = Block::bordered().border_style(dim()).title(" Quick view ");
     if let Some(Some(viewer)) = &app.quick_view {
-        let info = viewer.info();
+        let mut info = viewer.info();
+        if actual && viewer.shows_image() {
+            let key = app.context().keymap.shortcut_text(pnxr_config::Action::QuickActualSize);
+            info = format!("{info}  ·  own size ({key})");
+        }
         if !info.is_empty() {
             block = block.title_bottom(Line::styled(format!(" {info} "), dim()));
         }
@@ -407,7 +413,7 @@ fn draw_quick_view(frame: &mut Frame, app: &App, area: Rect) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
     match &app.quick_view {
-        Some(Some(viewer)) => draw_content(frame, viewer, inner),
+        Some(Some(viewer)) => draw_content(frame, viewer, inner, actual),
         _ => frame.render_widget(
             Paragraph::new(Line::styled("Move the cursor to a file to preview it", dim())),
             inner,
@@ -910,6 +916,119 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
+/// A form: the fields one under the other, the label column aligned, a check
+/// box as `[x] label`, a button as `[ label ]`; the field with the keyboard
+/// is highlighted and holds the cursor.
+fn draw_form(frame: &mut Frame, form: &pnxr_frontend::AppForm) {
+    let screen = frame.area();
+    let width = box_width(screen);
+    let inner_width = width.saturating_sub(2) as usize;
+    let rows = pnxr_frontend::view::form_rows(form);
+    let label_width = rows
+        .iter()
+        .filter(|r| r.field == "text" || r.field == "choice")
+        .map(|r| r.label.chars().count())
+        .max()
+        .unwrap_or(0);
+    // " Label:  [value        ] badge"
+    let badge_width = rows.iter().map(|r| r.badge.chars().count()).max().unwrap_or(0);
+    let field_width = inner_width
+        .saturating_sub(label_width + 4 + if badge_width > 0 { badge_width + 1 } else { 0 })
+        .max(8);
+    let hint = wrap_keys(&form.hint(), inner_width);
+    let intro: Vec<String> = form.intro.iter().flat_map(|l| wrap(l, inner_width)).collect();
+
+    let mut lines: Vec<Line> = intro.iter().map(|l| Line::styled(l.clone(), dim())).collect();
+    let mut cursor = None;
+    for row in &rows {
+        if row.gap {
+            lines.push(Line::raw(""));
+        }
+        match row.field.as_str() {
+            "text" => {
+                let (shown, column) = {
+                    let mut f = TextField::new(&row.text);
+                    f.set_cursor(row.cursor);
+                    field_window(&f, field_width)
+                };
+                let style = if row.focused {
+                    Style::new().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().bg(Color::DarkGray)
+                };
+                let mut spans = vec![
+                    Span::raw(format!(" {:<label_width$}  ", row.label)),
+                    Span::styled(format!(" {shown:<field_width$}"), style),
+                ];
+                if !row.badge.is_empty() {
+                    spans.push(Span::styled(format!(" {}", row.badge), dim()));
+                }
+                if row.focused {
+                    cursor = Some((lines.len(), 1 + label_width + 2 + 1 + column));
+                }
+                lines.push(Line::from(spans));
+            }
+            "choice" => {
+                let style = if row.focused { highlight() } else { Style::new() };
+                lines.push(Line::from(vec![
+                    Span::raw(format!(" {:<label_width$}  ", row.label)),
+                    Span::styled(format!("‹ {} ›", row.text), style),
+                ]));
+                if row.focused {
+                    cursor = Some((lines.len() - 1, 1 + label_width + 2 + 2));
+                }
+            }
+            "toggle" => {
+                let mark = if row.checked { "[x]" } else { "[ ]" };
+                let style = if row.focused { highlight() } else { Style::new() };
+                lines.push(Line::from(vec![
+                    Span::raw(" "),
+                    Span::styled(format!("{mark} {}", row.label), style),
+                ]));
+                if row.focused {
+                    cursor = Some((lines.len() - 1, 2));
+                }
+            }
+            _ => {
+                let style = if row.focused { highlight() } else { Style::new() };
+                lines.push(Line::from(vec![
+                    Span::raw(" "),
+                    Span::styled(format!("[ {} ]", row.label), style),
+                ]));
+            }
+        }
+        if !row.error.is_empty() {
+            for part in wrap(&row.error, inner_width.saturating_sub(4)) {
+                lines.push(Line::styled(format!("   {part}"), Style::new().fg(Color::Red)));
+            }
+        }
+    }
+    if let Some(error) = &form.error {
+        lines.push(Line::styled(format!(" {error}"), Style::new().fg(Color::Red)));
+    }
+    if !form.notes.is_empty() {
+        lines.push(Line::raw(""));
+        lines.extend(
+            form.notes
+                .iter()
+                .flat_map(|n| hard_wrap(n, inner_width.saturating_sub(2)))
+                .map(|n| Line::styled(format!(" {n}"), dim())),
+        );
+    }
+    lines.push(Line::raw(""));
+    lines.extend(hint.iter().map(|row| Line::styled(format!(" {row}"), dim())));
+    let height = ((lines.len() + 2) as u16).min(screen.height.saturating_sub(2));
+    let area = centered(screen, width, height);
+    frame.render_widget(Clear, area);
+    let block = Block::bordered().title(Line::styled(format!(" {} ", form.title), bold()));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    frame.render_widget(Paragraph::new(lines), inner);
+    if let Some((row, column)) = cursor {
+        frame.set_cursor_position(Position { x: inner.x + column as u16, y: inner.y + row as u16 });
+    }
+}
+
 fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut usize) {
     let screen = frame.area();
     let width = box_width(screen);
@@ -1117,12 +1236,12 @@ fn draw_viewer(frame: &mut Frame, viewer: &Viewer, area: Rect) -> usize {
     }
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    draw_content(frame, viewer, inner);
+    draw_content(frame, viewer, inner, false);
     inner.height as usize
 }
 
 /// Draws what a viewer shows (text, hex, a document or a picture) in `area`.
-fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect) {
+fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect, actual: bool) {
     let page = area.height as usize;
     if let Some(error) = &viewer.error {
         let line = Line::styled(error.clone(), Style::new().fg(Color::Red));
@@ -1135,7 +1254,7 @@ fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect) {
     }
     if viewer.shows_image() {
         match &viewer.image {
-            Some(picture) => draw_image(frame, picture, viewer.zoom, area),
+            Some(picture) => draw_image(frame, picture, viewer.zoom, area, actual),
             None => frame.render_widget(Paragraph::new(Line::styled("drawing…", dim())), area),
         }
         return;
@@ -1208,7 +1327,7 @@ fn rich_style(style: &pnxr_preview::rich::Style) -> Style {
 
 /// Draws the zoomed part of a picture centered in `area` with half-block
 /// characters.
-fn draw_image(frame: &mut Frame, picture: &image::RgbaImage, zoom: Zoom, area: Rect) {
+fn draw_image(frame: &mut Frame, picture: &image::RgbaImage, zoom: Zoom, area: Rect, actual: bool) {
     let (x, y, w, h) = zoom.region(picture.width(), picture.height());
     let cropped;
     let shown = if (w, h) == picture.dimensions() {
@@ -1217,7 +1336,7 @@ fn draw_image(frame: &mut Frame, picture: &image::RgbaImage, zoom: Zoom, area: R
         cropped = image::imageops::crop_imm(picture, x, y, w, h).to_image();
         &cropped
     };
-    if crate::graphics::draw_graphics(frame, shown, area) {
+    if crate::graphics::draw_graphics(frame, shown, area, actual) {
         return;
     }
     let sextants = crate::graphics::mode() == crate::graphics::Mode::Sextants;

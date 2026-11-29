@@ -77,7 +77,7 @@ fn key_state(provider: &AiProvider, config_dir: &std::path::Path) -> String {
 
 impl App {
     /// "AI providers…": the list.
-    pub(super) fn open_ai_providers(&mut self) {
+    pub fn open_ai_providers(&mut self) {
         self.show_ai_providers(0);
     }
 

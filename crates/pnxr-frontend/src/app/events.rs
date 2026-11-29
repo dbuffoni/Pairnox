@@ -349,6 +349,16 @@ impl App {
                         format!("{} found, searching…{}{hint}", paths.len(), crate::hints::SEP);
                 }
             }
+            AppEvent::FolderCount { path, counts } => {
+                if let Some((wanted, shown)) = &mut self.folder_count
+                    && *wanted == path
+                {
+                    *shown = match counts {
+                        Some((files, folders)) => FolderCount::Done(files, folders),
+                        None => FolderCount::Failed,
+                    };
+                }
+            }
             AppEvent::SearchDone(error) => {
                 self.search_cancel = None;
                 let hint = self.basket_hint();
@@ -398,6 +408,7 @@ impl App {
                             lines: text,
                             then: None,
                             then_choose: None,
+                            then_form: None,
                             back: false,
                             back_to_settings: None,
                             logo: false,

@@ -186,8 +186,13 @@ impl qobject::Commander {
     }
 
     pub(crate) fn key(mut self: Pin<&mut Self>, key: i32, text: &QString, modifiers: i32) {
-        if let Some(press) = crate::keys::key_press(key, &text.to_string(), modifiers) {
-            self.as_mut().rust_mut().with_app(|app| app.handle_key(press));
+        let presses = crate::keys::key_presses(key, &text.to_string(), modifiers);
+        if !presses.is_empty() {
+            self.as_mut().rust_mut().with_app(|app| {
+                for press in presses {
+                    app.handle_key(press);
+                }
+            });
             self.refresh();
         }
     }

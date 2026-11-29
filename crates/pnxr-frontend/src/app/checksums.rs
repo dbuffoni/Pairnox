@@ -108,6 +108,7 @@ impl App {
                     lines,
                     then: None,
                     then_choose: Some(Box::new(list)),
+                    then_form: None,
                     back_to_settings: None,
                     back: false,
                     logo: false,

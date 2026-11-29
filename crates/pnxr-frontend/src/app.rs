@@ -41,7 +41,7 @@ mod diskwork;
 mod events;
 mod features;
 mod fkeys;
-mod generate;
+mod forms;
 mod git_actions;
 mod install_command;
 mod keys;
@@ -62,6 +62,17 @@ pub use install_command::InstallRow;
 pub use plugin_store::{RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
+
+/// What the quick view knows about the entries of a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FolderCount {
+    /// Being counted.
+    Counting,
+    /// Files and folders.
+    Done(u64, u64),
+    /// The folder could not be read.
+    Failed,
+}
 
 /// Results of background work, delivered to [`App::handle_event`].
 #[derive(Debug)]
@@ -115,6 +126,13 @@ pub enum AppEvent {
     /// A task changed files in a way Ctrl+Z can take back; the event is the
     /// task's own result.
     Undoable(UndoStep, Box<AppEvent>),
+    /// How many files and folders a folder holds (the quick view).
+    FolderCount {
+        /// The folder.
+        path: VfsPath,
+        /// Its files, and its folders; `None` when it could not be read.
+        counts: Option<(u64, u64)>,
+    },
     /// One search result.
     SearchHit(SearchHit),
     /// The search ended (with an error message, if it failed).
@@ -208,6 +226,7 @@ impl AppEvent {
                 | AppEvent::PluginCells(_)
                 | AppEvent::Show(_)
                 | AppEvent::SearchDone(_)
+                | AppEvent::FolderCount { .. }
                 | AppEvent::Loaded { .. }
                 | AppEvent::Rendered { .. }
                 | AppEvent::ScriptDone { .. }
@@ -422,6 +441,9 @@ pub struct App {
     visited: [Option<String>; 2],
     /// The last search, to save it.
     last_search: Option<pnxr_config::SavedSearch>,
+    /// The folder the quick view counts the entries of, and what it found
+    /// (`None` while counting or when it could not be read).
+    pub(crate) folder_count: Option<(VfsPath, FolderCount)>,
     /// The mask of the last Select / Unselect, offered again.
     last_mask: String,
     /// Items for the commands to act on instead of the panel's selection
@@ -759,6 +781,7 @@ impl App {
             fonts: Vec::new(),
             visited: [None, None],
             last_search: None,
+            folder_count: None,
             last_mask: String::new(),
             target_override: None,
             compare_marks: false,
@@ -970,6 +993,7 @@ impl App {
                 lines,
                 then: back,
                 then_choose: choose,
+                then_form: None,
                 back: false,
                 back_to_settings: None,
                 logo: false,
@@ -991,23 +1015,6 @@ impl App {
             InputPurpose::MultiRename(targets),
         );
         dialog.preview = preview;
-        self.overlay = Some(Overlay::Input(dialog));
-    }
-
-    fn ask_mask(&mut self, purpose: InputPurpose, text: Option<&str>) {
-        let (title, verb) = match purpose {
-            InputPurpose::UnselectMask => ("Unselect", "Unselect files matching"),
-            InputPurpose::KeepMask => ("Keep only", "Keep selected only the files matching"),
-            _ => ("Select", "Select files matching"),
-        };
-        let initial = match text {
-            Some(text) => text.to_owned(),
-            None if self.last_mask.is_empty() => "*".to_owned(),
-            None => self.last_mask.clone(),
-        };
-        let prompt = format!("{verb} (*.jpg;*.png, has:text, re:REGEX; F1 explains):");
-        let mut dialog = InputDialog::new(title, &prompt, &initial, purpose);
-        dialog.preview = crate::masks::preview(self.workspace.active().entries(), &initial);
         self.overlay = Some(Overlay::Input(dialog));
     }
 
@@ -1122,7 +1129,6 @@ impl App {
             Action::MultiRename => self.ask_multi_rename(targets, "[N][X]"),
             Action::AiRename if nothing => self.set_error("Nothing to rename"),
             Action::AiRename => self.ask_ai_rename(targets),
-            Action::GenerateFiles => self.generate_files(),
             Action::MakeDir => self.ask("New folder", "Name:", "", InputPurpose::MakeDir),
             Action::Delete | Action::DeleteForever if nothing => {
                 self.set_error("Nothing to delete")
@@ -1175,8 +1181,8 @@ impl App {
                 self.ask("Save search", "Name for this search:", "", InputPurpose::NameSearch)
             }
             Action::ToggleSelect => self.workspace.active_mut().toggle_current(),
-            Action::SelectMask => self.ask_mask(InputPurpose::SelectMask, None),
-            Action::UnselectMask => self.ask_mask(InputPurpose::UnselectMask, None),
+            Action::SelectMask => self.open_mask_form(0),
+            Action::UnselectMask => self.open_mask_form(1),
             Action::InvertSelect => self.workspace.active_mut().invert_selection(),
             Action::SelectAll => self.workspace.active_mut().select_all(),
             Action::Open => {
@@ -1269,12 +1275,18 @@ impl App {
                     None => Some(None),
                 };
             }
-            Action::Search => self.ask(
-                "Search",
-                "File names matching (e.g. *.rs;*.toml, or re:REGEX):",
-                "*",
-                InputPurpose::SearchName,
-            ),
+            Action::QuickActualSize => {
+                let on = !self.context.config.viewer.quick_actual_size;
+                self.context.config.viewer.quick_actual_size = on;
+                if self.save_settings() {
+                    self.set_status(if on {
+                        "Quick view: small pictures keep their own size"
+                    } else {
+                        "Quick view: small pictures fill the panel"
+                    });
+                }
+            }
+            Action::Search => self.open_search_form(),
             Action::Compare => self.compare(),
             Action::CompareFolders => self.compare_folders(),
             Action::Jobs => {
@@ -1333,7 +1345,6 @@ impl App {
             Action::Choose => self.choose_now(),
             Action::MessageLog => self.open_message_log(),
             Action::InstallCommand => self.open_install_command(),
-            Action::AiProviders => self.open_ai_providers(),
             Action::QuitKeepFolder => {
                 // The shell stays where it was: nothing is written to --cwd-file.
                 self.cwd_file = None;
@@ -1437,9 +1448,6 @@ impl App {
                 Ok(destination) => drop(self.submit_job(JobKind::Move, paths, destination)),
                 Err(e) => self.set_error(e),
             },
-            purpose @ (InputPurpose::GenerateName
-            | InputPurpose::GenerateCount(_)
-            | InputPurpose::GenerateSize(..)) => self.generate_step(purpose, &text),
             InputPurpose::MakeDir => {
                 if text.is_empty() {
                     return;
@@ -1568,23 +1576,6 @@ impl App {
                 }
                 Err(e) => self.set_error(e),
             },
-            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => {
-                match Mask::parse(&text) {
-                    Ok(mask) => {
-                        self.last_mask = text.clone();
-                        let panel = self.workspace.active_mut();
-                        match dialog.purpose {
-                            InputPurpose::KeepMask => {
-                                panel.clear_selection();
-                                panel.select_mask(&mask, true, false);
-                            }
-                            InputPurpose::SelectMask => panel.select_mask(&mask, true, false),
-                            _ => panel.select_mask(&mask, false, false),
-                        }
-                    }
-                    Err(e) => self.set_error(e.to_string()),
-                }
-            }
             // Already applied while typing.
             InputPurpose::QuickFilter => {}
             InputPurpose::PackInto(paths) => {
@@ -1611,24 +1602,6 @@ impl App {
             | InputPurpose::PackAdvanced { .. }
             | InputPurpose::ArchivePassword(_)) => {
                 self.submit_archive_input(purpose, dialog.field.text())
-            }
-            InputPurpose::SearchName => {
-                let mask = if text.is_empty() { "*".to_owned() } else { text };
-                self.ask(
-                    "Search",
-                    "Containing text (re:REGEX for a regular expression; empty: any file):",
-                    "",
-                    InputPurpose::SearchContent { mask },
-                );
-            }
-            InputPurpose::SearchContent { mask } => self.ask(
-                "Search",
-                "Size, age, archives (>10M <1G newer:7d older:2w archives; empty: any):",
-                "",
-                InputPurpose::SearchFilters { mask, content: text },
-            ),
-            InputPurpose::SearchFilters { mask, content } => {
-                self.start_search(&mask, &content, &text)
             }
             InputPurpose::NameSearch => self.save_search_as(&text),
             InputPurpose::ExportTo { format, selection_only } => {
@@ -1736,6 +1709,7 @@ impl App {
                     lines,
                     then: None,
                     then_choose: None,
+                    then_form: None,
                     back: false,
                     back_to_settings: None,
                     logo: false,
@@ -1933,10 +1907,11 @@ impl App {
                     self.ask_multi_rename(paths, text);
                 }
             }
-            ChoosePurpose::MaskPresets(purpose) => {
+            ChoosePurpose::MaskPresets(mut form) => {
                 if let Some((_, mask)) = crate::masks::PRESETS.get(cursor) {
-                    self.ask_mask(purpose, Some(mask));
+                    self.use_mask_preset(&mut form, mask);
                 }
+                self.overlay = Some(Overlay::Form(*form));
             }
             ChoosePurpose::Checksums { base, sources, verify } => {
                 self.checksum_chosen(base, sources, verify, cursor);
@@ -1967,23 +1942,13 @@ impl App {
         }
     }
 
-    fn start_search(&mut self, mask: &str, content: &str, filters: &str) {
-        let criteria = match crate::searches::criteria(mask, content, filters, SystemTime::now()) {
-            Ok(criteria) => criteria,
-            Err(e) => return self.set_error(e),
-        };
-        let search = pnxr_config::SavedSearch {
-            name: String::new(),
-            mask: mask.to_owned(),
-            content: content.to_owned(),
-            filters: filters.to_owned(),
-        };
-        self.search_with(criteria, search);
-    }
-
     /// Searches the folder of the active panel; `search` is remembered so it
     /// can be saved.
-    fn search_with(&mut self, criteria: SearchCriteria, search: pnxr_config::SavedSearch) {
+    pub(super) fn search_with(
+        &mut self,
+        criteria: SearchCriteria,
+        search: pnxr_config::SavedSearch,
+    ) {
         self.last_search = Some(search);
         let root = self.workspace.active().location().clone();
         let cancel = CancellationToken::new();
@@ -2429,7 +2394,41 @@ impl App {
     }
 
     /// Keeps the quick view in sync with the cursor.
+    /// The quick view of a folder says how many files and folders it holds
+    /// (its own entries only), counted in the background.
+    fn count_folder_for_quick_view(&mut self) {
+        let panel = self.workspace.active();
+        let folder = panel
+            .current_entry()
+            .filter(|e| e.is_dir() && e.name != pnxr_panel::PARENT)
+            .and_then(|_| panel.current_path());
+        let Some(folder) = folder else {
+            self.folder_count = None;
+            return;
+        };
+        if self.folder_count.as_ref().is_some_and(|(path, _)| *path == folder) {
+            return;
+        }
+        self.folder_count = Some((folder.clone(), FolderCount::Counting));
+        let registry = self.context.registry.clone();
+        self.spawn_task(async move {
+            let counts = match registry.provider_for(&folder).await {
+                Ok(provider) => {
+                    collect_listing(provider.as_ref(), &folder).await.ok().map(|entries| {
+                        let folders = entries.iter().filter(|e| e.is_dir()).count() as u64;
+                        (entries.len() as u64 - folders, folders)
+                    })
+                }
+                Err(_) => None,
+            };
+            AppEvent::FolderCount { path: folder, counts }
+        });
+    }
+
     fn update_quick_view(&mut self) {
+        if self.quick_view.is_some() {
+            self.count_folder_for_quick_view();
+        }
         let Some(current) = &self.quick_view else { return };
         let panel = self.workspace.active();
         let wanted =

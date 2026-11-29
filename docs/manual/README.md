@@ -822,9 +822,10 @@ with the name of an old one, drop the old numbers; entries unused for months go.
 (the file is deleted); *Forget what is remembered about servers* at the end of
 the settings screen empties it.
 
-The command **Generate random text files…** (Tools, F9) makes files of random
-words in the current folder, for trying transfers: name, how many (a counter is
-added to the name when there are several) and the size of each.
+To make files to try transfers with, use the plugin **random-file** (install
+it from the plugin list); it makes a file of random content in the current
+folder. The built-in command *Generate random text files…* is gone; a key you
+gave it is passed to the plugin's command.
 
 Each job in the queue shows where it comes from and where it goes, with the
 system of each (`from Local: ~/docs  →  to nas: /backup`).
@@ -964,7 +965,7 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   Claude writes it with your Anthropic API key, `pnxr test` checks it, and
   Claude fixes it until it passes. It then appears under **Scripts**. From
   the command line: `pnxr ai new "description"`. Anthropic is the default;
-  **Settings, AI providers…** (also in the Pairnox menu) adds OpenRouter,
+  **Settings, AI providers…** adds OpenRouter,
   OpenAI, a local model (Ollama, LM Studio) or any server that speaks the
   OpenAI API, each with its address, model and key, and says which is the
   default. A key comes from the provider's variable (`ANTHROPIC_API_KEY`...) or

@@ -90,6 +90,9 @@ impl App {
             self.perform(Action::Drives);
             return;
         }
+        if what == "form" {
+            return self.form_click(index);
+        }
         let Some(Overlay::Commands(mut palette)) = self.overlay.take() else {
             return;
         };

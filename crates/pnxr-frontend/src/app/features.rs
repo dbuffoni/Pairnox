@@ -511,8 +511,8 @@ impl App {
             format!("{}: delete", key(Action::Delete)),
             format!("{}: pack", key(Action::Pack)),
             format!("{}: rename", key(Action::MultiRename)),
-            "Delete: remove one".to_owned(),
-            "Shift+Delete: empty".to_owned(),
+            "Delete: take out of the basket".to_owned(),
+            "Shift+Delete: empty the basket".to_owned(),
             "Esc: close".to_owned(),
         ]
         .join(crate::hints::SEP);
@@ -624,6 +624,13 @@ impl App {
                 let added = self.basket_add(paths);
                 let total = self.basket.len();
                 self.set_status(format!("Basket: {added} added, {total} in all"));
+                // The basket opens, so that what is in it can be acted on
+                // right away (copy, move, pack, delete).
+                if total > 0 {
+                    let mut basket = self.basket_dialog(0);
+                    basket.title = format!("Basket ({total}): {added} added");
+                    self.overlay = Some(Overlay::Choose(basket));
+                }
                 Some(false)
             }
             ChoosePurpose::Basket(_) if shift_delete => {

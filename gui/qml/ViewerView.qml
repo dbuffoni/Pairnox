@@ -197,9 +197,12 @@ Item {
                 mipmap: true
                 // A phone's JPEG is stored sideways with a note to turn it.
                 autoTransform: true
+                // In the quick view with "do not enlarge small pictures" a picture
+                // smaller than the space keeps its own size (never above 1).
                 readonly property real fit: sourceSize.width > 0
                     ? Math.min(content.width / sourceSize.width,
-                               content.height / sourceSize.height) : 1
+                               content.height / sourceSize.height,
+                               viewer.view && viewer.view.actual_size ? 1 : 1e9) : 1
                 readonly property real zoom: viewer.view ? viewer.view.zoom : 1
                 width: sourceSize.width * fit * zoom
                 height: sourceSize.height * fit * zoom
