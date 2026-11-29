@@ -56,6 +56,13 @@ Item {
         property bool keepsSize: false
         // Descriptions go on to the next line instead.
         property bool wraps: false
+        // A word of the rows shown in blue and bold (not on the cursor row).
+        property string marks: ""
+        function marked(text) {
+            var plain = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            return marks === "" ? plain
+                : plain.replace(marks, "<font color=\"#4a90e2\"><b>" + marks + "</b></font>")
+        }
         Layout.fillWidth: true
         // Whole rows only: a row is never cut in half.
         Layout.preferredHeight: wraps
@@ -103,7 +110,10 @@ Item {
                                                  preferShaping: false,
                                                  pointSize: dialogs.theme.fixedFont.pointSize * list.shrink })
                                      : Qt.application.font
-                    text: typeof modelData === "string" ? modelData : modelData.text
+                    readonly property bool marked: list.marks !== "" && index !== list.cursor
+                    textFormat: marked ? Text.StyledText : Text.PlainText
+                    text: typeof modelData === "string"
+                          ? (marked ? list.marked(modelData) : modelData) : modelData.text
                     color: index === list.cursor ? palette.highlightedText
                          : list.stateOf(modelData) === "failed" ? dialogs.theme.errorColor
                          : dialogs.theme.ink
@@ -739,13 +749,18 @@ Item {
                 return widest + 48
             }
             width: Math.min(maxWidth, Math.max(theme.width * 0.6, 560, wanted))
-            Lines {
-                visible: dialogs.view.intro.length > 0
+            Repeater {
                 model: dialogs.view.intro
-                fixed: false
-                room: chooseBox.width - 48
+                Label {
+                    text: modelData
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: dialogs.theme.dim
+                }
             }
             CursorList {
+                // The plugin list flags what is installed in blue.
+                marks: dialogs.view.title === "Plugins" ? "Installed" : ""
                 fixed: true
                 keepsSize: dialogs.view.keeps_size
                 wraps: dialogs.view.wrap

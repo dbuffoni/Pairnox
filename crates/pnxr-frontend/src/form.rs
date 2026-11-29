@@ -330,7 +330,7 @@ impl<P> FormDialog<P> {
     pub fn hint(&self) -> String {
         let mut parts = vec![format!("Enter: {}", self.verb), "Tab: next field".to_owned()];
         if self.fields.iter().any(|f| {
-            matches!(f.kind, FormKind::Toggle(_) | FormKind::Choice { .. } | FormKind::Button)
+            matches!(f.kind, FormKind::Toggle(_) | FormKind::Choice { .. })
         }) {
             parts.push("Space: toggle".to_owned());
         }
