@@ -248,6 +248,7 @@ default; the destination can be edited before you confirm.
 | F6 | Move |
 | F2 | Rename |
 | Shift+F2 | Rename many files with a template ([below](#renaming-many-files)) |
+| F9, Files/Multi-rename with AI… | Describe the new names; Claude writes the rule ([below](#renaming-many-files)) |
 | F7 | New folder |
 | F8 or Delete | Delete (to the recycle bin when there is one) |
 | Shift+F8 | Delete permanently |
@@ -333,7 +334,7 @@ marks it `(already exists)` and nothing is renamed at all, so a rename never
 replaces a file or stops halfway. Swapping names (`a` ↔ `b`) and changing
 only the letter case are fine.
 
-In the multi-rename form, **Ctrl+A** asks how the names should change, in
+**F9, Files/Multi-rename with AI…** asks how the names should change, in
 your words ("date first, as YYYY-MM-DD"). Claude writes the rule (template,
 find and replace or regular expression, letter case, counter) from the file
 names only, using your Anthropic API key; the same preview then shows the
@@ -821,10 +822,9 @@ with the name of an old one, drop the old numbers; entries unused for months go.
 (the file is deleted); *Forget what is remembered about servers* at the end of
 the settings screen empties it.
 
-To make files to try transfers with, use the plugin **random-file** (install
-it from the plugin list); it makes a file of random content in the current
-folder. The built-in command *Generate random text files…* is gone; a key you
-gave it is passed to the plugin's command.
+The command **Generate random text files…** (Tools, F9) makes files of random
+words in the current folder, for trying transfers: name, how many (a counter is
+added to the name when there are several) and the size of each.
 
 Each job in the queue shows where it comes from and where it goes, with the
 system of each (`from Local: ~/docs  →  to nas: /backup`).
@@ -964,7 +964,7 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   Claude writes it with your Anthropic API key, `pnxr test` checks it, and
   Claude fixes it until it passes. It then appears under **Scripts**. From
   the command line: `pnxr ai new "description"`. Anthropic is the default;
-  **Settings, AI providers…** adds OpenRouter,
+  **Settings, AI providers…** (also in the Pairnox menu) adds OpenRouter,
   OpenAI, a local model (Ollama, LM Studio) or any server that speaks the
   OpenAI API, each with its address, model and key, and says which is the
   default. A key comes from the provider's variable (`ANTHROPIC_API_KEY`...) or
@@ -1144,6 +1144,7 @@ on the settings screen (Ctrl+,).
 | F6 | Move |
 | F2 | Rename |
 | Shift+F2 | Multi-rename (with a preview) |
+| (F9 only) | Multi-rename with AI |
 | F7 | New folder |
 | F8, Delete | Delete (to trash) |
 | Shift+F8, Shift+Delete | Delete permanently |
@@ -1240,15 +1241,9 @@ Every command, with all its shortcuts, is in the [command list (F9)](#commands-f
   terminal* (or the variable `PNXR_IMAGES=kitty|iterm2|sixel|blocks|sextants`)
   forces one; sextants are sharper but need a font that has them.
 
+## Script library (0.7.3)
 
-## Scripts and the script library (0.7.3)
-
-Settings, **Scripts…** lists your scripts with their title, what they do and
-their key. Enter runs, F4 edits (title, description, key, the code in your
-editor, a test on sample files), Ins starts a new one, Del moves it to
-`.deleted`, Ctrl+A asks the AI to write one.
-
-Scripts use global, synchronous functions, with nothing to import:
+Scripts can use global, synchronous functions, with nothing to import:
 
 ```ts
 for (const photo of panel.files().filter((f) => f.ext === "jpg")) {
@@ -1261,8 +1256,8 @@ for (const photo of panel.files().filter((f) => f.ext === "jpg")) {
 `unique`, `run`. The older `pnxr.*` functions still work. `pnxr run --types`
 prints all the declarations.
 
-## Plugins (0.7.3)
+## Quick view: small pictures (0.7.3)
 
-Settings, **Plugins…**: Enter installs or updates (the window stays open), Del
-uninstalls, Ctrl+A writes a prompt you can give any AI to have it write a plugin
-(copy it or save it to a file). Installed plugins are marked in blue.
+Shift+F12 in the quick view (or Settings, Viewer, *Quick view: keep small
+pictures small*) shows a picture smaller than the panel at its own size,
+centred, instead of stretching it. Larger pictures still shrink to fit.

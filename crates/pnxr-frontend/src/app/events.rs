@@ -349,16 +349,6 @@ impl App {
                         format!("{} found, searching…{}{hint}", paths.len(), crate::hints::SEP);
                 }
             }
-            AppEvent::FolderCount { path, counts } => {
-                if let Some((wanted, shown)) = &mut self.folder_count
-                    && *wanted == path
-                {
-                    *shown = match counts {
-                        Some((files, folders)) => FolderCount::Done(files, folders),
-                        None => FolderCount::Failed,
-                    };
-                }
-            }
             AppEvent::SearchDone(error) => {
                 self.search_cancel = None;
                 let hint = self.basket_hint();
@@ -377,16 +367,11 @@ impl App {
                     };
                 }
             }
-            AppEvent::AiRenameDone { paths, result, back } => {
-                self.ai_rename_done(paths, result, back)
-            }
-            AppEvent::AiScriptDone { file, result, back } => {
-                self.ai_script_done(file, result, back)
-            }
+            AppEvent::AiRenameDone { paths, result } => match result {
+                Ok((rule, explanation)) => self.confirm_renames(paths, &rule, Some(explanation)),
+                Err(error) => self.set_error(format!("Multi-rename with AI: {error}")),
+            },
             AppEvent::PluginStore { rows, problems } => self.show_plugin_store(rows, problems),
-            AppEvent::PluginInstalled { message, error, cursor } => {
-                self.plugin_installed(message, error, cursor)
-            }
             AppEvent::PluginRepoChecked { repository, result } => {
                 self.plugin_repo_checked(repository, result)
             }
@@ -413,7 +398,6 @@ impl App {
                             lines: text,
                             then: None,
                             then_choose: None,
-                            then_form: None,
                             back: false,
                             back_to_settings: None,
                             logo: false,

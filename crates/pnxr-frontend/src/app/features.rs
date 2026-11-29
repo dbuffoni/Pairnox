@@ -536,9 +536,6 @@ impl App {
         if let Some(handled) = self.ai_providers_key(dialog, press) {
             return Some(handled);
         }
-        if let Some(handled) = self.scripts_key(dialog, press) {
-            return Some(handled);
-        }
         if let Some(handled) = self.message_log_key(dialog, press) {
             return Some(handled);
         }
@@ -627,13 +624,6 @@ impl App {
                 let added = self.basket_add(paths);
                 let total = self.basket.len();
                 self.set_status(format!("Basket: {added} added, {total} in all"));
-                // The basket opens, so that what is in it can be acted on
-                // right away (copy, move, pack, delete).
-                if total > 0 {
-                    let mut basket = self.basket_dialog(0);
-                    basket.title = format!("Basket ({total}): {added} added");
-                    self.overlay = Some(Overlay::Choose(basket));
-                }
                 Some(false)
             }
             ChoosePurpose::Basket(_) if shift_delete => {
@@ -664,6 +654,7 @@ impl App {
                             | Action::DeleteForever
                             | Action::Pack
                             | Action::MultiRename
+                            | Action::AiRename
                     )
                 );
                 let action = action.filter(|_| acts_on_files)?;

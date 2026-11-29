@@ -269,12 +269,12 @@ async fn multi_rename_previews_then_renames() {
     h.type_text("*.txt");
     h.key("Enter");
     h.key("Shift+F2");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the multi-rename form") };
-    assert_eq!(form.notes, ["  (no name changes)"]);
+    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("template dialog") };
+    assert_eq!(dialog.preview, ["  (no name changes)"]);
     h.key("Ctrl+U");
     h.type_text("file[C][X]");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the form") };
-    assert!(form.notes.iter().any(|l| l.contains("a.txt → file1.txt")), "{:?}", form.notes);
+    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("template dialog") };
+    assert!(dialog.preview.iter().any(|l| l.contains("a.txt → file1.txt")), "{:?}", dialog.preview);
     assert!(h.screen().contains("a.txt → file1.txt"), "the preview is drawn");
     h.key("Enter");
     h.settle().await;
@@ -287,175 +287,35 @@ async fn multi_rename_previews_then_renames() {
 }
 
 #[tokio::test]
-async fn multi_rename_form_has_fields_presets_and_help() {
+async fn multi_rename_has_options_presets_and_help() {
     let mut h = Harness::new().await;
     h.key("+");
     h.type_text("*.txt");
     h.key("Enter");
     h.key("Shift+F2");
-    // The old way of writing options after a | still works in the template.
-    h.key("Ctrl+U");
-    h.type_text("doc-[C][X] | width=3");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form") };
-    assert!(form.hint().contains("Ctrl+A: ask the AI"), "{}", form.hint());
-    assert!(form.hint().contains("F1: help"), "{}", form.hint());
-    assert!(form.notes[0].contains("2 of 2 names change"), "{:?}", form.notes);
-    assert!(form.notes.iter().any(|l| l.contains("a.txt → doc-001.txt")), "{:?}", form.notes);
-    // The fields: letter case is a choice, the counter has its own fields.
-    h.key("Tab");
-    h.key("Tab");
-    h.key("Tab");
-    h.key("Tab");
-    h.key("Right");
-    h.key("Right");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form") };
-    assert!(form.notes.iter().any(|l| l.contains("DOC-001.TXT")), "{:?}", form.notes);
-    // A mistake is shown under its field.
-    h.key("Tab");
-    h.type_text("x");
-    h.key("Enter");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form stays open") };
-    assert!(form.field("start").unwrap().error.as_deref().unwrap().contains("number"));
-    h.key("Ctrl+U");
+    h.type_text("doc-[C][X] | width=3 | upper");
+    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
+    assert!(dialog.hint().contains("Ctrl+O: ready-made    F1: help"), "{}", dialog.hint());
+    assert!(dialog.preview[0].contains("2 of 2 names change"), "{:?}", dialog.preview);
+    assert!(
+        dialog.preview.iter().any(|l| l.contains("a.txt → DOC-001.TXT")),
+        "{:?}",
+        dialog.preview
+    );
+    h.type_text("[N] | bogus");
+    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
+    assert!(dialog.preview[0].contains("Unknown option"), "{:?}", dialog.preview);
     h.key("F1");
     assert!(h.screen().contains("Rename many files"));
     h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "help returns to the form");
-    // Ready-made rules fill the fields.
-    h.key("Tab");
-    h.key("Tab");
-    h.key("Tab");
-    h.key("Enter");
-    assert!(h.screen().contains("Ready-made rename rules"), "{}", h.screen());
+    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))), "help returns to the question");
+    h.key("Ctrl+O");
+    assert!(h.screen().contains("Ready-made rename rules"));
     h.key("Down");
     h.key("Down");
     h.key("Enter");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form") };
-    assert_eq!(form.value("template"), "[C][X]");
-    assert_eq!(form.value("width"), "3");
-}
-
-#[cfg(feature = "scripting")]
-#[tokio::test]
-async fn ctrl_a_in_the_rename_form_opens_the_ai_window_and_esc_goes_back() {
-    let mut h = Harness::with_settings(|c| {
-        let local = pnxr_config::AiProvider::presets().into_iter().find(|p| p.name == "local");
-        let local = local.unwrap();
-        c.ai.default = local.name.clone();
-        c.ai.set(local);
-    })
-    .await;
-    h.key("+");
-    h.type_text("*.txt");
-    h.key("Enter");
-    h.key("Shift+F2");
-    h.key("Ctrl+A");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the AI window") };
-    assert!(form.title.contains("Ask the AI"));
-    assert!(form.field("mode").is_some(), "there is a rule to refine or redo");
-    assert!(h.screen().contains("Refine what is there"));
-    h.key("Enter");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still open") };
-    assert!(form.field("prompt").unwrap().error.is_some(), "an empty request is refused");
-    h.key("Esc");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("back to the rename form") };
-    assert_eq!(form.title, "Multi-rename");
-}
-
-#[cfg(feature = "scripting")]
-#[tokio::test]
-async fn the_scripts_window_lists_creates_edits_and_deletes() {
-    let mut h = Harness::new().await;
-    let scripts = h.app.context().paths.scripts_dir();
-    fs::create_dir_all(&scripts).unwrap();
-    fs::write(
-        scripts.join("tidy.ts"),
-        "// title: Tidy up\n// description: Puts things away.\nlog(1);\n",
-    )
-    .unwrap();
-    h.app.open_scripts();
-    let screen = h.screen();
-    assert!(screen.contains("Tidy up") && screen.contains("Puts things away."), "{screen}");
-    // Ins asks for a name and starts a script from a template.
-    h.key("Insert");
-    h.type_text("Count lines");
-    h.key("Enter");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the script form") };
-    assert_eq!(form.value("title"), "Count lines");
-    assert!(scripts.join("count-lines.ts").exists());
-    // Title, description and key are saved in the file and the keymap.
-    h.key("Tab");
-    h.type_text("Counts them.");
-    h.key("Tab");
-    h.type_text("Ctrl+Alt+L");
-    h.key("Enter");
-    let source = fs::read_to_string(scripts.join("count-lines.ts")).unwrap();
-    assert!(source.contains("// description: Counts them."), "{source}");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Choose(_))), "back to the list");
-    // A key that is taken is refused under its field.
-    h.key("F4");
-    h.key("Tab");
-    h.key("Tab");
-    h.key("Ctrl+U");
-    h.type_text("F5");
-    h.key("Enter");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("form stays open") };
-    assert!(form.field("key").unwrap().error.as_deref().unwrap().contains("is used by"));
-    h.key("Esc");
-    // Delete moves the file to .deleted.
-    h.key("Delete");
-    let deleted = scripts.join(".deleted");
-    assert!(deleted.read_dir().unwrap().count() == 1, "the script is kept");
-    assert!(h.screen().contains("Tidy up") || h.screen().contains("Count lines"));
-}
-
-#[cfg(feature = "scripting")]
-#[tokio::test]
-async fn the_plugins_window_flags_installed_ones_and_stays_open() {
-    let mut h = Harness::new().await;
-    h.app.perform(Action::RunScript);
-    h.key("Down");
-    h.key("Enter");
-    let row = pnxr_tui::StoreRow {
-        name: "hello".into(),
-        selector: "hello@official".into(),
-        installed: Some("1.0.0".into()),
-        update: false,
-    };
-    h.app.handle_event(AppEvent::PluginStore {
-        rows: vec![("Official   hello 1.0.0  Installed  Says hello".into(), row)],
-        problems: Vec::new(),
-    });
-    let screen = h.screen();
-    assert!(screen.contains("Installed  Says hello"), "{screen}");
-    assert!(!screen.contains("[installed"), "no bracketed version: {screen}");
-    assert!(screen.contains("the window stays open"), "the intro line: {screen}");
-    // Enter on an installed plugin that is up to date changes nothing and keeps the window.
-    h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Choose(_))));
-    assert!(h.status().contains("up to date"), "{}", h.status());
-    h.key("F1");
-    assert!(h.screen().contains("Installed shows in blue"));
-}
-
-#[cfg(feature = "scripting")]
-#[tokio::test]
-async fn the_plugins_window_offers_a_prompt_for_another_ai() {
-    let mut h = Harness::new().await;
-    h.app.perform(Action::RunScript);
-    h.key("Down");
-    h.key("Enter");
-    // The list of plugins has Ctrl+A.
-    h.key("Ctrl+A");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the prompt form") };
-    assert!(form.title.contains("Prompt for another AI"));
-    h.key("Enter");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("an empty idea is refused") };
-    assert!(form.field("idea").unwrap().error.is_some());
-    h.type_text("count the lines of text files");
-    h.key("Enter");
-    assert!(h.app.overlay().is_none());
-    assert!(h.status().contains("Copied"), "{}", h.status());
+    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
+    assert_eq!(dialog.field.text(), "[C][X] | width=3");
 }
 
 #[tokio::test]
@@ -499,58 +359,29 @@ async fn selection_by_mask_and_invert() {
 }
 
 #[tokio::test]
-async fn the_mask_form_shows_matches_has_actions_and_remembers() {
+async fn the_mask_dialog_shows_matches_cycles_actions_and_remembers() {
     let mut h = Harness::new().await;
     h.key("+");
-    h.key("Ctrl+U");
     h.type_text("*.txt");
     let screen = h.screen();
     assert!(screen.contains("2 of 2 files match"), "{screen}");
-    assert!(screen.contains("Select by mask") && screen.contains("Ready-made masks"), "{screen}");
-    // Tab goes to "Do"; Space turns it into Unselect, then Keep only.
-    h.key("Tab");
-    h.key("Space");
-    assert!(h.screen().contains("‹ Unselect ›"), "{}", h.screen());
-    h.key("Space");
-    assert!(h.screen().contains("Keep only the matches"));
-    h.key("Space");
-    assert!(h.screen().contains("‹ Select ›"));
-    // A check box has no key of its own: Tab to it, Space flips it.
-    h.key("Tab");
-    h.key("Space");
-    assert!(h.screen().contains("[x] Regular expression"), "{}", h.screen());
-    h.key("Space");
-    // The ready-made masks are a button.
-    h.key("Tab");
-    h.key("Tab");
-    h.key("Enter");
+    // F2 turns the question into Unselect, then Keep only.
+    h.key("F2");
+    assert!(h.screen().contains("Unselect"));
+    h.key("F2");
+    assert!(h.screen().contains("Keep only"));
+    h.key("F2");
+    assert!(h.screen().contains("Select"));
+    // Presets.
+    h.key("Ctrl+O");
     assert!(h.screen().contains("Ready-made masks"));
     h.key("Esc");
     h.key("Esc");
     // The last mask is offered again.
     h.key("+");
+    assert!(h.screen().contains("*.txt") || h.screen().contains("*"));
     h.key("Enter");
     assert_eq!(h.app.workspace().active().selection_summary().files, 2);
-}
-
-#[tokio::test]
-async fn the_mask_form_unselects_and_keeps_only() {
-    let mut h = Harness::new().await;
-    h.key("+");
-    h.key("Enter");
-    assert_eq!(h.app.workspace().active().selection_summary().files, 2);
-    h.key("-");
-    h.key("Ctrl+U");
-    h.type_text("a*");
-    h.key("Enter");
-    assert_eq!(h.app.workspace().active().selection_summary().files, 1, "a.txt unselected");
-    // A mask that is not valid stays in the form with the reason.
-    h.key("+");
-    h.key("Ctrl+U");
-    h.type_text("re:[");
-    h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))));
-    assert!(h.screen().contains("Not a valid mask"), "{}", h.screen());
 }
 
 // Permission bits exist on Unix only.
@@ -918,9 +749,9 @@ async fn scripts_and_plugin_commands_are_listed_and_take_keys() {
     let screen = h.screen();
     assert!(screen.contains(" Plugins ") && screen.contains(" Scripts "), "{screen}");
     h.type_text("tidy");
-    assert!(h.screen().contains("Files/(P) Tidy this folder"), "the manifest's category");
+    assert!(h.screen().contains("Files/Tidy this folder"), "the manifest's category");
     h.type_text("statistics");
-    assert!(h.screen().contains("Plugins/(P) Folder statistics"));
+    assert!(h.screen().contains("Plugins/Folder statistics"));
     h.type_text("hello");
     assert!(h.screen().contains("Scripts/hello.ts"));
     h.key("Ctrl+K");
@@ -1327,134 +1158,19 @@ async fn tabs_open_and_close() {
 #[tokio::test]
 async fn search_by_content_and_jump_to_the_hit() {
     let mut h = Harness::new().await;
-    search(&mut h, "*.txt", "NEEDLE", "").await;
+    h.key("Ctrl+F2");
+    h.type_text("*.txt");
+    h.key("Enter");
+    h.type_text("NEEDLE");
+    h.key("Enter");
+    h.key("Enter"); // no size or age conditions
+    h.settle().await;
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("results") };
     assert_eq!(dialog.items.len(), 1, "{:?}", dialog.items);
     assert!(dialog.items[0].contains("notes.txt:1: the needle is here"));
     h.key("Enter");
     h.settle().await;
     assert_eq!(h.current(), "notes.txt");
-}
-
-#[tokio::test]
-async fn the_search_form_has_every_option_and_toggles_without_key_combinations() {
-    let mut h = Harness::new().await;
-    h.key("Ctrl+F2");
-    let screen = h.screen();
-    save_screen("search-form", &screen);
-    for text in [
-        "Search",
-        "Name ",
-        "Containing text",
-        "Larger than",
-        "Older than",
-        "[ ] Regular expression in the name",
-        "[ ] Case sensitive",
-        "[ ] Search inside archives",
-        "Tab: next field",
-        "Space: toggle",
-        "Ctrl+S: save",
-    ] {
-        assert!(screen.contains(text), "{text}: {screen}");
-    }
-    assert!(!screen.contains("Ctrl+R") && !screen.contains("Alt+"), "no key per check box");
-    // The text goes in the second field; the case check box is the ninth
-    // field: reached with Tab and flipped with Space.
-    h.key("Tab");
-    h.type_text("NEEDLE");
-    for _ in 0..7 {
-        h.key("Tab");
-    }
-    h.key("Space");
-    assert!(h.screen().contains("[x] Case sensitive"), "{}", h.screen());
-    // Back to the text field, and run: "NEEDLE" no longer finds "needle".
-    for _ in 0..7 {
-        h.key("Shift+Tab");
-    }
-    h.key("Enter");
-    h.settle().await;
-    assert!(results(&h).is_empty(), "{:?}", results(&h));
-    h.key("Esc");
-    // The form comes back as it was left (case sensitive stays on), so the
-    // right case finds it.
-    h.key("Ctrl+F2");
-    h.key("Tab");
-    h.key("Ctrl+U");
-    h.type_text("needle");
-    h.key("Enter");
-    h.settle().await;
-    assert_eq!(results(&h).len(), 1);
-    h.key("Esc");
-}
-
-#[tokio::test]
-async fn the_search_form_regular_expression_toggle_and_the_old_words() {
-    let mut h = Harness::new().await;
-    h.key("Ctrl+F2");
-    h.key("Ctrl+U");
-    h.type_text("^a\\.txt$");
-    // Name, text, larger, smaller, newer, older, then the check boxes.
-    for _ in 0..6 {
-        h.key("Tab");
-    }
-    h.key("Space");
-    assert!(h.screen().contains("[x] Regular expression in the name"), "{}", h.screen());
-    for _ in 0..6 {
-        h.key("Shift+Tab");
-    }
-    h.key("Enter");
-    h.settle().await;
-    let found = results(&h);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].ends_with("a.txt"), "{found:?}");
-    h.key("Esc");
-    // The words of the old question still work in the size and age fields.
-    search(&mut h, "*", "", ">1k").await;
-    h.key("Esc");
-}
-
-#[tokio::test]
-async fn a_mistake_in_the_search_form_stays_under_its_field() {
-    let mut h = Harness::new().await;
-    h.key("Ctrl+F2");
-    h.key("Tab");
-    h.key("Tab");
-    h.type_text("lots");
-    h.key("Enter");
-    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the form stays open") };
-    assert_eq!(form.focused(), Some("larger"));
-    let screen = h.screen();
-    assert!(screen.contains("Not a size: lots"), "{screen}");
-    save_screen("search-form-error", &screen);
-    // Typing again clears the message; a regular expression that is not
-    // valid is shown under the text field.
-    h.key("Ctrl+U");
-    assert!(!h.screen().contains("Not a size"), "{}", h.screen());
-    h.key("Shift+Tab");
-    h.type_text("re:(");
-    h.key("Enter");
-    let screen = h.screen();
-    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "{screen}");
-    assert!(screen.contains("Not a regular expression"), "{screen}");
-}
-
-#[tokio::test]
-async fn ctrl_s_saves_the_search_from_the_form() {
-    let mut h = Harness::new().await;
-    h.key("Ctrl+F2");
-    h.key("Ctrl+U");
-    h.type_text("*.log");
-    h.key("Ctrl+S");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("the name") };
-    assert_eq!(dialog.purpose, pnxr_frontend::InputPurpose::NameSearch);
-    h.type_text("logs");
-    h.key("Enter");
-    let saved = &h.app.context().config.searches;
-    assert_eq!(saved.len(), 1);
-    assert_eq!((saved[0].name.as_str(), saved[0].mask.as_str()), ("logs", "*.log"));
-    // The form is filled in from the last search the next time.
-    h.key("Ctrl+F2");
-    assert!(h.screen().contains("*.log"), "{}", h.screen());
 }
 
 #[tokio::test]
@@ -2526,31 +2242,14 @@ async fn the_mouse_clicks_scrolls_and_drags_between_panels() {
     assert!(h.path("right/a.txt").exists());
 }
 
-/// Fills the search form (name, text, and the size and age words) and runs it.
+/// Runs the search dialogs: mask, text, conditions.
 async fn search(h: &mut Harness, mask: &str, content: &str, filters: &str) {
     h.key("Ctrl+F2");
-    h.key("Ctrl+U");
     h.type_text(mask);
-    h.key("Tab");
+    h.key("Enter");
     h.type_text(content);
-    // Larger than, smaller than, newer than, older than: the words of the
-    // old third question go to their fields.
-    let (mut larger, mut smaller, mut newer, mut older) = ("", "", "", "");
-    for word in filters.split_whitespace() {
-        if let Some(rest) = word.strip_prefix('>') {
-            larger = rest;
-        } else if let Some(rest) = word.strip_prefix('<') {
-            smaller = rest;
-        } else if let Some(rest) = word.strip_prefix("newer:") {
-            newer = rest;
-        } else if let Some(rest) = word.strip_prefix("older:") {
-            older = rest;
-        }
-    }
-    for value in [larger, smaller, newer, older] {
-        h.key("Tab");
-        h.type_text(value);
-    }
+    h.key("Enter");
+    h.type_text(filters);
     h.key("Enter");
     h.settle().await;
 }
@@ -2826,11 +2525,8 @@ async fn search_results_go_to_the_basket_and_are_acted_on_together() {
     search(&mut h, "*.txt", "", "").await;
     assert_eq!(results(&h).len(), 3);
     h.key("Ctrl+G");
-    // Adding all the hits opens the basket, so that they can be acted on.
-    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("the basket opens") };
-    assert!(dialog.title.starts_with("Basket (3): 3 added"), "{}", dialog.title);
+    assert!(h.app.overlay().is_none());
     assert_eq!(h.app.basket.len(), 3);
-    h.key("Esc");
 
     // The selection of another folder joins them; duplicates do not.
     h.focus("a.txt");
@@ -4024,6 +3720,40 @@ async fn settings_offer_automatic_or_fixed_and_a_profile() {
 }
 
 #[tokio::test]
+async fn generates_random_text_files_with_a_counter() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::GenerateFiles);
+    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))));
+    h.type_text("sample.txt");
+    h.key("Enter");
+    h.type_text("3");
+    h.key("Enter");
+    save_screen("generate-size", &h.screen());
+    h.type_text("10k");
+    h.key("Enter");
+    h.settle().await;
+    for name in ["sample-1.txt", "sample-2.txt", "sample-3.txt"] {
+        let text = fs::read_to_string(h.path(&format!("left/{name}"))).unwrap();
+        assert_eq!(text.len(), 10 * 1024, "{name}");
+    }
+    assert_ne!(
+        fs::read_to_string(h.path("left/sample-1.txt")).unwrap(),
+        fs::read_to_string(h.path("left/sample-2.txt")).unwrap(),
+        "different random text"
+    );
+    // one file keeps the name as typed
+    h.app.perform(Action::GenerateFiles);
+    h.type_text("one.txt");
+    h.key("Enter");
+    h.type_text("1");
+    h.key("Enter");
+    h.type_text("2k");
+    h.key("Enter");
+    h.settle().await;
+    assert_eq!(fs::metadata(h.path("left/one.txt")).unwrap().len(), 2048);
+}
+
+#[tokio::test]
 async fn a_refused_serve_connection_offers_the_install() {
     let mut h = Harness::new().await;
     h.app.perform(Action::GoTo);
@@ -4204,7 +3934,6 @@ fn dialog_hint(h: &mut Harness) -> Option<String> {
         OverlayView::Help { hint, .. } | OverlayView::Jobs { hint, .. } => hint,
         OverlayView::Commands(view) => view.hint,
         OverlayView::Input { hint, .. }
-        | OverlayView::Form { hint, .. }
         | OverlayView::Confirm { hint, .. }
         | OverlayView::Message { hint, .. } => hint,
         OverlayView::Choose { footer, .. } => footer,
@@ -4501,7 +4230,7 @@ async fn the_ai_key_is_asked_for_when_missing_and_saved_where_it_was_typed() {
 #[tokio::test]
 async fn ai_providers_are_added_edited_and_made_the_default() {
     let mut h = Harness::new().await;
-    h.app.open_ai_providers();
+    h.app.perform(Action::AiProviders);
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("the providers") };
     assert!(dialog.title.contains("AI providers") && dialog.items[0].contains("anthropic"));
     // F7 offers the ready-made ones; the first is OpenRouter.

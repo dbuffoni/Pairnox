@@ -28,7 +28,6 @@ pub mod disks;
 pub mod drives;
 pub mod editors;
 pub mod export;
-pub mod form;
 pub mod frecency;
 pub mod fuzzy;
 pub mod git;
@@ -43,7 +42,6 @@ pub mod preview;
 pub mod properties;
 pub mod renames;
 pub mod results;
-pub mod scripts;
 pub mod searches;
 pub mod settings;
 pub mod speed;
@@ -54,12 +52,12 @@ pub mod view;
 pub mod viewer;
 
 pub use app::{
-    App, AppEvent, ColumnCells, ColumnHead, External, PickMode, Status, StoreRow, display_location,
+    App, AppEvent, ColumnCells, ColumnHead, External, PickMode, Status, display_location,
     resolve_location, side_index,
 };
 pub use dialogs::{
-    AppForm, ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, FormPurpose, InputDialog,
-    InputPurpose, JobsView, MessageDialog, Overlay, PendingConflict, menu_actions,
+    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, InputDialog, InputPurpose,
+    JobsView, MessageDialog, Overlay, PendingConflict, menu_actions,
 };
 pub use input::{KeyPress, TextField};
 pub use pnxr_panel::SideId;

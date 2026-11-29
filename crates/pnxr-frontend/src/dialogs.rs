@@ -35,57 +35,6 @@ pub enum Overlay {
     Jobs(JobsView),
     /// Ctrl+,: options and shortcuts.
     Settings(SettingsScreen),
-    /// Several fields in one window.
-    Form(AppForm),
-}
-
-/// A form of the application.
-pub type AppForm = crate::form::FormDialog<FormPurpose>;
-
-/// What a form is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FormPurpose {
-    /// Ctrl+F2: search for files.
-    Search,
-    /// + and -: select, unselect or keep only the files that match a mask.
-    SelectMask,
-    /// Multi-rename these files.
-    MultiRename(Vec<VfsPath>),
-    /// Ctrl+A: tell the AI what is wanted.
-    AiPrompt(Box<AiTarget>),
-    /// One script: its title, what it does, its key, its code and its test.
-    ScriptEdit(std::path::PathBuf),
-    /// The prompt to give another AI for a plugin.
-    PluginPrompt,
-}
-
-/// What the AI prompt window is asking the AI to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AiTarget {
-    /// Fill the rule of this multi-rename form for these files.
-    Rename {
-        /// The files to rename.
-        paths: Vec<VfsPath>,
-        /// The multi-rename form, to go back to.
-        back: Box<AppForm>,
-    },
-    /// Write a new script.
-    NewScript,
-    /// Change this script (or write it again), then go back to its form.
-    Script {
-        /// The script file.
-        file: std::path::PathBuf,
-        /// Its form.
-        back: Box<AppForm>,
-    },
-}
-
-impl AiTarget {
-    /// Whether there is already something to refine (the window then also
-    /// offers to redo it from scratch).
-    pub fn has_content(&self) -> bool {
-        !matches!(self, AiTarget::NewScript)
-    }
 }
 
 /// A password carried along while a dialog asks the next question. It never
@@ -133,12 +82,19 @@ pub enum InputPurpose {
     MoveTo(Vec<VfsPath>),
     /// Create a folder with the typed name.
     MakeDir,
-    /// Write a new script with the typed title.
-    NewScript,
-    /// Write the prompt for another AI to the typed file.
-    SavePluginPrompt(String),
+    /// Generate random text files: the name is asked.
+    GenerateName,
+    /// Generate random text files: how many (the name is known).
+    GenerateCount(String),
+    /// Generate random text files: the size (name and number are known).
+    GenerateSize(String, u64),
     /// Rename this item.
     Rename(VfsPath),
+    /// Multi-rename these files with the typed template.
+    MultiRename(Vec<VfsPath>),
+    /// Have Claude write the multi-rename rule for these items from the
+    /// typed description.
+    AiRename(Vec<VfsPath>),
     /// Open the typed location.
     GoTo,
     /// A new connection: first its location...
@@ -216,6 +172,12 @@ pub enum InputPurpose {
         /// Its location.
         uri: String,
     },
+    /// Select entries matching the typed mask.
+    SelectMask,
+    /// Unselect entries matching the typed mask.
+    UnselectMask,
+    /// Keep selected only the entries matching the typed mask.
+    KeepMask,
     /// The message of a Git commit in this folder.
     GitCommit(std::path::PathBuf),
     /// Filter the panel while typing.
@@ -256,6 +218,20 @@ pub enum InputPurpose {
     },
     /// The password of an encrypted archive (the container file).
     ArchivePassword(VfsPath),
+    /// First search question: the name mask.
+    SearchName,
+    /// Second search question: the text to find.
+    SearchContent {
+        /// Mask from the first question.
+        mask: String,
+    },
+    /// Third search question: size and age conditions.
+    SearchFilters {
+        /// Mask from the first question.
+        mask: String,
+        /// Text from the second question.
+        content: String,
+    },
     /// The name a search is saved under.
     NameSearch,
     /// Where to write the listing (empty: the clipboard).
@@ -290,6 +266,8 @@ pub enum InputPurpose {
     SendSettings(Box<SettingsScreen>),
     /// Fetch the settings of the typed machine (from the settings screen).
     FetchSettings(Box<SettingsScreen>),
+    /// Have Claude write a script that does what was typed.
+    AiScript,
     /// Install `pnxr serve` on the typed server.
     InstallServe,
     /// The folder to put the `pnxr` command in.
@@ -342,6 +320,8 @@ impl InputPurpose {
             InputPurpose::InstallServe => 10,
             InputPurpose::AiKey { .. } => 11,
             purpose if purpose.is_address() => 8,
+            InputPurpose::MultiRename(_) | InputPurpose::AiRename(_) => 8,
+            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => 6,
             _ => 1,
         }
     }
@@ -411,6 +391,16 @@ impl InputDialog {
     pub fn hint(&self) -> String {
         match &self.purpose {
             InputPurpose::PackInto(_) => crate::hints::question(&["Ctrl+O: more options"]),
+            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => {
+                crate::hints::question(&[
+                    "F2: select / unselect / keep only",
+                    "Ctrl+O: presets",
+                    "F1: help",
+                ])
+            }
+            InputPurpose::MultiRename(_) => {
+                crate::hints::question(&["Ctrl+O: ready-made", "F1: help"])
+            }
             InputPurpose::InstallServe => crate::hints::question(&["Ctrl+T: test", "F1: help"]),
             purpose if purpose.testable() => crate::hints::question(&["Ctrl+T: test"]),
             _ => crate::hints::question(&[]),
@@ -558,8 +548,6 @@ pub enum ChoosePurpose {
     PluginStore(Vec<crate::app::StoreRow>),
     /// The AI providers (their names).
     AiProviders(Vec<String>),
-    /// The user's scripts (their files).
-    Scripts(Vec<std::path::PathBuf>),
     /// The ready-made providers to add.
     AiPresets(Vec<pnxr_config::AiProvider>),
     /// The rows of one AI provider (its name).
@@ -632,7 +620,7 @@ pub enum ChoosePurpose {
     },
     /// Ready-made masks; the choice opens the selection question for
     /// `purpose` with the mask in it.
-    MaskPresets(Box<AppForm>),
+    MaskPresets(InputPurpose),
     /// The Git actions for the folder `dir` and the files `files` (names
     /// relative to `dir`).
     Git {
@@ -648,8 +636,8 @@ pub enum ChoosePurpose {
         /// The branch of each row.
         names: Vec<String>,
     },
-    /// The ready-made multi-rename rules; the form they go into.
-    RenamePresets(Box<AppForm>),
+    /// The ready-made multi-rename rules; the files they are for.
+    RenamePresets(Vec<VfsPath>),
     /// Checksum files to write for `sources` (relative to `base`), and, when
     /// the cursor is on a checksum file, to check it (the first row).
     Checksums {
@@ -700,8 +688,6 @@ pub struct ChooseDialog {
     pub footer: String,
     /// What was typed to filter the rows, for lists that filter.
     pub query: Option<String>,
-    /// Lines above the list that say what it is.
-    pub intro: Vec<String>,
 }
 
 impl ChooseDialog {
@@ -714,7 +700,6 @@ impl ChooseDialog {
             purpose,
             footer: crate::hints::list("choose", &[], "cancel"),
             query: None,
-            intro: Vec::new(),
         }
     }
 
@@ -746,8 +731,6 @@ pub struct MessageDialog {
     pub then: Option<InputDialog>,
     /// Or Enter goes back to this list.
     pub then_choose: Option<Box<ChooseDialog>>,
-    /// Or Enter goes back to this form.
-    pub then_form: Option<Box<AppForm>>,
     /// Enter goes back to the dialog it came from (a help window).
     pub back: bool,
     /// Enter or Esc goes back to the settings screen.
@@ -769,7 +752,6 @@ impl MessageDialog {
             lines,
             then: None,
             then_choose: None,
-            then_form: None,
             back: false,
             back_to_settings: None,
             logo: false,

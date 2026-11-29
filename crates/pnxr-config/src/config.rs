@@ -357,13 +357,6 @@ pub struct SavedSearch {
     /// Size and age conditions: `>10M`, `<1G`, `newer:7d`, `older:2w`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub filters: String,
-    /// Upper and lower case count in the text to find.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub case_sensitive: bool,
-}
-
-fn is_false(value: &bool) -> bool {
-    !*value
 }
 
 /// A saved remote location. Secrets are never stored: authentication uses

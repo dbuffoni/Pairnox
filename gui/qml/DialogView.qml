@@ -32,7 +32,6 @@ Item {
             case "help": return help
             case "commands": return commands
             case "input": return input
-            case "form": return form
             case "confirm": return confirm
             case "choose": return choose
             case "message": return message
@@ -56,13 +55,6 @@ Item {
         property bool keepsSize: false
         // Descriptions go on to the next line instead.
         property bool wraps: false
-        // A word of the rows shown in blue and bold (not on the cursor row).
-        property string marks: ""
-        function marked(text) {
-            var plain = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-            return marks === "" ? plain
-                : plain.replace(marks, "<font color=\"#4a90e2\"><b>" + marks + "</b></font>")
-        }
         Layout.fillWidth: true
         // Whole rows only: a row is never cut in half.
         Layout.preferredHeight: wraps
@@ -110,10 +102,7 @@ Item {
                                                  preferShaping: false,
                                                  pointSize: dialogs.theme.fixedFont.pointSize * list.shrink })
                                      : Qt.application.font
-                    readonly property bool marked: list.marks !== "" && index !== list.cursor
-                    textFormat: marked ? Text.StyledText : Text.PlainText
-                    text: typeof modelData === "string"
-                          ? (marked ? list.marked(modelData) : modelData) : modelData.text
+                    text: typeof modelData === "string" ? modelData : modelData.text
                     color: index === list.cursor ? palette.highlightedText
                          : list.stateOf(modelData) === "failed" ? dialogs.theme.errorColor
                          : dialogs.theme.ink
@@ -552,154 +541,6 @@ Item {
         }
     }
 
-    // Several fields in one window: text fields, check boxes and buttons.
-    // The keyboard stays with the application (Tab, Space, Enter, Esc); a
-    // click takes a field and flips a check box or presses a button.
-    Component {
-        id: form
-        Box {
-            id: formBox
-            title: dialogs.view.title
-            hint: dialogs.view.hint
-            Repeater {
-                model: dialogs.view.intro
-                Label {
-                    text: modelData
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: dialogs.theme.dim
-                }
-            }
-            Repeater {
-                model: dialogs.view.rows
-                ColumnLayout {
-                    id: formRow
-                    readonly property var row: modelData
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Item {
-                        visible: formRow.row.gap
-                        Layout.preferredHeight: visible ? dialogs.theme.rowHeight / 2 : 0
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        // A check box: the box and its label are one target.
-                        CheckBox {
-                            visible: formRow.row.field === "toggle"
-                            text: formRow.row.label
-                            checked: formRow.row.checked
-                            focusPolicy: Qt.NoFocus
-                            onClicked: dialogs.theme.app.pick("form", index)
-                            // The one with the keyboard is outlined.
-                            background: Rectangle {
-                                color: "transparent"
-                                border.color: formRow.row.focused ? palette.highlight : "transparent"
-                                border.width: 2
-                                radius: 3
-                            }
-                        }
-                        Label {
-                            visible: formRow.row.field === "choice"
-                            text: formRow.row.label
-                            Layout.preferredWidth: 170
-                            elide: Text.ElideRight
-                        }
-                        // One of a few options: a click goes to the next.
-                        Button {
-                            visible: formRow.row.field === "choice"
-                            text: "\u2039 " + formRow.row.text + " \u203a"
-                            focusPolicy: Qt.NoFocus
-                            highlighted: formRow.row.focused
-                            onClicked: dialogs.theme.app.pick("form", index)
-                        }
-                        Button {
-                            visible: formRow.row.field === "button"
-                            text: formRow.row.label
-                            focusPolicy: Qt.NoFocus
-                            highlighted: formRow.row.focused
-                            onClicked: dialogs.theme.app.pick("form", index)
-                        }
-                        Label {
-                            visible: formRow.row.field === "text"
-                            text: formRow.row.label
-                            Layout.preferredWidth: 170
-                            elide: Text.ElideRight
-                        }
-                        Rectangle {
-                            id: formFieldBox
-                            visible: formRow.row.field === "text"
-                            Layout.fillWidth: true
-                            implicitHeight: dialogs.theme.rowHeight + 6
-                            color: palette.base
-                            border.color: formRow.row.focused ? palette.highlight : dialogs.theme.dim
-                            border.width: formRow.row.focused ? 2 : 1
-                            clip: true
-                            readonly property real shift:
-                                Math.min(0, width - 14 - formBefore.advanceWidth)
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: 4 + formFieldBox.shift
-                                text: formRow.row.text
-                                font: dialogs.theme.fixedFont
-                                color: palette.text
-                                textFormat: Text.PlainText
-                            }
-                            TextMetrics {
-                                id: formBefore
-                                font: dialogs.theme.fixedFont
-                                text: Array.from(formRow.row.text).slice(0, formRow.row.cursor).join("")
-                            }
-                            Rectangle {
-                                visible: formRow.row.focused
-                                x: 4 + formFieldBox.shift + formBefore.advanceWidth
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 2
-                                height: dialogs.theme.rowHeight
-                                color: palette.text
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: dialogs.theme.app.pick("form", index)
-                            }
-                        }
-                        Label {
-                            visible: formRow.row.field === "text" && formRow.row.badge !== ""
-                            text: formRow.row.badge
-                            color: dialogs.theme.dim
-                        }
-                    }
-                    Label {
-                        visible: formRow.row.error !== ""
-                        text: formRow.row.error
-                        color: dialogs.theme.errorColor
-                        Layout.fillWidth: true
-                        Layout.leftMargin: formRow.row.field === "text" ? 178 : 0
-                        wrapMode: Text.Wrap
-                    }
-                }
-            }
-            Label {
-                visible: dialogs.view.error !== ""
-                text: dialogs.view.error
-                color: dialogs.theme.errorColor
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
-            // Under the fields: what a mask matches.
-            Repeater {
-                model: dialogs.view.notes
-                Label {
-                    text: modelData
-                    Layout.fillWidth: true
-                    wrapMode: Text.WrapAnywhere
-                    font: dialogs.theme.fixedFont
-                    color: dialogs.theme.dim
-                }
-            }
-        }
-    }
-
     Component {
         id: confirm
         Box {
@@ -749,18 +590,7 @@ Item {
                 return widest + 48
             }
             width: Math.min(maxWidth, Math.max(theme.width * 0.6, 560, wanted))
-            Repeater {
-                model: dialogs.view.intro
-                Label {
-                    text: modelData
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: dialogs.theme.dim
-                }
-            }
             CursorList {
-                // The plugin list flags what is installed in blue.
-                marks: dialogs.view.title === "Plugins" ? "Installed" : ""
                 fixed: true
                 keepsSize: dialogs.view.keeps_size
                 wraps: dialogs.view.wrap

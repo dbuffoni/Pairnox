@@ -181,48 +181,10 @@ pub struct KeyLabel {
     pub label: String,
 }
 
-/// One row of a form.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct FormRowView {
-    /// What it is called.
-    pub label: String,
-    /// `text`, `toggle`, `choice` or `button`.
-    pub field: String,
-    /// The text (dots for a password).
-    pub text: String,
-    /// Cursor position in characters (text fields).
-    pub cursor: usize,
-    /// A check box is on.
-    pub checked: bool,
-    /// It has the keyboard.
-    pub focused: bool,
-    /// A short note after the field.
-    pub badge: String,
-    /// What is wrong with it.
-    pub error: String,
-    /// A blank row is left above it.
-    pub gap: bool,
-}
-
 /// The open dialog or window.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum OverlayView {
-    /// Several fields in one window.
-    Form {
-        /// Window title.
-        title: String,
-        /// Lines above the fields.
-        intro: Vec<String>,
-        /// The fields.
-        rows: Vec<FormRowView>,
-        /// What is wrong with the form as a whole.
-        error: String,
-        /// Lines under the fields.
-        notes: Vec<String>,
-        /// The keys shown under the form.
-        hint: String,
-    },
     /// F1: the main shortcuts, by category.
     Help {
         /// The keys shown under the list.
@@ -282,8 +244,6 @@ pub enum OverlayView {
         /// A row too long for the window goes on to the next line (a plugin
         /// description) instead of losing its middle (a path).
         wrap: bool,
-        /// Lines above the list.
-        intro: Vec<String>,
     },
     /// Information to read.
     Message {
@@ -633,7 +593,7 @@ pub fn commands_view(app: &App, palette: &CommandPalette) -> CommandsView {
             .into_iter()
             .map(|e| CommandRow {
                 id: e.id.clone(),
-                name: e.display_name(),
+                name: e.name(),
                 keys: keymap
                     .shortcuts_for_id(&e.id)
                     .iter()
@@ -848,21 +808,6 @@ fn row_view(
     }
 }
 
-/// What the quick view says about the entries of the folder under the cursor.
-fn folder_count_line(app: &App) -> String {
-    use crate::app::FolderCount;
-    match app.folder_count.as_ref().map(|(_, state)| *state) {
-        Some(FolderCount::Done(files, folders)) => format!(
-            "Contains {files} file{} and {folders} folder{}.",
-            if files == 1 { "" } else { "s" },
-            if folders == 1 { "" } else { "s" }
-        ),
-        Some(FolderCount::Counting) => "Counting what it contains…".into(),
-        Some(FolderCount::Failed) => "Cannot be read.".into(),
-        None => String::new(),
-    }
-}
-
 fn quick_view_panel(app: &App, rows: usize) -> PanelView {
     let quick_view = match &app.quick_view {
         Some(Some(viewer)) => {
@@ -884,7 +829,6 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
                     format!("{}/", entry.name),
                     String::new(),
                     "A folder.".into(),
-                    folder_count_line(app),
                     format!("Modified: {}", entry.modified.map(local_time).unwrap_or_default()),
                     String::new(),
                     "F3 counts its size; Enter opens it.".into(),
@@ -939,43 +883,6 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
     }
 }
 
-/// The rows of a form, for the screens.
-pub fn form_rows(form: &crate::AppForm) -> Vec<FormRowView> {
-    use crate::form::FormKind;
-    form.fields
-        .iter()
-        .enumerate()
-        .map(|(at, field)| {
-            let (kind, text, cursor, checked) = match &field.kind {
-                FormKind::Text { field: text, secret } => {
-                    let shown = if *secret {
-                        "•".repeat(text.text().chars().count())
-                    } else {
-                        text.text().to_owned()
-                    };
-                    ("text", shown, text.cursor(), false)
-                }
-                FormKind::Toggle(on) => ("toggle", String::new(), 0, *on),
-                FormKind::Choice { options, index } => {
-                    ("choice", options.get(*index).cloned().unwrap_or_default(), 0, false)
-                }
-                FormKind::Button => ("button", String::new(), 0, false),
-            };
-            FormRowView {
-                label: field.label.clone(),
-                field: kind.to_owned(),
-                text,
-                cursor,
-                checked,
-                focused: at == form.focus,
-                badge: field.badge.clone(),
-                error: field.error.clone().unwrap_or_default(),
-                gap: field.gap,
-            }
-        })
-        .collect()
-}
-
 fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
     Some(match app.overlay()? {
         Overlay::Help => OverlayView::Help {
@@ -993,14 +900,6 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
                 .collect(),
         },
         Overlay::Commands(palette) => OverlayView::Commands(commands_view(app, palette)),
-        Overlay::Form(form) => OverlayView::Form {
-            title: form.title.clone(),
-            intro: form.intro.clone(),
-            rows: form_rows(form),
-            error: form.error.clone().unwrap_or_default(),
-            notes: form.notes.clone(),
-            hint: form.hint(),
-        },
         Overlay::Input(dialog) => OverlayView::Input {
             title: dialog.title.clone(),
             prompt: dialog.prompt.clone(),
@@ -1028,7 +927,6 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
                 dialog.purpose,
                 crate::ChoosePurpose::PluginStore(_) | crate::ChoosePurpose::MessageLog(_)
             ),
-            intro: dialog.intro.clone(),
         },
         Overlay::Message(dialog) => OverlayView::Message {
             title: dialog.title.clone(),

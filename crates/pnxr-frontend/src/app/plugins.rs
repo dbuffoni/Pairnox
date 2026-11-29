@@ -19,9 +19,12 @@ use pnxr_vfs::VfsPath;
 
 use pnxr_config::{Action, Category};
 
+use super::ai_providers::AiThen;
 use super::{App, AppEvent};
 use crate::commands::{CommandEntry, SCRIPTS, Target, plugin_category};
-use crate::dialogs::{ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, Overlay};
+use crate::dialogs::{
+    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, InputPurpose, Overlay,
+};
 use crate::input::KeyPress;
 use pnxr_config::Key;
 
@@ -54,6 +57,21 @@ fn is_script(path: &VfsPath) -> bool {
     local && SCRIPT_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
 }
 
+/// The scripts in `dir`, sorted by name.
+fn user_scripts(dir: &Path) -> Vec<PathBuf> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut scripts: Vec<PathBuf> = read
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            SCRIPT_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
+        })
+        .collect();
+    scripts.sort();
+    scripts
+}
+
 impl App {
     /// Every command for the command list (F9): the built-in ones, the
     /// commands of the installed plugins, the user's scripts and the script
@@ -83,12 +101,13 @@ impl App {
                 });
             }
         }
-        for script in crate::scripts::list(&self.context.paths.scripts_dir()) {
+        for script in user_scripts(&self.context.paths.scripts_dir()) {
+            let name = script.file_name().unwrap_or_default().to_string_lossy().into_owned();
             entries.push(CommandEntry {
-                id: format!("script.{}", script.file_name()),
+                id: format!("script.{name}"),
                 category: SCRIPTS.to_owned(),
-                label: script.title(),
-                target: Target::Plugin(PluginChoice::UserScript(script.file)),
+                label: name,
+                target: Target::Plugin(PluginChoice::UserScript(script)),
             });
         }
         if let Some(current) = self.workspace.active().current_path().filter(is_script) {
@@ -334,10 +353,95 @@ impl App {
         *dialog = Self::results_dialog(*results, plugin, keep_cursor);
         Some(true)
     }
+
+    /// Tools, "Write a script with AI…": asks what the script should do.
+    pub(super) fn ask_ai_script(&mut self) {
+        if !cfg!(feature = "scripting") {
+            self.set_error("Plugins and scripts are not part of this build");
+            return;
+        }
+        if !self.ai_ready(AiThen::Script) {
+            return;
+        }
+        self.ask(
+            "Write a script with AI",
+            "What should the script do? (Claude writes and tests it)",
+            "",
+            InputPurpose::AiScript,
+        );
+    }
+
+    /// Runs `pnxr ai new` with the typed description; the new script is in
+    /// the command list (Scripts) when it passes its test.
+    pub(super) fn write_script_with_ai(&mut self, description: String) {
+        if description.trim().is_empty() {
+            return;
+        }
+        let paths = self.context.paths.clone();
+        self.set_status("Claude is writing and testing the script…");
+        self.spawn_task(async move {
+            let printed = Arc::new(Mutex::new(Vec::<String>::new()));
+            let sink = printed.clone();
+            let output: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |line| {
+                sink.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_owned())
+            });
+            let args = vec!["ai".to_owned(), "new".to_owned(), description];
+            let result = run_pnxr(args, &paths, None, output).await;
+            let lines = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            AppEvent::ScriptDone {
+                title: "Write a script with AI".into(),
+                lines,
+                error: result.err(),
+                plugin: None,
+            }
+        });
+    }
+}
+
+impl App {
+    /// Files, "Multi-rename with AI…": asks how to rename `targets`.
+    pub(super) fn ask_ai_rename(&mut self, targets: Vec<VfsPath>) {
+        if !cfg!(feature = "scripting") {
+            self.set_error("AI is not part of this build");
+            return;
+        }
+        if !self.ai_ready(AiThen::Rename(targets.clone())) {
+            return;
+        }
+        self.ask(
+            "Multi-rename with AI",
+            "How should the names change? (Claude writes the rule)",
+            "",
+            InputPurpose::AiRename(targets),
+        );
+    }
+
+    /// Runs `pnxr ai rename` for `paths`; its rule is shown with the new
+    /// names before anything is renamed.
+    pub(super) fn write_rename_with_ai(&mut self, paths: Vec<VfsPath>, description: String) {
+        if description.trim().is_empty() {
+            return;
+        }
+        let config = self.context.paths.clone();
+        self.set_status("Claude is writing the rename rule…");
+        self.spawn_task(async move {
+            let printed = Arc::new(Mutex::new(String::new()));
+            let sink = printed.clone();
+            let output: Arc<dyn Fn(&str) + Send + Sync> =
+                Arc::new(move |line| sink.lock().unwrap_or_else(|e| e.into_inner()).push_str(line));
+            let mut args = vec!["ai".into(), "rename".into(), "--json".into(), description];
+            args.extend(paths.iter().map(VfsPath::to_string));
+            let result = run_pnxr(args, &config, None, output).await.and_then(|()| {
+                let text = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                rename_answer(&text)
+            });
+            AppEvent::AiRenameDone { paths, result }
+        });
+    }
 }
 
 /// The rule and explanation in the JSON `pnxr ai rename --json` prints.
-pub(super) fn rename_answer(text: &str) -> Result<(pnxr_ops::RenameRule, String), String> {
+fn rename_answer(text: &str) -> Result<(pnxr_ops::RenameRule, String), String> {
     #[derive(serde::Deserialize)]
     struct Answer {
         explanation: String,
@@ -556,7 +660,7 @@ pub(super) async fn run_choice(
 /// program's settings folders: what it prints goes to `output`, what it
 /// reports on failure is the error.
 #[cfg(feature = "scripting")]
-pub(super) async fn run_pnxr(
+async fn run_pnxr(
     args: Vec<String>,
     paths: &AppPaths,
     folder: Option<PathBuf>,
@@ -598,7 +702,7 @@ pub(super) async fn run_pnxr(
 }
 
 #[cfg(not(feature = "scripting"))]
-pub(super) async fn run_pnxr(
+async fn run_pnxr(
     _args: Vec<String>,
     _paths: &AppPaths,
     _folder: Option<PathBuf>,

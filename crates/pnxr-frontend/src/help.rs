@@ -90,25 +90,10 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 "Enter puts it in the question, where you can edit it before selecting.",
             ],
         ),
-        ChoosePurpose::PluginStore(_) => one(
-            "Plugins",
-            &[
-                "A plugin adds commands, columns or previews. It asks for its permissions",
-                "the first time it runs, and you can take it back out here.",
-                "",
-                "  Enter   install the plugin, or update it when a newer one exists",
-                "  Del     uninstall it (its permissions are forgotten)",
-                "  Ctrl+A  write the prompt that has another AI write a plugin for you",
-                "  F5      look for new versions     F7  the repositories (add or remove)",
-                "",
-                "Installed shows in blue; Official plugins come from Pairnox's own list.",
-            ],
-        ),
-        ChoosePurpose::Scripts(_) => Some(("Scripts".to_owned(), crate::app::scripts_help())),
         ChoosePurpose::RenamePresets(_) => one(
             "Ready-made rename rules",
             &[
-                "Each row is a rule for the multi-rename form. Enter puts it in the fields,",
+                "Each row is a rule for the multi-rename question. Enter puts it there,",
                 "with the preview, so you can edit it before renaming.",
             ],
         ),

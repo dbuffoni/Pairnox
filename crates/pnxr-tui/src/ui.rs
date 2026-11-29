@@ -89,7 +89,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         match overlay {
             Overlay::Help => draw_help(frame, app),
             Overlay::Commands(palette) => draw_commands(frame, app, palette),
-            Overlay::Form(form) => draw_form(frame, form),
             Overlay::Input(dialog) => {
                 let hint = app.with_back(dialog.hint());
                 let mut scroll = app.dialog_scroll;
@@ -916,119 +915,6 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// A form: the fields one under the other, the label column aligned, a check
-/// box as `[x] label`, a button as `[ label ]`; the field with the keyboard
-/// is highlighted and holds the cursor.
-fn draw_form(frame: &mut Frame, form: &pnxr_frontend::AppForm) {
-    let screen = frame.area();
-    let width = box_width(screen);
-    let inner_width = width.saturating_sub(2) as usize;
-    let rows = pnxr_frontend::view::form_rows(form);
-    let label_width = rows
-        .iter()
-        .filter(|r| r.field == "text" || r.field == "choice")
-        .map(|r| r.label.chars().count())
-        .max()
-        .unwrap_or(0);
-    // " Label:  [value        ] badge"
-    let badge_width = rows.iter().map(|r| r.badge.chars().count()).max().unwrap_or(0);
-    let field_width = inner_width
-        .saturating_sub(label_width + 4 + if badge_width > 0 { badge_width + 1 } else { 0 })
-        .max(8);
-    let hint = wrap_keys(&form.hint(), inner_width);
-    let intro: Vec<String> = form.intro.iter().flat_map(|l| wrap(l, inner_width)).collect();
-
-    let mut lines: Vec<Line> = intro.iter().map(|l| Line::styled(l.clone(), dim())).collect();
-    let mut cursor = None;
-    for row in &rows {
-        if row.gap {
-            lines.push(Line::raw(""));
-        }
-        match row.field.as_str() {
-            "text" => {
-                let (shown, column) = {
-                    let mut f = TextField::new(&row.text);
-                    f.set_cursor(row.cursor);
-                    field_window(&f, field_width)
-                };
-                let style = if row.focused {
-                    Style::new().bg(Color::DarkGray).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::new().bg(Color::DarkGray)
-                };
-                let mut spans = vec![
-                    Span::raw(format!(" {:<label_width$}  ", row.label)),
-                    Span::styled(format!(" {shown:<field_width$}"), style),
-                ];
-                if !row.badge.is_empty() {
-                    spans.push(Span::styled(format!(" {}", row.badge), dim()));
-                }
-                if row.focused {
-                    cursor = Some((lines.len(), 1 + label_width + 2 + 1 + column));
-                }
-                lines.push(Line::from(spans));
-            }
-            "choice" => {
-                let style = if row.focused { highlight() } else { Style::new() };
-                lines.push(Line::from(vec![
-                    Span::raw(format!(" {:<label_width$}  ", row.label)),
-                    Span::styled(format!("‹ {} ›", row.text), style),
-                ]));
-                if row.focused {
-                    cursor = Some((lines.len() - 1, 1 + label_width + 2 + 2));
-                }
-            }
-            "toggle" => {
-                let mark = if row.checked { "[x]" } else { "[ ]" };
-                let style = if row.focused { highlight() } else { Style::new() };
-                lines.push(Line::from(vec![
-                    Span::raw(" "),
-                    Span::styled(format!("{mark} {}", row.label), style),
-                ]));
-                if row.focused {
-                    cursor = Some((lines.len() - 1, 2));
-                }
-            }
-            _ => {
-                let style = if row.focused { highlight() } else { Style::new() };
-                lines.push(Line::from(vec![
-                    Span::raw(" "),
-                    Span::styled(format!("[ {} ]", row.label), style),
-                ]));
-            }
-        }
-        if !row.error.is_empty() {
-            for part in wrap(&row.error, inner_width.saturating_sub(4)) {
-                lines.push(Line::styled(format!("   {part}"), Style::new().fg(Color::Red)));
-            }
-        }
-    }
-    if let Some(error) = &form.error {
-        lines.push(Line::styled(format!(" {error}"), Style::new().fg(Color::Red)));
-    }
-    if !form.notes.is_empty() {
-        lines.push(Line::raw(""));
-        lines.extend(
-            form.notes
-                .iter()
-                .flat_map(|n| hard_wrap(n, inner_width.saturating_sub(2)))
-                .map(|n| Line::styled(format!(" {n}"), dim())),
-        );
-    }
-    lines.push(Line::raw(""));
-    lines.extend(hint.iter().map(|row| Line::styled(format!(" {row}"), dim())));
-    let height = ((lines.len() + 2) as u16).min(screen.height.saturating_sub(2));
-    let area = centered(screen, width, height);
-    frame.render_widget(Clear, area);
-    let block = Block::bordered().title(Line::styled(format!(" {} ", form.title), bold()));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    frame.render_widget(Paragraph::new(lines), inner);
-    if let Some((row, column)) = cursor {
-        frame.set_cursor_position(Position { x: inner.x + column as u16, y: inner.y + row as u16 });
-    }
-}
-
 fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut usize) {
     let screen = frame.area();
     let width = box_width(screen);
@@ -1186,7 +1072,7 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
     let height = if filtering {
         (area.height * 7 / 10).max(8).min(room)
     } else {
-        (visual.len() as u16 + dialog.intro.len() as u16 + 3).clamp(5, room)
+        (visual.len() as u16 + 3).clamp(5, room)
     };
     let rect = centered(area, width, height);
     frame.render_widget(Clear, rect);
@@ -1196,8 +1082,7 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
         .title_bottom(Line::styled(format!(" {footer} "), dim()));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
-    let intro = dialog.intro.len().min(inner.height.saturating_sub(2) as usize);
-    let rows = (inner.height as usize).saturating_sub(intro);
+    let rows = inner.height as usize;
     // Scrolling is by visual row: the cursor's item stays in view.
     let last_of_cursor = visual.iter().rposition(|(i, _)| *i == dialog.cursor).unwrap_or(0);
     let offset = (last_of_cursor + 1).saturating_sub(rows);
@@ -1210,39 +1095,12 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
             .take(rows)
             .map(|(i, item)| {
                 let text = fit(item, inner.width as usize);
-                if *i == dialog.cursor {
-                    Line::styled(text, highlight())
-                } else if matches!(dialog.purpose, ChoosePurpose::PluginStore(_)) {
-                    installed_marked(&text)
-                } else {
-                    Line::raw(text)
-                }
+                if *i == dialog.cursor { Line::styled(text, highlight()) } else { Line::raw(text) }
             })
             .collect()
     };
-    let mut all: Vec<Line> =
-        dialog.intro.iter().take(intro).map(|l| Line::styled(l.clone(), dim())).collect();
-    all.extend(lines);
-    frame.render_widget(Paragraph::new(all), inner);
+    frame.render_widget(Paragraph::new(lines), inner);
     rows
-}
-
-/// A plugin row with its `Installed` flag in blue.
-fn installed_marked(text: &str) -> Line<'static> {
-    match text.find("Installed") {
-        Some(at) => {
-            let end = at + "Installed".len();
-            Line::from(vec![
-                Span::raw(text[..at].to_owned()),
-                Span::styled(
-                    "Installed",
-                    Style::new().fg(Color::LightBlue).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(text[end..].to_owned()),
-            ])
-        }
-        None => Line::raw(text.to_owned()),
-    }
 }
 
 /// Draws the full-screen viewer; returns its page height.

@@ -10,8 +10,10 @@ use super::*;
 pub enum AiThen {
     /// Nothing: the key was asked for from the providers list.
     Nothing,
-    /// Open the AI window for this.
-    Prompt(Box<crate::dialogs::AiTarget>),
+    /// Ask what the script should do.
+    Script,
+    /// Ask how to rename these.
+    Rename(Vec<VfsPath>),
 }
 
 /// A text of a provider typed in a question.
@@ -75,7 +77,7 @@ fn key_state(provider: &AiProvider, config_dir: &std::path::Path) -> String {
 
 impl App {
     /// "AI providers…": the list.
-    pub fn open_ai_providers(&mut self) {
+    pub(super) fn open_ai_providers(&mut self) {
         self.show_ai_providers(0);
     }
 
@@ -399,7 +401,8 @@ impl App {
                 self.set_status(format!("Key saved in {} (only you can read it)", file.display()));
                 match then {
                     AiThen::Nothing => {}
-                    AiThen::Prompt(target) => self.open_ai_prompt(*target),
+                    AiThen::Script => self.ask_ai_script(),
+                    AiThen::Rename(targets) => self.ask_ai_rename(targets),
                 }
             }
             Err(e) => self.set_error(format!("Cannot save the key: {e}")),
