@@ -342,11 +342,11 @@ pub struct Bookmark {
     pub targets: Vec<String>,
 }
 
-/// A search kept under a name (F9 and shortcuts run it again).
+/// A search kept under a name (the Search form's saved items).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedSearch {
-    /// Display name; also the id of its shortcut (`search.NAME`).
+    /// Display name.
     pub name: String,
     /// File name mask (empty: any name).
     #[serde(default)]
@@ -354,9 +354,33 @@ pub struct SavedSearch {
     /// Text to find inside files.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub content: String,
-    /// Size and age conditions: `>10M`, `<1G`, `newer:7d`, `older:2w`.
+    /// Size and age conditions: `>10M`, `<1G`, `newer:7d`, `older:2w`,
+    /// `archives`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub filters: String,
+    /// Letters must match in case.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub case: bool,
+    /// Look in the folders below too (searches saved earlier do).
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub subfolders: bool,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+impl Default for SavedSearch {
+    fn default() -> Self {
+        SavedSearch {
+            name: String::new(),
+            mask: String::new(),
+            content: String::new(),
+            filters: String::new(),
+            case: false,
+            subfolders: true,
+        }
+    }
 }
 
 /// A select-by-mask setting kept under a name (the mask form's saved items).

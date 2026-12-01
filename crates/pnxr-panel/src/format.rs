@@ -71,6 +71,24 @@ pub fn parse_size(text: &str) -> Option<u64> {
     (number >= 0.0).then_some((number * multiplier as f64) as u64)
 }
 
+/// Parses ages typed by users: `12h`, `7d` (also a bare `7`), `2w`, `3m` (30
+/// days), `1y`.
+pub fn parse_age(text: &str) -> Result<std::time::Duration, String> {
+    let text = text.trim();
+    let split = text.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let number: u64 = number.parse().map_err(|_| format!("Not an age: {text}"))?;
+    let hours = match unit {
+        "h" => 1,
+        "" | "d" => 24,
+        "w" => 24 * 7,
+        "m" => 24 * 30,
+        "y" => 24 * 365,
+        _ => return Err(format!("Not an age: {text} (use 12h, 7d, 2w, 3m, 1y)")),
+    };
+    Ok(std::time::Duration::from_secs(number * hours * 3600))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

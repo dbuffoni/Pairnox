@@ -64,6 +64,8 @@ pub enum FormPurpose {
     Mask,
     /// Multi-rename of these items (SC-257).
     Rename(Vec<VfsPath>),
+    /// Search below the folder of the active panel (SC-254).
+    Search,
     /// The text a replace, remove or regular expression of a rename template
     /// needs; the finished placeholder goes into the template.
     TemplateText(Box<TemplateText>),
@@ -91,6 +93,8 @@ pub enum AiTarget {
     Mask(Box<crate::form::Form>),
     /// The Multi-rename form, and the items it renames.
     Rename(Box<crate::form::Form>, Vec<VfsPath>),
+    /// The Search form.
+    Search(Box<crate::form::Form>),
 }
 
 /// The state of the AI helper dialog.
@@ -272,22 +276,6 @@ pub enum InputPurpose {
     },
     /// The password of an encrypted archive (the container file).
     ArchivePassword(VfsPath),
-    /// First search question: the name mask.
-    SearchName,
-    /// Second search question: the text to find.
-    SearchContent {
-        /// Mask from the first question.
-        mask: String,
-    },
-    /// Third search question: size and age conditions.
-    SearchFilters {
-        /// Mask from the first question.
-        mask: String,
-        /// Text from the second question.
-        content: String,
-    },
-    /// The name a search is saved under.
-    NameSearch,
     /// Where to write the listing (empty: the clipboard).
     ExportTo {
         /// The format chosen before.
@@ -515,8 +503,6 @@ pub enum ConfirmPurpose {
 pub enum Forget {
     /// A bookmark, by its index in the settings.
     Bookmark(usize),
-    /// A saved search, by its index in the settings.
-    Search(usize),
     /// A saved connection (name and location).
     Connection(String, String),
     /// Every path in the basket.
@@ -626,8 +612,6 @@ pub enum ChoosePurpose {
     },
     /// Make the chosen kind of link to these items in the other panel.
     LinkKind(Vec<VfsPath>),
-    /// Run a saved search (Delete forgets it).
-    SavedSearches,
     /// The basket: Enter shows the item in the panel.
     Basket(Vec<VfsPath>),
     /// How to synchronize the two folders.

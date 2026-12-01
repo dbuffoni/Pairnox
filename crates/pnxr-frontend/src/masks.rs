@@ -197,6 +197,54 @@ pub struct AiTemplate {
     pub template: String,
 }
 
+/// What `pnxr ai search --json` prints: the Search form, filled.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct AiSearch {
+    /// One sentence on what it did.
+    pub explanation: String,
+    /// The name mask.
+    pub name: String,
+    /// The Regex box beside the name.
+    pub name_regex: bool,
+    /// The text to find in the files.
+    pub content: String,
+    /// The Regex box beside the text.
+    pub content_regex: bool,
+    /// Smallest size.
+    pub size_from: String,
+    /// Largest size.
+    pub size_to: String,
+    /// Changed less than this long ago.
+    pub newer: String,
+    /// Changed more than this long ago.
+    pub older: String,
+    /// The Subfolders box.
+    pub subfolders: bool,
+    /// The Case box.
+    pub case: bool,
+    /// The Archives box.
+    pub archives: bool,
+}
+
+impl AiSearch {
+    /// What the form holds once the answer is in it.
+    pub fn spec(&self) -> crate::searches::SearchSpec {
+        crate::searches::SearchSpec {
+            name: if self.name.trim().is_empty() { "*".to_owned() } else { self.name.clone() },
+            name_regex: self.name_regex,
+            content: self.content.clone(),
+            content_regex: self.content_regex,
+            size_from: self.size_from.clone(),
+            size_to: self.size_to.clone(),
+            newer: self.newer.clone(),
+            older: self.older.clone(),
+            subfolders: self.subfolders,
+            case: self.case,
+            archives: self.archives,
+        }
+    }
+}
+
 /// An answer of the AI helper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AiAnswer {
@@ -204,4 +252,6 @@ pub enum AiAnswer {
     Mask(AiMask),
     /// For the Multi-rename form.
     Template(AiTemplate),
+    /// For the Search form.
+    Search(AiSearch),
 }

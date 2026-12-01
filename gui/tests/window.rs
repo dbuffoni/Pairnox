@@ -94,6 +94,8 @@ fn every_dialog_draws_cleanly() {
         ("F9 z z z", "commands"),
         ("F9 Right Ctrl+K", "commands"),
         ("F7", "input"),
+        // Search is one form.
+        ("Ctrl+F2", "form"),
         // Multi-rename is a form; the new names show in its preview list.
         ("Down Shift+F2", "form"),
         ("Down F8", "confirm"),

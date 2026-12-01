@@ -336,7 +336,7 @@ impl App {
             }
             AppEvent::SearchHit(hit) => {
                 let hint = self.search_row();
-                if let Some(Overlay::Choose(dialog)) = &mut self.overlay
+                if let Some(dialog) = self.search_results_mut()
                     && let ChoosePurpose::SearchResults(paths) = &mut dialog.purpose
                 {
                     let mut row = display_location(&hit.path);
@@ -352,7 +352,7 @@ impl App {
             AppEvent::SearchDone(error) => {
                 self.search_cancel = None;
                 let hint = self.search_row();
-                if let Some(Overlay::Choose(dialog)) = &mut self.overlay
+                if let Some(dialog) = self.search_results_mut()
                     && let ChoosePurpose::SearchResults(paths) = &dialog.purpose
                 {
                     dialog.footer = match &error {

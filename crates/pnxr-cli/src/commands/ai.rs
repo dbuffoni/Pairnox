@@ -42,6 +42,9 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
         AiAction::Mask { description, paths, current, model, provider, json } => {
             engine::mask(context, &description, &paths, current, model, provider, json).await
         }
+        AiAction::Search { description, names, current, model, provider, json } => {
+            engine::search(context, &description, &names, current, model, provider, json).await
+        }
         AiAction::Template { description, names, current, model, provider, json } => {
             engine::template(context, &description, &names, current, model, provider, json).await
         }
@@ -609,6 +612,164 @@ mod engine {
         }
         Err("Claude found no valid mask; try describing it differently".into())
     }
+
+    /// What Claude answers for the Search form.
+    #[derive(Deserialize)]
+    struct SearchAnswer {
+        explanation: String,
+        name: String,
+        name_regex: bool,
+        content: String,
+        content_regex: bool,
+        size_from: String,
+        size_to: String,
+        newer: String,
+        older: String,
+        subfolders: bool,
+        case: bool,
+        archives: bool,
+    }
+
+    fn search_schema() -> Value {
+        let text = json!({ "type": "string" });
+        let flag = json!({ "type": "boolean" });
+        json!({
+            "type": "object",
+            "properties": {
+                "explanation": text, "name": text, "content": text, "size_from": text,
+                "size_to": text, "newer": text, "older": text,
+                "name_regex": flag, "content_regex": flag, "subfolders": flag, "case": flag,
+                "archives": flag
+            },
+            "required": ["explanation", "name", "name_regex", "content", "content_regex",
+                "size_from", "size_to", "newer", "older", "subfolders", "case", "archives"],
+            "additionalProperties": false
+        })
+    }
+
+    /// What is wrong with a search answer, in words for Claude.
+    fn search_problem(answer: &SearchAnswer) -> Option<String> {
+        let name = if answer.name.trim().is_empty() { "*" } else { answer.name.as_str() };
+        let source = if answer.name_regex && !name.starts_with("re:") {
+            format!("re:{name}")
+        } else {
+            name.to_owned()
+        };
+        if let Err(error) = pnxr_index::Mask::parse_with(&source, answer.case) {
+            return Some(format!("The name is not valid: {}", error.reason));
+        }
+        if !answer.content.is_empty() {
+            let pattern = answer.content.strip_prefix("re:");
+            let query = match pattern {
+                Some(p) => pnxr_index::ContentQuery::regex(p, answer.case),
+                None if answer.content_regex => {
+                    pnxr_index::ContentQuery::regex(&answer.content, answer.case)
+                }
+                None => Ok(pnxr_index::ContentQuery::text(&answer.content, answer.case)),
+            };
+            if let Err(error) = query {
+                return Some(format!("The text is not a valid regular expression: {error}"));
+            }
+        }
+        for (what, text) in [("size_from", &answer.size_from), ("size_to", &answer.size_to)] {
+            if !text.is_empty() && pnxr_panel::format::parse_size(text).is_none() {
+                return Some(format!("{what} \"{text}\" is not a size (use 10k, 2.5M, 1G)"));
+            }
+        }
+        for (what, text) in [("newer", &answer.newer), ("older", &answer.older)] {
+            if !text.is_empty()
+                && let Err(error) = pnxr_panel::format::parse_age(text)
+            {
+                return Some(format!("{what}: {error}"));
+            }
+        }
+        None
+    }
+
+    /// `pnxr ai search`: Claude fills the Search form for the description;
+    /// every field is checked. Prints the form as JSON; searches nothing.
+    pub async fn search(
+        context: &AppContext,
+        description: &str,
+        names: &[String],
+        current: Option<String>,
+        model: Option<String>,
+        provider: Option<String>,
+        as_json: bool,
+    ) -> CmdResult {
+        let client = connect(context, provider.as_deref(), model)?;
+        let shown = names.iter().take(200).cloned().collect::<Vec<_>>().join("\n");
+        let before = current
+            .map(|c| format!("\n\nThe form now holds (change it as asked): {c}"))
+            .unwrap_or_default();
+        let mut messages = vec![json!({
+            "role": "user",
+            "content": format!("{description}{before}\n\n<names>\n{shown}\n</names>"),
+        })];
+        for _ in 0..3 {
+            let content = client.ask(SEARCH_PROMPT, &messages, search_schema()).await?;
+            let answer: SearchAnswer = parse_answer(&content)?;
+            messages.push(json!({ "role": "assistant", "content": content }));
+            match search_problem(&answer) {
+                None => {
+                    if as_json {
+                        crate::out!(
+                            "{}",
+                            json!({
+                                "explanation": answer.explanation,
+                                "name": answer.name,
+                                "name_regex": answer.name_regex,
+                                "content": answer.content,
+                                "content_regex": answer.content_regex,
+                                "size_from": answer.size_from,
+                                "size_to": answer.size_to,
+                                "newer": answer.newer,
+                                "older": answer.older,
+                                "subfolders": answer.subfolders,
+                                "case": answer.case,
+                                "archives": answer.archives,
+                            })
+                        );
+                    } else {
+                        crate::out!("{}", answer.explanation.trim());
+                        crate::out!(
+                            "name {}{}, containing {:?}{}, size {}..{}, age {}..{}{}{}{}",
+                            answer.name,
+                            if answer.name_regex { " (regex)" } else { "" },
+                            answer.content,
+                            if answer.content_regex { " (regex)" } else { "" },
+                            answer.size_from,
+                            answer.size_to,
+                            answer.newer,
+                            answer.older,
+                            if answer.subfolders { "" } else { ", this folder only" },
+                            if answer.case { ", case" } else { "" },
+                            if answer.archives { ", archives" } else { "" },
+                        );
+                    }
+                    return Ok(ExitCode::SUCCESS);
+                }
+                Some(problem) => messages.push(json!({
+                    "role": "user",
+                    "content": format!("{problem}. Fix it."),
+                })),
+            }
+        }
+        Err("Claude found no valid search; try describing it differently".into())
+    }
+
+    const SEARCH_PROMPT: &str = "You fill the Search form of Pairnox, a file manager. `name`: \
+        wildcard patterns separated by ; or , (`*` any run, `?` one character, `!` in front \
+        leaves out what matches: `*.log;!old*`), or `has:text`; with `name_regex` true it is a \
+        Rust regular expression found anywhere in the name (anchor with ^ and $). Use `*` for \
+        any name. `content`: text to find inside the files, empty for any file; with \
+        `content_regex` true a regular expression. `size_from` and `size_to`: sizes such as 10k, \
+        2.5M, 1G, empty when not asked. `newer`: the file changed less than this long ago (12h, \
+        7d, 2w, 3m for months, 1y); `older`: changed more than this long ago; empty when not \
+        asked. `subfolders` true looks in the folders below too (the usual); false only the \
+        folder itself. `case` true: letters must match in case (usually false). `archives` true \
+        looks inside zip and other archives too. Set every field. `explanation`: one short \
+        sentence, in the language of the request.";
 
     /// What Claude answers for the Multi-rename template.
     #[derive(Deserialize)]

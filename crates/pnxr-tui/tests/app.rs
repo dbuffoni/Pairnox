@@ -1287,13 +1287,7 @@ async fn tabs_open_and_close() {
 #[tokio::test]
 async fn search_by_content_and_jump_to_the_hit() {
     let mut h = Harness::new().await;
-    h.key("Ctrl+F2");
-    h.type_text("*.txt");
-    h.key("Enter");
-    h.type_text("NEEDLE");
-    h.key("Enter");
-    h.key("Enter"); // no size or age conditions
-    h.settle().await;
+    search(&mut h, "*.txt", "NEEDLE", "").await;
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("results") };
     assert_eq!(dialog.items.len(), 1, "{:?}", dialog.items);
     assert!(dialog.items[0].contains("notes.txt:1: the needle is here"));
@@ -2371,14 +2365,17 @@ async fn the_mouse_clicks_scrolls_and_drags_between_panels() {
     assert!(h.path("right/a.txt").exists());
 }
 
-/// Runs the search dialogs: mask, text, conditions.
-async fn search(h: &mut Harness, mask: &str, content: &str, filters: &str) {
+/// Fills the Search form (name, text, smallest size) and runs it.
+async fn search(h: &mut Harness, name: &str, content: &str, size_from: &str) {
     h.key("Ctrl+F2");
-    h.type_text(mask);
-    h.key("Enter");
+    h.type_text(name);
+    h.key("Tab");
+    h.key("Tab");
     h.type_text(content);
-    h.key("Enter");
-    h.type_text(filters);
+    for _ in 0..2 {
+        h.key("Tab");
+    }
+    h.type_text(size_from);
     h.key("Enter");
     h.settle().await;
 }
@@ -2592,54 +2589,184 @@ async fn the_bookmark_list_has_a_command_to_add_the_current_folder() {
 }
 
 #[tokio::test]
-async fn searches_are_saved_run_from_the_command_list_and_forgotten() {
+async fn searches_are_saved_loaded_renamed_and_forgotten_in_the_form() {
     let mut h = Harness::new().await;
-    h.app.perform(Action::SaveSearch);
-    assert!(h.status().contains("Search first"), "{}", h.status());
-
     fs::write(h.path("left/big.log"), "x".repeat(5000)).unwrap();
     fs::write(h.path("left/small.log"), "x").unwrap();
     h.key("Ctrl+R");
     h.settle().await;
-    search(&mut h, "*.log", "", ">1k").await;
+    search(&mut h, "*.log", "", "1k").await;
     assert_eq!(results(&h).len(), 1, "{:?}", results(&h));
     assert!(results(&h)[0].ends_with("big.log"));
+    // Esc comes back to the form with the values of the last search.
     h.key("Esc");
-
-    h.app.perform(Action::SaveSearch);
+    let screen = h.screen();
+    assert!(screen.contains("*.log") && screen.contains("1k"), "{screen}");
+    // Ctrl+S saves it; the saved list shows it.
+    h.key("Ctrl+S");
     h.type_text("big logs");
     h.key("Enter");
+    assert!(h.screen().contains("Saved searches"), "{}", h.screen());
     assert_eq!(h.app.context().config.searches.len(), 1);
     let saved = fs::read_to_string(h.path("settings/config/config.toml")).unwrap();
     assert!(saved.contains("big logs") && saved.contains(">1k"), "{saved}");
-
-    // Run from the command list, in the folder we are in now.
-    h.focus("docs");
-    h.key("Enter");
-    h.settle().await;
-    h.key("Backspace");
-    h.settle().await;
+    h.key("Esc");
+    // Saved searches are not in the command list any more.
+    h.key("Esc");
     h.key("F9");
     h.type_text("big logs");
+    assert!(!h.screen().contains("Search: big logs"), "{}", h.screen());
+    h.key("Esc");
+    h.key("Esc");
+
+    // Loading puts every field back in a form that was changed.
+    h.key("Ctrl+F2");
+    h.type_text("*.zip");
+    h.key("Ctrl+O");
+    h.key("Enter");
+    let screen = h.screen();
+    assert!(
+        screen.contains("*.log") && screen.contains("1k") && !screen.contains("*.zip"),
+        "{screen}"
+    );
     h.key("Enter");
     h.settle().await;
     assert_eq!(results(&h).len(), 1);
     h.key("Esc");
 
-    // The same from the list of saved searches, which also forgets them.
-    h.app.perform(Action::SavedSearches);
-    assert!(results(&h)[0].starts_with("big logs  (*.log"));
+    // Rename and forget, with a question first.
+    h.key("Ctrl+O");
+    h.key("F2");
+    h.type_text("huge logs");
     h.key("Enter");
-    h.settle().await;
-    assert_eq!(results(&h).len(), 1);
-    h.key("Esc");
-    h.app.perform(Action::SavedSearches);
+    assert_eq!(h.app.context().config.searches[0].name, "huge logs");
     h.key("Delete");
     assert!(matches!(h.app.overlay(), Some(Overlay::Confirm(_))), "asks first");
-    assert_eq!(h.app.context().config.searches.len(), 1);
     h.key("Enter");
     assert!(h.app.context().config.searches.is_empty());
-    assert!(h.app.overlay().is_none(), "the list closes when empty");
+}
+
+#[tokio::test]
+async fn the_search_form_has_regex_boxes_subfolders_and_case() {
+    let mut h = Harness::new().await;
+    fs::write(h.path("left/Big.TXT"), "x").unwrap();
+    h.key("Ctrl+F2");
+    let screen = h.screen();
+    assert!(screen.contains("Search") && screen.contains("Subfolders"), "{screen}");
+    assert!(screen.contains("Case") && screen.contains("Archives"), "{screen}");
+    assert_eq!(screen.matches("Regex").count(), 2, "{screen}");
+    save_screen("form-search", &screen);
+    // The two Regex boxes are independent: a regular expression in the name.
+    h.type_text(r"^a.*\.txt$");
+    h.key("Tab");
+    h.key("Space");
+    h.key("Enter");
+    h.settle().await;
+    let names = results(&h);
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].ends_with("a.txt"), "{names:?}");
+    h.key("Esc");
+    // The form comes back with the boxes as they were.
+    assert!(h.screen().contains("[x] Regex"), "{}", h.screen());
+    // Case: the letters must match; the box is off by default.
+    h.type_text("*.TXT");
+    h.key("Tab");
+    h.key("Space"); // Regex off
+    h.key("Enter");
+    h.settle().await;
+    assert_eq!(results(&h).len(), 3, "{:?}", results(&h)); // a, notes, Big
+    h.key("Esc");
+    h.key("Esc");
+    h.key("Ctrl+F2");
+    // Name, Regex, Containing, Regex, two sizes, two ages, then the boxes.
+    for _ in 0..8 {
+        h.key("Tab");
+    }
+    h.key("Space"); // Subfolders off
+    h.key("Tab");
+    h.key("Space"); // Case on
+    h.key("Enter");
+    h.settle().await;
+    let names = results(&h);
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].ends_with("Big.TXT"), "{names:?}");
+}
+
+#[tokio::test]
+async fn a_wrong_search_stays_in_the_form_with_the_error_by_the_field() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+F2");
+    h.key("Tab");
+    h.key("Tab");
+    h.type_text("(");
+    h.key("Tab");
+    h.key("Space");
+    h.key("Enter");
+    let screen = h.screen();
+    assert!(screen.contains("Not a regular expression"), "{screen}");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "{screen}");
+    // The cursor went to the field with the error: clear it, go to the size.
+    h.type_text("");
+    h.key("Tab");
+    h.key("Tab");
+    h.type_text("lots");
+    h.key("Enter");
+    assert!(h.screen().contains("Not a size"), "{}", h.screen());
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))));
+}
+
+#[tokio::test]
+async fn search_results_can_be_viewed_and_come_back() {
+    let mut h = Harness::new().await;
+    search(&mut h, "*.txt", "", "").await;
+    assert_eq!(results(&h).len(), 2);
+    assert!(h.screen().contains("F3: view"), "{}", h.screen());
+    h.key("F3");
+    h.settle().await;
+    assert!(matches!(h.app.overlay(), Some(Overlay::Viewer(_))));
+    h.key("Esc");
+    assert_eq!(results(&h).len(), 2, "the results are still there");
+    h.key("Esc");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "Esc comes back to the form");
+}
+
+#[tokio::test]
+async fn ctrl_a_in_the_search_form_fills_every_control() {
+    let mut h = with_ai_key().await;
+    h.key("Ctrl+F2");
+    h.key("Ctrl+A");
+    assert!(h.screen().contains("Search with AI"), "{}", h.screen());
+    h.type_text("big error logs this week, only here");
+    h.key("Enter");
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 1,
+        result: Ok(AiAnswer::Search(pnxr_frontend::masks::AiSearch {
+            explanation: "Big logs.".into(),
+            name: "*.log".into(),
+            name_regex: false,
+            content: "error".into(),
+            content_regex: true,
+            size_from: "10k".into(),
+            size_to: "5M".into(),
+            newer: "7d".into(),
+            older: "1d".into(),
+            subfolders: false,
+            case: true,
+            archives: true,
+        })),
+    });
+    let screen = h.screen();
+    assert!(
+        screen.contains("*.log") && screen.contains("error") && screen.contains("10k"),
+        "{screen}"
+    );
+    assert!(screen.contains("5M") && screen.contains("7d") && screen.contains("1d"), "{screen}");
+    assert!(screen.contains("[ ] Subfolders") && screen.contains("[x] Case"), "{screen}");
+    assert!(screen.contains("[x] Archives") && screen.contains("Ctrl+U: undo AI"), "{screen}");
+    save_screen("form-search-ai-filled", &screen);
+    h.key("Ctrl+U");
+    let screen = h.screen();
+    assert!(!screen.contains("10k") && screen.contains("[x] Subfolders"), "{screen}");
 }
 
 #[tokio::test]
@@ -2654,8 +2781,11 @@ async fn search_results_go_to_the_basket_and_are_acted_on_together() {
     search(&mut h, "*.txt", "", "").await;
     assert_eq!(results(&h).len(), 3);
     h.key("Ctrl+G");
-    assert!(h.app.overlay().is_none());
+    // Add-all opens the basket, the count in its title.
+    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("the basket") };
+    assert_eq!(dialog.title, "Basket: 3 added, 3 in all");
     assert_eq!(h.app.basket.len(), 3);
+    h.key("Esc");
 
     // The selection of another folder joins them; duplicates do not.
     h.focus("a.txt");

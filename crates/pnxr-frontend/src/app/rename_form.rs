@@ -34,6 +34,7 @@ impl App {
     pub(super) fn show_form_for(&mut self, form: Form, purpose: FormPurpose) {
         match purpose {
             FormPurpose::Rename(paths) => self.show_rename_form(form, paths),
+            FormPurpose::Search => self.show_search_form(form),
             _ => self.show_mask_form(form),
         }
     }
