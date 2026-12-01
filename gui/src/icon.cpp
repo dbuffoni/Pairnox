@@ -1,8 +1,11 @@
 // The window icon: Qt's QIcon is not in cxx-qt-lib, so this one call is C++.
 
 #include <QtCore/QByteArray>
+#include <QtCore/QString>
 #include <QtCore/QtGlobal>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QColor>
+#include <QtGui/QPalette>
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
 
@@ -27,6 +30,23 @@ extern "C" void pnxr_set_window_icon(const unsigned char *data, unsigned long lo
 // user (QT_QUICK_CONTROLS_STYLE) is kept.
 extern "C" void pnxr_use_consistent_style()
 {
+    // For the pictures of the window (scripts/qt-screenshots.sh): the
+    // offscreen platform has no theme, so PNXR_TEST_PALETTE picks dark or
+    // light. The panels use the window colours, so this is what a dark
+    // desktop theme gives.
+    if (qEnvironmentVariable("PNXR_TEST_PALETTE") == QLatin1String("dark")) {
+        QPalette dark;
+        dark.setColor(QPalette::Window, QColor(0x2b, 0x2b, 0x2b));
+        dark.setColor(QPalette::WindowText, QColor(0xdd, 0xdd, 0xdd));
+        dark.setColor(QPalette::Base, QColor(0x1e, 0x1e, 0x1e));
+        dark.setColor(QPalette::AlternateBase, QColor(0x26, 0x26, 0x26));
+        dark.setColor(QPalette::Text, QColor(0xdd, 0xdd, 0xdd));
+        dark.setColor(QPalette::Button, QColor(0x3a, 0x3a, 0x3a));
+        dark.setColor(QPalette::ButtonText, QColor(0xdd, 0xdd, 0xdd));
+        dark.setColor(QPalette::Highlight, QColor(0x2a, 0x82, 0xda));
+        dark.setColor(QPalette::HighlightedText, QColor(0xff, 0xff, 0xff));
+        QGuiApplication::setPalette(dark);
+    }
 #ifdef Q_OS_WIN
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
         qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");

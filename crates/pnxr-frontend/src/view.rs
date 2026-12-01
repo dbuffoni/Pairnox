@@ -1111,15 +1111,17 @@ pub fn panel_footer(panel: &Panel) -> String {
     let summary = panel.selection_summary();
     let mut text = if summary.files + summary.dirs > 0 {
         format!(
-            "{} selected: {} files, {} folders, {}",
+            "{} selected: {} file{}, {} folder{}, {}",
             summary.files + summary.dirs,
             summary.files,
+            if summary.files == 1 { "" } else { "s" },
             summary.dirs,
+            if summary.dirs == 1 { "" } else { "s" },
             human_size(summary.bytes)
         )
     } else {
         let count = panel.entries().iter().filter(|e| e.name != PARENT).count();
-        format!("{count} items")
+        format!("{count} item{}", if count == 1 { "" } else { "s" })
     };
     if !panel.filter().is_empty() {
         text.push_str(&format!("  filter: {} (Esc clears)", panel.filter()));
