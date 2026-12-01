@@ -3,7 +3,6 @@
 //! Overlays only hold data. What happens when one is confirmed is decided in
 //! `app.rs`, by matching on the dialog's *purpose*.
 
-use pnxr_archive::ArchiveFormat;
 use pnxr_config::{Action, Category, ExportBundle};
 use pnxr_ops::Conflict;
 use pnxr_ops::Resolution;
@@ -64,6 +63,14 @@ pub enum FormPurpose {
     Mask,
     /// Multi-rename of these items (SC-257).
     Rename(Vec<VfsPath>),
+    /// Advanced Pack of these items (SC-256).
+    Pack(Vec<VfsPath>),
+    /// Export the listing (SC-256).
+    Export,
+    /// Import settings (SC-256).
+    Import,
+    /// Add or edit a connection (SC-256).
+    Connection(Box<ConnectionState>),
     /// Search below the folder of the active panel (SC-254).
     Search,
     /// The text a replace, remove or regular expression of a rename template
@@ -71,6 +78,19 @@ pub enum FormPurpose {
     TemplateText(Box<TemplateText>),
     /// The AI helper dialog (SC-253), for a target form.
     AiHelper(Box<AiHelper>),
+}
+
+/// What the connection form remembers besides its controls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionState {
+    /// The connection being edited (name, location), if any.
+    pub edit: Option<(String, String)>,
+    /// The name the address suggested, to keep it up while it is not changed.
+    pub suggested: String,
+    /// The address as the form last read it.
+    pub address: String,
+    /// The test in progress, by its number.
+    pub testing: Option<u64>,
 }
 
 /// The small prompt that finishes a `{name replace A with B}` placeholder.
@@ -108,17 +128,6 @@ pub struct AiHelper {
     pub history: Option<usize>,
 }
 
-/// A password carried along while a dialog asks the next question. It never
-/// shows in debug output.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct Secret(pub String);
-
-impl std::fmt::Debug for Secret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Secret(***)")
-    }
-}
-
 /// What typed S3 keys are used for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum S3Next {
@@ -128,15 +137,6 @@ pub enum S3Next {
         uri: String,
         /// Test it instead of opening it.
         test: bool,
-    },
-    /// Save them in `~/.aws/credentials` with the connection.
-    Save {
-        /// The name of the connection.
-        name: String,
-        /// Its location.
-        uri: String,
-        /// The connection being edited (name, location), if any.
-        replace: Option<(String, String)>,
     },
 }
 
@@ -161,54 +161,11 @@ pub enum InputPurpose {
     Rename(VfsPath),
     /// Open the typed location.
     GoTo,
-    /// A new connection: first its location...
-    NewConnection,
-    /// ...then the name it is saved under.
+    /// The name a connection that was just made is saved under (the
+    /// location is `uri`).
     NameConnection {
-        /// The location (without any password).
+        /// The location.
         uri: String,
-        /// A password found in the typed address.
-        secret: Secret,
-    },
-    /// Change the location of a saved connection (F4 in the drive list)...
-    EditConnection {
-        /// The name now.
-        name: String,
-        /// Its location now.
-        uri: String,
-    },
-    /// ...then its name.
-    EditConnectionName {
-        /// The name now.
-        name: String,
-        /// Its location now.
-        uri: String,
-        /// The new location.
-        new_uri: String,
-        /// A password found in the typed address.
-        secret: Secret,
-    },
-    /// The user name of a login that has none yet.
-    ConnectionUser {
-        /// The name of the connection.
-        name: String,
-        /// Its location.
-        uri: String,
-        /// The connection being edited (name, location), if any.
-        replace: Option<(String, String)>,
-        /// Ask for the password every time (else save it).
-        ask: bool,
-        /// A password found in the typed address.
-        secret: Secret,
-    },
-    /// The password to save in the system keyring.
-    ConnectionPassword {
-        /// The name of the connection.
-        name: String,
-        /// Its location (with the user).
-        uri: String,
-        /// The connection being edited (name, location), if any.
-        replace: Option<(String, String)>,
     },
     /// The access key ID of an S3 connection...
     S3AccessKey {
@@ -242,47 +199,8 @@ pub enum InputPurpose {
     QuickFilter,
     /// Pack these items into the typed archive.
     PackInto(Vec<VfsPath>),
-    /// Advanced pack: the password to protect the archive with (empty:
-    /// none)...
-    PackPassword {
-        /// What to pack.
-        paths: Vec<VfsPath>,
-        /// The format chosen.
-        format: ArchiveFormat,
-        /// The compression level chosen.
-        level: u32,
-    },
-    /// ...typed again, to be sure...
-    PackPasswordAgain {
-        /// What to pack.
-        paths: Vec<VfsPath>,
-        /// The format chosen.
-        format: ArchiveFormat,
-        /// The compression level chosen.
-        level: u32,
-        /// The first one typed.
-        first: String,
-    },
-    /// ...and last, where to write the archive.
-    PackAdvanced {
-        /// What to pack.
-        paths: Vec<VfsPath>,
-        /// The format chosen.
-        format: ArchiveFormat,
-        /// The compression level chosen.
-        level: u32,
-        /// The password, if any.
-        password: Option<String>,
-    },
     /// The password of an encrypted archive (the container file).
     ArchivePassword(VfsPath),
-    /// Where to write the listing (empty: the clipboard).
-    ExportTo {
-        /// The format chosen before.
-        format: crate::export::Format,
-        /// Only the selected items, not the whole listing.
-        selection_only: bool,
-    },
     /// Change the dates and permissions of these items.
     Attributes(Vec<VfsPath>),
     /// A value typed for a row of the Properties dialog, which opens again.
@@ -294,8 +212,6 @@ pub enum InputPurpose {
     },
     /// Write the settings to the typed file.
     ExportSettings,
-    /// Read settings from the typed file.
-    ImportSettings,
     /// A typed value for an option of the settings screen, which opens
     /// again afterwards.
     SettingValue {
@@ -334,25 +250,6 @@ pub enum InputPurpose {
 }
 
 impl InputPurpose {
-    /// Whether the answer is the address of a connection.
-    pub fn is_address(&self) -> bool {
-        matches!(self, InputPurpose::NewConnection | InputPurpose::EditConnection { .. })
-    }
-
-    /// Whether Ctrl+T can test the connection being set up.
-    pub fn testable(&self) -> bool {
-        self.is_address()
-            || matches!(
-                self,
-                InputPurpose::NameConnection { .. }
-                    | InputPurpose::EditConnectionName { .. }
-                    | InputPurpose::ConnectionUser { .. }
-                    | InputPurpose::ConnectionPassword { .. }
-                    | InputPurpose::S3AccessKey { next: S3Next::Save { .. } }
-                    | InputPurpose::S3Secret { next: S3Next::Save { .. }, .. }
-            )
-    }
-
     /// How many rows under the field the question reserves for what is
     /// written there while typing (examples, what was understood, the new
     /// names): the window keeps its size whatever is shown. At least one,
@@ -361,7 +258,6 @@ impl InputPurpose {
         match self {
             InputPurpose::InstallServe => 10,
             InputPurpose::AiKey { .. } => 11,
-            purpose if purpose.is_address() => 8,
             _ => 1,
         }
     }
@@ -375,12 +271,7 @@ impl InputPurpose {
                 | InputPurpose::MoveTo(_)
                 | InputPurpose::GoTo
                 | InputPurpose::PackInto(_)
-                | InputPurpose::PackAdvanced { .. }
-                | InputPurpose::ExportTo { .. }
                 | InputPurpose::ExportSettings
-                | InputPurpose::ImportSettings
-                | InputPurpose::NewConnection
-                | InputPurpose::EditConnection { .. }
         )
     }
 
@@ -432,7 +323,6 @@ impl InputDialog {
         match &self.purpose {
             InputPurpose::PackInto(_) => crate::hints::question(&["Ctrl+O: more options"]),
             InputPurpose::InstallServe => crate::hints::question(&["Ctrl+T: test", "F1: help"]),
-            purpose if purpose.testable() => crate::hints::question(&["Ctrl+T: test"]),
             _ => crate::hints::question(&[]),
         }
     }
@@ -546,17 +436,6 @@ pub enum ChoosePurpose {
     Bookmarks(Vec<JumpRow>),
     /// Open one of a bookmark's target folders in the other panel.
     BookmarkTarget(Vec<String>),
-    /// Where the login of a connection with a password is kept.
-    ConnectionLogin {
-        /// The name of the connection.
-        name: String,
-        /// Its location.
-        uri: String,
-        /// The connection being edited (name, location), if any.
-        replace: Option<(String, String)>,
-        /// A password found in the typed address.
-        secret: Secret,
-    },
     /// The slots of the function key bar for a command (Ctrl+F in the
     /// command list); Enter gives it the highlighted slot.
     FunctionKey {
@@ -591,25 +470,6 @@ pub enum ChoosePurpose {
     PluginRepos(Vec<crate::app::RepoRow>),
     /// Copy these items' paths in the chosen form.
     CopyPath(Vec<VfsPath>),
-    /// Advanced pack: the format.
-    PackFormat {
-        /// What to pack.
-        paths: Vec<VfsPath>,
-        /// The rows' formats.
-        formats: Vec<ArchiveFormat>,
-    },
-    /// Advanced pack: the compression level (1, 3, 6 or 9).
-    PackLevel {
-        /// What to pack.
-        paths: Vec<VfsPath>,
-        /// The format chosen.
-        format: ArchiveFormat,
-    },
-    /// Export the listing in the chosen format.
-    ExportFormat {
-        /// Only the selected items, not the whole listing.
-        selection_only: bool,
-    },
     /// Make the chosen kind of link to these items in the other panel.
     LinkKind(Vec<VfsPath>),
     /// The basket: Enter shows the item in the panel.

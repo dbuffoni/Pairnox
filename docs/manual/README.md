@@ -381,10 +381,12 @@ OSC 52 escape sequence, which most terminals accept, also over SSH (tmux needs
 
 ![Copy path](images/copy-path.png)
 
-**Export listing** (F9) writes the selected items, or the whole folder when
-nothing is selected, as CSV, JSON, Markdown or HTML (name, path, type, size,
-date). Give a file name to write it (an existing file is never overwritten), or
-leave the name empty to copy it to the clipboard.
+**Export listing** (F9) is a small form: the **Format** (CSV, JSON, Markdown or
+HTML: name, path, type, size, date), the **Destination** and a **Selection
+only** box (on when something is selected, otherwise the whole folder is
+written). Give a file name to write it (an existing file is never
+overwritten; the form says so next to the field), or leave the destination
+empty to copy it to the clipboard.
 
 ### The basket
 
@@ -652,14 +654,16 @@ multi-volume sets are refused with a message). Shift+F5
 packs the selection into a new archive, choosing the format from the name;
 Shift+F6 unpacks.
 
-To protect an archive with a password, use the Pack question's **more
-options** (the key row says so: Ctrl+O, "format, level, password"): press **Ctrl+O** in it (the typed name,
-such as `site.7z`, picks the format to start on). It asks, one step at a time, for the format, the compression level (fastest, fast, normal,
-smallest; formats that have none skip it), a **password** and where to write
-the archive. The password question appears for ZIP and 7z only: both use
-AES-256, and 7z hides the file names too. It is typed twice, shown as dots and
-never stored. Press Enter on an empty password for none. The name you type gets
-the extension of the chosen format when it lacks it.
+To protect an archive with a password, press **Ctrl+O** in the Pack question
+(the key row says so; the typed name, such as `site.7z`, picks the format to
+start on). It opens one form: the **Archive** name, the **Format** and
+**Level** side by side (fastest, fast, normal, smallest; formats that have no
+level hide it) and the **Password** and **Repeat** side by side. The password
+fields appear for ZIP and 7z only: both use AES-256, and 7z hides the file
+names too. They are shown as dots; the **Show** box writes them out. A
+mismatch shows next to Repeat, and an empty password means none. The password
+is never stored. The archive name gets the extension of the chosen format as
+you change the format, and when it lacks it.
 
 ![Advanced pack](images/pack-advanced.png)
 
@@ -708,37 +712,34 @@ queue.
 
 ![The drive list](images/drives.png)
 
-The last row, **New connection…**, asks for a location (for example
-`sftp://me@nas:22/srv`), then for the name to save it under (the host is
-suggested), opens it and keeps it in the list. **Delete** removes a saved
-connection; the drives of this computer stay.
+The last row, **New connection…**, opens one form: the **Address** (for example
+`sftp://me@nas:22/srv`), the **Name** to save it under (it follows the host
+until you type your own), where the **Login** is kept, and the **User** and
+**Password** (S3: the **Access key** and **Secret**) when the server needs
+them. Enter saves it, opens it and keeps it in the list. **Delete** removes a
+saved connection; the drives of this computer stay.
 
-The location question starts empty and shows one example per line (every kind,
-with user and port). As you type, the examples that fit the first characters
-stay: `s` keeps SFTP, SMB, S3 and `pnxr serve`, `sm` only SMB. Nothing is called
-wrong at the start: only three characters that fit no protocol (and are not a
-path such as `/srv` or `~/docs`) show `✗ Invalid address`. Then the line under
-the field says what it understood (`✓ SFTP over SSH · host nas · port 22 ·
-user me`) or what is wrong (`✗ Port 99999 is not between 1 and 65535`, a
-missing host or share, a bad bucket name). Enter on a wrong address keeps the
-question open with the reason. If you type a password in the address
-(`dav://anna:secret@host`), a `⚠` line warns that it would be saved as plain
-text; the password is taken out of the address and you are offered the safe
-ways below.
+The address starts empty, with an example (`e.g. sftp://user@host/path`).
+The line under it says what it understood (`SFTP over SSH · host nas · port 22
+· user me`) or what is wrong (`Port 99999 is not between 1 and 65535`, a
+missing host or share, a bad bucket name); Enter on a wrong address keeps the
+form open with the reason next to the field. The login fields appear when the
+address says the server needs one. If you type a password in the address
+(`dav://anna:secret@host`), the user and the password move to their fields,
+out of the address. The **Show** box writes the password out.
 
-**F4** edits a saved connection (the location, then the name, in place).
-**Ctrl+T** tests it: in the list, and also while you create or edit one, at
-every step (location, name, the login list, user, password, S3 keys), before
-anything is saved; the key is always in the key row at the bottom. A
-log window shows each step with its time (address, connection, reading the
-folder, number of entries), and a failure says where it stopped with a hint
-(wrong credentials, closed port, unknown host). Enter in the log goes back to
-the question. Connections are also kept in `[[connections]]` in the settings
-file, so they travel with exported and shared settings.
+**F4** edits a saved connection in the same form, filled in. **Ctrl+T** tests
+it: in the drive list, and also inside the form, before anything is saved;
+the key is always in the key row at the bottom. Inside the form the result
+shows on its last line (`Test: it works · 12 entries`, or where it stopped
+with a hint: wrong credentials, closed port, unknown host); in the drive list
+a log window shows each step with its time. Connections are also kept in
+`[[connections]]` in the settings file, so they travel with exported and
+shared settings.
 
 ### The login of a connection
 
-After the name, a list asks where the login is kept. It appears for WebDAV,
+The **Login** option of the form says where the login is kept. It appears for WebDAV,
 SMB, SFTP, agent and S3 (not for `pnxr serve`, which uses a certificate):
 
 - **Ask every time**: the connection is saved with the user only (S3: no keys);
@@ -767,8 +768,8 @@ be known (`ssh user@host` once), as without a password.
 
 ### Naming connections
 
-Every new connection (SFTP, WebDAV, SMB, S3, agent…) asks for a **name** right
-after its location; it is what the drive list and the drive label above the
+Every new connection (SFTP, WebDAV, SMB, S3, agent…) has a **name** in its form,
+right under the address; it is what the drive list and the drive label above the
 panel show. It starts as the host name: type something you will recognise, such
 as `Office NAS`. To change it later, select the connection in the drive list and
 press **F2**.

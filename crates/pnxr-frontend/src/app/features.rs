@@ -93,7 +93,7 @@ impl App {
     // --------------------------------------------------------------- export
 
     /// The shown folder and its entries: the selected ones, or all.
-    fn listing_entries(&self, selection_only: bool) -> (VfsPath, Vec<pnxr_vfs::Entry>) {
+    pub(super) fn listing_entries(&self, selection_only: bool) -> (VfsPath, Vec<pnxr_vfs::Entry>) {
         let panel = self.workspace.active();
         let entries = panel
             .entries()
@@ -105,53 +105,36 @@ impl App {
         (panel.location().clone(), entries)
     }
 
-    pub(super) fn ask_export(&mut self) {
-        let panel = self.workspace.active();
-        let selection_only = panel.entries().iter().any(|e| panel.is_selected(&e.name));
-        let (_, entries) = self.listing_entries(selection_only);
-        if entries.is_empty() {
-            return self.set_error("Nothing to export");
-        }
-        let what = if selection_only { "the selection" } else { "the folder listing" };
-        let items = Format::ALL.iter().map(|f| f.label().to_owned()).collect();
-        let title = format!("Export {what} ({} items)", entries.len());
-        self.overlay = Some(Overlay::Choose(ChooseDialog::new(
-            &title,
-            items,
-            ChoosePurpose::ExportFormat { selection_only },
-        )));
-    }
-
-    pub(super) fn export_listing(&mut self, format: Format, selection_only: bool, to: &str) {
+    /// Writes the listing to `to` (empty: the clipboard); `Err` says what is
+    /// wrong with the destination.
+    pub(super) fn export_listing(
+        &mut self,
+        format: Format,
+        selection_only: bool,
+        to: &str,
+    ) -> Result<(), String> {
         let (folder, entries) = self.listing_entries(selection_only);
         let text = crate::export::render(&folder, &entries, format);
         if to.is_empty() {
-            return self.copy_text(text, &format!("{} items as {}", entries.len(), format.label()));
+            self.copy_text(text, &format!("{} items as {}", entries.len(), format.label()));
+            return Ok(());
         }
         let here = self.workspace.active().location().clone();
-        let file = match resolve_location(to, &here) {
-            Ok(path) => path,
-            Err(e) => return self.set_error(e),
-        };
+        let file = resolve_location(to, &here)?;
         let Some(native) = file.to_local_path() else {
-            return self.set_error("The listing can only be written to a local file");
+            return Err("The listing can only be written to a local file".into());
         };
+        if native.exists() {
+            return Err(format!("{} already exists: give another name", native.display()));
+        }
         let count = entries.len();
         self.spawn_task(async move {
-            if native.exists() {
-                return done(
-                    Err(pnxr_vfs::VfsError::Other(format!(
-                        "{} already exists: give another name",
-                        native.display()
-                    ))),
-                    None,
-                );
-            }
             let result = std::fs::write(&native, text)
                 .map(|()| format!("Wrote {count} items to {}", native.display()))
                 .map_err(|e| pnxr_vfs::VfsError::Other(format!("{}: {e}", native.display())));
             done(result, None)
         });
+        Ok(())
     }
 
     // ---------------------------------------------------------------- links
@@ -533,12 +516,7 @@ impl App {
             ChoosePurpose::Drives(drives) if key == Some(Key::F(4)) => {
                 match drives.get(dialog.cursor).filter(|d| d.saved) {
                     Some(drive) => {
-                        let (name, uri) = (drive.name.clone(), drive.location.clone());
-                        self.ask_address(
-                            "Edit connection",
-                            &uri.clone(),
-                            InputPurpose::EditConnection { name, uri },
-                        );
+                        self.ask_connection(Some((drive.name.clone(), drive.location.clone())))
                     }
                     None => self.set_error("Only saved connections can be edited"),
                 }
@@ -557,12 +535,6 @@ impl App {
                     },
                     None => self.set_error("Only a remote connection can be tested"),
                 }
-                Some(false)
-            }
-            ChoosePurpose::ConnectionLogin { .. }
-                if press.chord.ctrl && press.chord.key == Key::Char('t') =>
-            {
-                self.test_login(dialog.clone());
                 Some(false)
             }
             ChoosePurpose::Bookmarks(_) => self.bookmarks_key(dialog, press),
@@ -637,16 +609,6 @@ impl App {
                 if let Some(variant) = PathVariant::ALL.get(cursor) {
                     let text = variant.text(&paths);
                     self.copy_text(text, &Self::count_text(&paths));
-                }
-            }
-            ChoosePurpose::ExportFormat { selection_only } => {
-                if let Some(format) = Format::ALL.get(cursor).copied() {
-                    self.ask(
-                        &format!("Export as {}", format.label()),
-                        "File to write (empty: copy to the clipboard):",
-                        "",
-                        InputPurpose::ExportTo { format, selection_only },
-                    );
                 }
             }
             ChoosePurpose::LinkKind(paths) => {

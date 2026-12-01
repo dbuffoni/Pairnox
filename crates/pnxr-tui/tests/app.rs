@@ -1379,14 +1379,14 @@ async fn unpacking_an_encrypted_archive_asks_the_password_first() {
     h.focus("docs");
     h.key("Shift+F5");
     h.key("Ctrl+O");
-    h.key("Enter"); // zip
-    h.key("Enter"); // normal level
-    for _ in 0..2 {
-        h.type_text("s3cret");
-        h.key("Enter");
-    }
     let target = h.path("right/locked").display().to_string();
     h.type_text(&target);
+    for _ in 0..3 {
+        h.key("Tab"); // format, level, password
+    }
+    h.type_text("s3cret");
+    h.key("Tab");
+    h.type_text("s3cret");
     h.key("Enter");
     h.settle().await;
     assert!(h.path("right/locked.zip").exists());
@@ -1534,10 +1534,11 @@ async fn settings_export_and_import() {
     assert!(fs::read_to_string(&file).unwrap().contains("pairnox-settings"));
 
     h.app.perform(Action::ImportConfig);
+    assert_eq!(form(&h).title, "Import settings");
     h.type_text(&file);
-    h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Choose(_))));
-    h.key("Down");
+    h.key("Tab");
+    h.key("Right");
+    assert_eq!(field(&h, "mode"), "Merge");
     h.key("Enter");
     assert_eq!(h.status(), "Settings imported");
     assert_eq!(h.app.context().config.bookmarks.len(), 1, "merge does not duplicate");
@@ -2004,19 +2005,11 @@ async fn a_new_connection_is_saved_in_the_drive_list() {
     fs::write(backup.path().join("saved.txt"), "kept\n").unwrap();
     let uri = VfsPath::from_local(backup.path()).unwrap().to_string();
     let mut h = Harness::new().await;
-    h.key("Ctrl+N");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))));
+    new_connection(&mut h);
     h.type_text(&uri);
-    h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no name asked") };
-    assert_eq!(dialog.title, "New connection");
-    for _ in 0..40 {
-        h.key("Backspace");
-    }
+    // The name is offered from the address; Tab goes to it.
+    assert!(!field(&h, "name").is_empty());
+    h.key("Tab");
     h.type_text("backup");
     h.key("Enter");
     h.settle().await;
@@ -2024,6 +2017,14 @@ async fn a_new_connection_is_saved_in_the_drive_list() {
     assert!(h.status().contains("Saved backup"), "{}", h.status());
     let saved = fs::read_to_string(h.app.context().paths.config_file()).unwrap();
     assert!(saved.contains("name = \"backup\""), "{saved}");
+    // The same name twice is refused next to the field.
+    new_connection(&mut h);
+    h.type_text(&uri);
+    h.key("Tab");
+    h.type_text("backup");
+    h.key("Enter");
+    assert!(h.screen().contains("already a connection called backup"), "{}", h.screen());
+    h.key("Esc");
 
     // F2 gives a saved connection another name; local drives have none to change.
     h.key("Shift+F1");
@@ -2105,28 +2106,18 @@ async fn connections_have_no_key_setting_ssh_finds_its_keys() {
         h.key("Down");
     }
     h.key("F4");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("F4 edits the connection") };
-    assert_eq!(dialog.title, "Edit connection");
-    assert!(
-        !dialog.prompt.to_lowercase().contains("key file"),
-        "no key question: {}",
-        dialog.prompt
-    );
+    assert_eq!(form(&h).title, "Edit connection");
+    assert!(!h.screen().to_lowercase().contains("key file"), "no key question: {}", h.screen());
     h.key("Esc");
 
     // A new SFTP connection is saved after its name and the login question
     // (the cursor is on "keep it as it is": SSH finds its keys).
-    h.key("Ctrl+N");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
+    new_connection(&mut h);
     h.type_text("sftp://me@other.invalid/");
-    h.key("Enter");
+    h.key("Tab");
     h.type_text("other");
-    h.key("Enter");
-    let Some(Overlay::Choose(login)) = h.app.overlay() else { panic!("no login question") };
-    assert_eq!(login.cursor, 2);
+    h.key("Tab");
+    assert_eq!(field(&h, "login"), "Keep as it is");
     h.key("Enter");
     assert!(h.status().contains("Saved other"), "{}", h.status());
     assert_eq!(h.app.context().config.connections.len(), 2);
@@ -2422,10 +2413,11 @@ async fn the_listing_is_exported_to_a_file_or_the_clipboard() {
     h.key("F9");
     h.type_text("export listing");
     h.key("Enter");
-    assert_eq!(results(&h), ["CSV", "JSON", "Markdown", "HTML"]);
-    h.key("Down");
-    h.key("Enter"); // JSON
-    h.key("Enter"); // empty: the clipboard
+    assert_eq!(form(&h).title, "Export listing");
+    assert_eq!(field(&h, "format"), "CSV");
+    h.key("Right");
+    assert_eq!(field(&h, "format"), "JSON");
+    h.key("Enter"); // empty destination: the clipboard
     let json = h.app.take_clipboard().expect("copied");
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let names: Vec<&str> =
@@ -2438,7 +2430,8 @@ async fn the_listing_is_exported_to_a_file_or_the_clipboard() {
     h.key("F9");
     h.type_text("export listing");
     h.key("Enter");
-    h.key("Enter"); // CSV
+    assert!(field(&h, "selection") == "true", "the selection is preset");
+    h.key("Tab");
     h.type_text("list.csv");
     h.key("Enter");
     h.settle().await;
@@ -2450,11 +2443,11 @@ async fn the_listing_is_exported_to_a_file_or_the_clipboard() {
     h.key("F9");
     h.type_text("export listing");
     h.key("Enter");
-    h.key("Enter");
+    h.key("Tab");
     h.type_text("list.csv");
     h.key("Enter");
-    h.settle().await;
-    assert!(h.status().contains("already exists"), "{}", h.status());
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "stays open");
+    assert!(h.screen().contains("already exists"), "{}", h.screen());
 }
 
 #[cfg(unix)]
@@ -3243,6 +3236,28 @@ async fn paste_goes_into_the_open_question_and_nowhere_else() {
     assert_eq!(dialog.field.text(), "/tmp/some folder/éxy", "control characters dropped");
 }
 
+/// The value of a field of the open form.
+fn field(h: &Harness, id: &str) -> String {
+    let Some(Overlay::Form(dialog)) = h.app.overlay() else { panic!("a form was expected") };
+    dialog.form.value(id)
+}
+
+/// The open form.
+fn form(h: &Harness) -> &pnxr_frontend::form::Form {
+    let Some(Overlay::Form(dialog)) = h.app.overlay() else { panic!("a form was expected") };
+    &dialog.form
+}
+
+/// Opens the form of a new connection (the last row of the drive list).
+fn new_connection(h: &mut Harness) {
+    h.key("Ctrl+N");
+    for _ in 0..40 {
+        h.key("Down");
+    }
+    h.key("Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "{}", h.screen());
+}
+
 /// Opens the drive list with the cursor on the row that holds `name`.
 fn drive_row(h: &mut Harness, name: &str) {
     h.key("Shift+F1");
@@ -3268,35 +3283,33 @@ async fn a_connection_is_edited_with_guidance_and_tested_with_a_log() {
     })
     .await;
 
-    // F4 asks for the address (with samples, user and port) and then the name.
+    // F4 opens the form with what the connection has, and says what it is.
     drive_row(&mut h, "backup");
     h.key("F4");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no address asked") };
-    assert_eq!(dialog.field.text(), "sftp://me@nas.invalid/srv");
-    assert_eq!(dialog.preview[0], "✓ SFTP over SSH · host nas.invalid · user me");
-    assert!(dialog.hint().contains("Ctrl+T: test"), "the key is in the key row");
+    assert_eq!(form(&h).title, "Edit connection");
+    assert_eq!(field(&h, "address"), "sftp://me@nas.invalid/srv");
+    assert_eq!(field(&h, "name"), "backup");
+    assert_eq!(field(&h, "user"), "me");
+    assert_eq!(field(&h, "login"), "Keep as it is");
+    assert!(
+        field(&h, "summary").starts_with("SFTP over SSH · host nas.invalid · user me"),
+        "{}",
+        field(&h, "summary")
+    );
+    let hint = form(&h).hint();
+    assert!(hint.contains("Ctrl+T: test") && hint.contains("Enter: save"), "{hint}");
+    save_screen("form-connection-edit", &h.screen());
 
-    // A password typed in the address is a warning, not an error.
-    h.type_text("sftp://me:secret@nas/srv");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no address asked") };
-    assert!(dialog.preview[0].starts_with("✓"), "{:?}", dialog.preview);
-    assert!(dialog.preview.iter().any(|l| l.starts_with("⚠")), "{:?}", dialog.preview);
-    // Enter with a wrong address stays in the question, with the reason.
+    // A wrong address is shown next to the field and the form stays open.
     h.type_text("sftp://nas:99999/srv");
+    assert!(h.screen().contains("1 and 65535"), "{}", h.screen());
     h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("closed on a bad address") };
-    assert_eq!(dialog.title, "Edit connection");
-    assert!(dialog.preview[0].contains("1 and 65535"), "{:?}", dialog.preview);
-    assert_eq!(dialog.field.text(), "sftp://nas:99999/srv", "the text is kept");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "closed on a bad address");
+    assert_eq!(field(&h, "address"), "sftp://nas:99999/srv", "the text is kept");
 
     h.type_text("sftp://me@nas.invalid:2222/data");
-    h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no name asked") };
-    assert_eq!(dialog.field.text(), "backup", "the name is offered");
+    h.key("Tab");
     h.type_text("nas backup");
-    h.key("Enter");
-    let Some(Overlay::Choose(login)) = h.app.overlay() else { panic!("no login question") };
-    assert!(login.items[2].contains("SSH keys"), "{:?}", login.items);
     h.key("Enter");
     let saved = &h.app.context().config.connections;
     assert_eq!(
@@ -3311,28 +3324,16 @@ async fn a_connection_is_edited_with_guidance_and_tested_with_a_log() {
     h.key("F4");
     assert!(h.status().contains("Only saved connections"), "{}", h.status());
 
-    // Ctrl+T in the address question tests it and shows a log; Enter goes
-    // back to the question.
-    h.key("Ctrl+N");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
+    // Ctrl+T tests what is typed and the answer shows inside the form.
+    new_connection(&mut h);
     h.type_text(&uri);
     h.key("Ctrl+T");
     h.settle().await;
-    let Some(Overlay::Message(log)) = h.app.overlay() else { panic!("no log") };
-    let text = log.lines.join("\n");
-    assert!(text.contains("Connected"), "{text}");
-    assert!(text.contains("1 files"), "{text}");
-    assert!(text.contains("Result: it works"), "{text}");
-    assert!(h.screen().contains("Test connection"));
-    h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("not back in the question") };
-    assert_eq!(dialog.field.text(), uri);
-
-    // A test of a connection that fails says where, with a hint.
+    assert!(field(&h, "test").starts_with("Test: it works"), "{}", field(&h, "test"));
+    assert!(h.app.context().config.connections.len() == 1, "testing saves nothing");
     h.key("Esc");
+
+    // A test of a saved connection that fails says where, with a hint.
     drive_row(&mut h, "nas backup");
     h.key("Ctrl+T");
     h.settle().await;
@@ -3359,43 +3360,35 @@ async fn advanced_pack_protects_an_archive_and_opening_it_asks_the_password() {
     assert!(dialog.hint().contains("Ctrl+O: more options"), "{}", dialog.hint());
     assert!(h.screen().contains("Ctrl+O: more options"));
     h.key("Ctrl+O");
-    // 1. The format.
-    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("no format list") };
-    assert!(dialog.title.starts_with("Advanced pack"), "{}", dialog.title);
-    assert!(dialog.items[0].starts_with("zip"), "{:?}", dialog.items);
-    assert!(dialog.items.iter().any(|r| r.starts_with("7z")));
-    assert!(dialog.items.iter().any(|r| r.starts_with("tar.zst")));
-    assert!(
-        dialog.items.iter().any(|r| r.starts_with("gz")),
-        "one folder: a single file format is offered"
-    );
-    h.key("Enter"); // zip
-    // 2. The level, with "Normal" on the cursor.
-    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("no level list") };
-    assert_eq!(dialog.cursor, 2);
-    h.key("Enter");
-    // 3. The password, typed twice; it is drawn as dots.
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no password asked") };
-    assert!(dialog.secret);
+    // One form: the archive, the format and level, the password twice.
+    assert!(form(&h).title.starts_with("Pack"), "{}", form(&h).title);
+    assert_eq!(field(&h, "format"), "zip");
+    assert_eq!(field(&h, "level"), "Normal");
+    assert!(field(&h, "archive").ends_with("docs.zip"), "{}", field(&h, "archive"));
+    let Some(pnxr_frontend::form::Kind::Option(formats)) =
+        form(&h).control("format").map(|c| c.kind.clone())
+    else {
+        panic!("the format is an option")
+    };
+    assert!(formats.iter().any(|f| f == "7z") && formats.iter().any(|f| f == "tar.zst"));
+    assert!(formats.iter().any(|f| f == "gz"), "one folder: a single file format is offered");
+    save_screen("form-pack", &h.screen());
+    let target = h.path("right/locked").display().to_string();
+    h.type_text(&target);
+    for _ in 0..3 {
+        h.key("Tab"); // format, level, password
+    }
     h.type_text("s3cret");
     let screen = h.screen();
     assert!(screen.contains("••••••") && !screen.contains("s3cret"), "{screen}");
-    h.key("Enter");
+    // Show password writes it out.
+    h.key("Tab");
     h.type_text("different");
     h.key("Enter");
-    assert!(h.status().contains("differ"), "{}", h.status());
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("asked again") };
-    assert!(dialog.prompt.contains("Password"));
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "closed on a mismatch");
+    assert!(h.screen().contains("differ"), "{}", h.screen());
+    save_screen("form-pack-mismatch", &h.screen());
     h.type_text("s3cret");
-    h.key("Enter");
-    h.type_text("s3cret");
-    h.key("Enter");
-    // 4. Where to write it; the extension is the chosen type's.
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no destination") };
-    assert!(dialog.field.text().ends_with("docs.zip"), "{}", dialog.field.text());
-    assert!(dialog.prompt.contains("password"), "{}", dialog.prompt);
-    let target = h.path("right/locked").display().to_string();
-    h.type_text(&target);
     h.key("Enter");
     h.settle().await;
     assert!(h.path("right/locked.zip").exists(), "the extension was added");
@@ -3450,38 +3443,41 @@ async fn advanced_pack_protects_an_archive_and_opening_it_asks_the_password() {
 }
 
 #[tokio::test]
-async fn advanced_pack_without_a_password_skips_the_questions_that_do_not_apply() {
+async fn the_pack_form_shows_only_the_fields_the_format_has() {
     let mut h = Harness::new().await;
     h.focus("docs");
     h.key("Shift+F5");
-    // A typed .tar.zst name puts the cursor on that format.
+    // A typed .tar.zst name puts the format on tar.zst.
     h.type_text("out.tar.zst");
     h.key("Ctrl+O");
-    // tar.zst: a level, but no password question.
-    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("no format list") };
-    assert!(dialog.items[dialog.cursor].starts_with("tar.zst"), "{}", dialog.cursor);
-    h.key("Enter");
-    h.key("Down");
-    h.key("Down");
-    h.key("Enter"); // "Smallest"
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no destination") };
-    assert!(!dialog.secret);
-    assert!(dialog.field.text().ends_with("docs.tar.zst"), "{}", dialog.field.text());
+    assert_eq!(field(&h, "format"), "tar.zst");
+    assert_eq!(field(&h, "archive"), "out.tar.zst");
+    // tar.zst: a level, but no password.
+    let screen = h.screen();
+    assert!(screen.contains("Level") && !screen.contains("Password"), "{screen}");
+    save_screen("form-pack-tar", &screen);
+    h.key("Tab"); // format
+    h.key("Tab"); // level
+    h.key("Right");
+    assert_eq!(field(&h, "level"), "Smallest");
     h.key("Enter");
     h.settle().await;
-    assert!(h.path("right/docs.tar.zst").exists());
+    assert!(h.path("left/out.tar.zst").exists(), "a typed name is next to the files");
 
-    // 7z with an empty password: no second question, no level.
+    // 7z: a password, no level; an empty password means none. The extension
+    // follows the format.
     h.key("Shift+F5");
     h.key("Ctrl+O");
-    h.key("Down");
+    h.key("Tab");
+    h.key("Right");
+    assert_eq!(field(&h, "format"), "7z");
+    assert!(field(&h, "archive").ends_with("docs.7z"), "{}", field(&h, "archive"));
+    let screen = h.screen();
+    assert!(!screen.contains("Level") && screen.contains("Password"), "{screen}");
+    save_screen("form-pack-7z", &screen);
     h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("password asked") };
-    assert!(dialog.secret);
-    h.key("Enter"); // empty: none
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no destination") };
-    assert!(dialog.field.text().ends_with("docs.7z"), "{}", dialog.field.text());
-    h.key("Esc");
+    h.settle().await;
+    assert!(h.path("right/docs.7z").exists() || h.path("left/docs.7z").exists());
 }
 
 /// The login questions of a connection with a password; `dir` holds a fake
@@ -3512,22 +3508,39 @@ esac
 }
 
 #[tokio::test]
-async fn the_new_connection_prompt_lists_one_example_per_line() {
+async fn the_new_connection_form_starts_empty_with_an_example() {
     let mut h = Harness::new().await;
-    h.key("Ctrl+N");
-    for _ in 0..40 {
-        h.key("Down");
+    new_connection(&mut h);
+    assert_eq!(form(&h).title, "Connection");
+    let screen = h.screen();
+    assert!(screen.contains("Address") && screen.contains("Name"), "{screen}");
+    assert!(screen.contains("e.g. sftp://user@host/path"), "{screen}");
+    // No login fields until the address says the server needs one.
+    assert!(!screen.contains("Login") && !screen.contains("Password"), "{screen}");
+    assert!(form(&h).hint().contains("Ctrl+T: test"));
+    // The name follows the address until it is typed over.
+    h.type_text("dav://files.invalid/docs");
+    assert_eq!(field(&h, "name"), "files.invalid");
+    let screen = h.screen();
+    assert!(screen.contains("Login") && screen.contains("Password"), "{screen}");
+    save_screen("form-connection", &screen);
+    h.type_text("dav://other.invalid/docs");
+    assert_eq!(field(&h, "name"), "other.invalid");
+    h.key("Tab");
+    h.type_text("mine");
+    h.key("Shift+Tab");
+    h.type_text("dav://third.invalid/docs");
+    assert_eq!(field(&h, "name"), "mine", "a name typed is kept");
+    // Show flips the password between dots and text.
+    for _ in 0..4 {
+        h.key("Tab");
     }
-    h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no address asked") };
-    assert!(dialog.preview.len() > 4, "{:?}", dialog.preview);
-    assert!(dialog.preview.iter().any(|l| l.contains("sftp://user@host:22/path")));
-    assert!(
-        dialog.preview.iter().all(|l| !l.to_lowercase().contains("not stored")),
-        "no password note among the examples: {:?}",
-        dialog.preview
-    );
-    assert!(dialog.hint().contains("Ctrl+T: test"));
+    h.type_text("topsecret");
+    assert_eq!(field(&h, "password"), "topsecret");
+    assert!(!h.screen().contains("topsecret"), "{}", h.screen());
+    h.key("Tab");
+    h.key("Space");
+    assert!(h.screen().contains("topsecret"), "{}", h.screen());
 }
 
 /// The login question saves through the `SecretStore` of the context, so a fake
@@ -3538,26 +3551,20 @@ async fn a_login_is_saved_in_the_secret_store_of_the_context() {
     let store = Arc::new(pnxr_secrets::MemorySecrets::new());
     let shared = Arc::clone(&store);
     let mut h = Harness::with_context(move |context| context.secrets = shared).await;
-    h.key("Ctrl+N");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
+    new_connection(&mut h);
     h.type_text("dav://anna:s3cret@files3.invalid/docs");
+    // The user and the password typed in the address land in their fields.
+    assert_eq!((field(&h, "user"), field(&h, "password")), ("anna".into(), "s3cret".into()));
+    h.key("Tab"); // the name
+    h.key("Tab"); // where the login is kept
+    assert_eq!(field(&h, "login"), "Keep as it is");
+    h.key("Left"); // Save in the keyring
+    assert_eq!(field(&h, "login"), "Save in the keyring");
     h.key("Enter");
-    h.type_text("files3");
-    h.key("Enter");
-    let Some(Overlay::Choose(choice)) = h.app.overlay() else { panic!("no login question") };
-    assert!(
-        choice.items.iter().any(|row| row.contains("the test store")),
-        "the question names the store of the context: {:?}",
-        choice.items
-    );
-    h.key("Enter");
-    h.settle().await;
     use pnxr_secrets::SecretStore as _;
     let stored = store.lookup("files3.invalid", Some("anna")).expect("saved in the fake store");
     assert_eq!(stored.password, "s3cret");
+    assert!(h.status().contains("the test store"), "{}", h.status());
     assert_eq!(h.app.context().config.connections[0].uri, "dav://anna@files3.invalid/docs");
 }
 
@@ -3567,23 +3574,16 @@ async fn a_login_is_saved_in_the_keyring_or_asked_every_time() {
     let dir = TempDir::new().unwrap();
     let mut h = webdav_harness(dir.path()).await;
 
-    // Typing a password in the address warns, then offers where to keep it.
-    h.key("Ctrl+N");
-    for _ in 0..40 {
-        h.key("Down");
-    }
+    // Saving needs the password: the form says so next to its field.
+    new_connection(&mut h);
+    h.type_text("dav://anna@files.invalid/docs");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Left");
     h.key("Enter");
-    h.type_text("dav://anna:s3cret@files.invalid/docs");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no address asked") };
-    assert!(dialog.preview.iter().any(|l| l.starts_with("⚠")), "{:?}", dialog.preview);
-    h.key("Enter");
-    let Some(Overlay::Input(name)) = h.app.overlay() else { panic!("no name asked") };
-    assert!(name.hint().contains("Ctrl+T"), "the test is offered here too");
-    h.type_text("files");
-    h.key("Enter");
-    let Some(Overlay::Choose(choice)) = h.app.overlay() else { panic!("no login question") };
-    assert_eq!(choice.items.len(), 3);
-    assert_eq!(choice.cursor, 1, "the typed password is offered for saving");
+    assert!(h.screen().contains("Type the password to save"), "{}", h.screen());
+    assert!(h.app.context().config.connections.is_empty());
+    h.type_text("s3cret");
     h.key("Enter");
     h.settle().await;
     let saved = &h.app.context().config.connections[0];
@@ -3594,22 +3594,15 @@ async fn a_login_is_saved_in_the_keyring_or_asked_every_time() {
     let settings = format!("{:?}", h.app.context().config.connections);
     assert!(!settings.contains("s3cret"), "the password never reaches the settings");
 
-    // Another connection, whose password is typed each time.
-    h.key("Ctrl+N");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
+    // Another connection, whose password is typed each time: the user is asked.
+    new_connection(&mut h);
     h.type_text("dav://files2.invalid/docs");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Right"); // Ask each time
+    assert_eq!(field(&h, "login"), "Ask each time");
     h.key("Enter");
-    h.type_text("second");
-    h.key("Enter");
-    let Some(Overlay::Choose(_)) = h.app.overlay() else { panic!("no login question") };
-    h.key("Home");
-    h.key("Enter");
-    // No user in the address: it is asked.
-    let Some(Overlay::Input(user)) = h.app.overlay() else { panic!("no user asked") };
-    assert!(user.prompt.contains("User name"), "{}", user.prompt);
+    assert!(h.screen().contains("Type the user name"), "{}", h.screen());
     h.type_text("bob");
     h.key("Enter");
     h.settle().await;
@@ -3622,7 +3615,7 @@ async fn a_login_is_saved_in_the_keyring_or_asked_every_time() {
     );
 
     // Opening it asks for the password (hidden), once per session.
-    drive_row(&mut h, "second");
+    drive_row(&mut h, "files2.invalid");
     h.key("Enter");
     let Some(Overlay::Input(ask)) = h.app.overlay() else { panic!("no password asked") };
     assert!(ask.secret && ask.prompt.contains("bob@files2.invalid"), "{}", ask.prompt);
@@ -3634,23 +3627,19 @@ async fn a_new_connection_can_be_tested_before_it_is_saved() {
     fs::write(folder.path().join("a.txt"), "a\n").unwrap();
     let uri = VfsPath::from_local(folder.path()).unwrap().to_string();
     let mut h = Harness::new().await;
-    h.key("Shift+F1");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
+    new_connection(&mut h);
     h.type_text(&uri);
-    h.key("Enter");
-    // In the name question the test is still there, and Enter in its log
-    // comes back to the name.
     h.key("Ctrl+T");
+    assert!(field(&h, "test").starts_with("Testing"), "{}", field(&h, "test"));
     h.settle().await;
-    let Some(Overlay::Message(log)) = h.app.overlay() else { panic!("no log") };
-    assert!(log.lines.join("\n").contains("Result: it works"), "{:?}", log.lines);
-    h.key("Enter");
-    let Some(Overlay::Input(name)) = h.app.overlay() else { panic!("back to the name") };
-    assert!(matches!(name.purpose, pnxr_frontend::InputPurpose::NameConnection { .. }));
+    let result = field(&h, "test");
+    assert!(result.starts_with("Test: it works"), "{result}");
+    assert!(h.screen().contains("Test: it works"), "{}", h.screen());
     assert!(h.app.context().config.connections.is_empty(), "nothing saved by testing");
+    // A wrong address is not tested: the form says why.
+    h.type_text("sftp://nas:99999/");
+    h.key("Ctrl+T");
+    assert!(h.screen().contains("1 and 65535"), "{}", h.screen());
 }
 
 #[tokio::test]
@@ -3662,27 +3651,20 @@ async fn ssh_and_s3_connections_offer_the_login_choice_too() {
     let mut h = Harness::new().await;
 
     // S3: save the keys (access key, then hidden secret).
-    h.key("Shift+F1");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
+    new_connection(&mut h);
     h.type_text("s3://store-bucket/");
-    h.key("Enter");
+    h.key("Tab");
     h.type_text("store");
+    h.key("Tab");
+    h.key("Left");
+    assert_eq!(field(&h, "login"), "Save in ~/.aws/credentials");
+    assert!(h.screen().contains("Access key"), "keys, not a user: {}", h.screen());
     h.key("Enter");
-    let Some(Overlay::Choose(choice)) = h.app.overlay() else { panic!("no keys question") };
-    assert_eq!(choice.title, "Keys for this connection");
-    assert!(choice.items[1].contains("~/.aws/credentials"), "{:?}", choice.items);
-    h.key("Up");
-    h.key("Enter");
-    let Some(Overlay::Input(access)) = h.app.overlay() else { panic!("no access key asked") };
-    assert!(access.prompt.contains("Access key ID"));
+    assert!(h.screen().contains("Type the access key ID"), "{}", h.screen());
     h.type_text("AKTEST");
-    h.key("Enter");
-    let Some(Overlay::Input(secret)) = h.app.overlay() else { panic!("no secret asked") };
-    assert!(secret.secret);
+    h.key("Tab");
     h.type_text("topsecret");
+    assert!(!h.screen().contains("topsecret"), "hidden: {}", h.screen());
     h.key("Enter");
     h.settle().await;
     let keys = fs::read_to_string(&aws).unwrap();
@@ -3692,19 +3674,14 @@ async fn ssh_and_s3_connections_offer_the_login_choice_too() {
     assert!(pnxr_s3::settings::has_session(None));
 
     // SFTP: ask every time; the user is asked, nothing is written.
-    h.key("Shift+F1");
-    for _ in 0..40 {
-        h.key("Down");
-    }
-    h.key("Enter");
+    new_connection(&mut h);
     h.type_text("sftp://box.invalid/");
-    h.key("Enter");
+    h.key("Tab");
     h.type_text("box");
+    h.key("Tab");
+    h.key("Right");
     h.key("Enter");
-    h.key("Home");
-    h.key("Enter");
-    let Some(Overlay::Input(user)) = h.app.overlay() else { panic!("no user asked") };
-    assert!(user.prompt.contains("User name"));
+    assert!(h.screen().contains("Type the user name"), "{}", h.screen());
     h.type_text("carol");
     h.key("Enter");
     let saved = h.app.context().config.connections.last().unwrap().clone();

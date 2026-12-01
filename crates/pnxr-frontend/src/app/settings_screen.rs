@@ -117,13 +117,8 @@ impl App {
                 )));
             }
             Command::Import => {
-                let suggestion = home_file("pairnox-settings.toml");
-                return Some(Overlay::Input(InputDialog::new(
-                    "Import settings",
-                    "Read settings from:",
-                    &suggestion,
-                    InputPurpose::ImportSettings,
-                )));
+                self.ask_import();
+                return self.overlay.take();
             }
             Command::ResetStats => {
                 let count = self.manager.stats_count();

@@ -356,7 +356,7 @@ pub fn hints(text: &str) -> Vec<String> {
 /// Whether the message of [`check`] says only that something is still to
 /// be typed (the share of an SMB address, a host, a user name), which the
 /// next characters may fix.
-fn is_incomplete(error: &str) -> bool {
+pub fn is_incomplete(error: &str) -> bool {
     ["An SMB location needs the share", "The host is missing", "A user name is missing"]
         .iter()
         .any(|start| error.starts_with(start))
