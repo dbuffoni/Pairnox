@@ -2,6 +2,16 @@
 
 ## 0.8.1 (in progress)
 
+- **The Plugins dialog** (SC-259, Settings > Plugins…, also Ctrl+X): one row
+  per plugin with its origin, name, catalogue version and a flag, blue
+  `[installed]` without a version, `[installed, update 1.3.0]`, or `requires
+  newer Pairnox` in the warning colour. Type to filter. Enter installs or
+  updates, Delete uninstalls (after a question), F3 shows commands and
+  permissions, F5 refreshes, F7 repositories; the keys offered follow the row.
+  Install, update and uninstall happen in the row (`installing…`, then the new
+  state or `failed: reason`) without closing the dialog. The docs have a new
+  section, "Developing a plugin with AI", with a prompt to paste.
+
 - **Pack (advanced), Connection, Export listing and Import settings are one
   form each** (SC-256). Pack: archive, format and level on one row, password
   and repeat on the next, a Show box, a mismatch next to the field, and the

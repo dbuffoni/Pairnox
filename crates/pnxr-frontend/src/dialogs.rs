@@ -592,6 +592,30 @@ pub struct ChooseDialog {
     pub footer: String,
     /// What was typed to filter the rows, for lists that filter.
     pub query: Option<String>,
+    /// Rows whose end is drawn in a colour (a flag); empty when none is, else
+    /// one entry per row.
+    pub marks: Vec<Option<RowMark>>,
+}
+
+/// The colour of the end of a list row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    /// A state worth noticing (blue): installed.
+    Info,
+    /// A warning (yellow, amber).
+    Warn,
+    /// Something failed (red).
+    Bad,
+}
+
+/// A row of a list whose text from character `from` on is drawn in `accent`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct RowMark {
+    /// The first character of the coloured part.
+    pub from: usize,
+    /// Its colour.
+    pub accent: Accent,
 }
 
 impl ChooseDialog {
@@ -604,6 +628,7 @@ impl ChooseDialog {
             purpose,
             footer: crate::hints::list("choose", &[], "cancel"),
             query: None,
+            marks: Vec::new(),
         }
     }
 

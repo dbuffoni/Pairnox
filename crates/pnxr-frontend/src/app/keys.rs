@@ -305,6 +305,10 @@ impl App {
                     self.confirmed(dialog.purpose);
                     None
                 } else if no {
+                    // Declining to uninstall leaves the plugin list open.
+                    if matches!(dialog.purpose, ConfirmPurpose::UninstallPlugin(_)) {
+                        self.plugin_uninstall_declined();
+                    }
                     None
                 } else {
                     Some(Overlay::Confirm(dialog))

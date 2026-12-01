@@ -244,6 +244,8 @@ pub enum OverlayView {
         /// A row too long for the window goes on to the next line (a plugin
         /// description) instead of losing its middle (a path).
         wrap: bool,
+        /// The coloured end of each row (a flag), when there is any.
+        marks: Vec<Option<crate::dialogs::RowMark>>,
     },
     /// Information to read.
     Message {
@@ -927,10 +929,8 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             cursor: dialog.cursor,
             footer: app.with_back(dialog.footer.clone()),
             keeps_size: dialog.keeps_size(),
-            wrap: matches!(
-                dialog.purpose,
-                crate::ChoosePurpose::PluginStore(_) | crate::ChoosePurpose::MessageLog(_)
-            ),
+            wrap: matches!(dialog.purpose, crate::ChoosePurpose::MessageLog(_)),
+            marks: dialog.marks.clone(),
         },
         Overlay::Message(dialog) => OverlayView::Message {
             title: dialog.title.clone(),

@@ -107,6 +107,17 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 ],
             ),
         },
+        ChoosePurpose::PluginStore(_) => one(
+            "Plugins",
+            &[
+                "A plugin adds more than a script does: several commands, panel columns, viewers,",
+                "a version, a repository to update from, and its own permissions that you allow once.",
+                "Enter installs or updates the plugin under the cursor, Delete uninstalls it,",
+                "F3 shows its commands and permissions, F5 reads the repositories again,",
+                "F7 lists the repositories. Type to filter. The list stays open while it works.",
+                "Writing your own, with an AI: docs/plugins.md, \"Developing a plugin with AI\".",
+            ],
+        ),
         ChoosePurpose::SavedMasks { .. } => one(
             "Saved masks",
             &[

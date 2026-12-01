@@ -23,8 +23,8 @@ use pnxr_frontend::view::{
     scroll_offset, size_text, tab_title,
 };
 use pnxr_frontend::{
-    App, ChooseDialog, ChoosePurpose, InputDialog, Overlay, TextField, Viewer, display_location,
-    side_index,
+    Accent, App, ChooseDialog, ChoosePurpose, InputDialog, Overlay, TextField, Viewer,
+    display_location, side_index,
 };
 
 const SIZE_WIDTH: usize = 9;
@@ -1173,8 +1173,7 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
     let filtering = dialog.keeps_size();
     // The plugin list wraps long descriptions onto the next row instead of
     // cutting them.
-    let wraps =
-        matches!(dialog.purpose, ChoosePurpose::PluginStore(_) | ChoosePurpose::MessageLog(_));
+    let wraps = matches!(dialog.purpose, ChoosePurpose::MessageLog(_));
     // A list that is filtered while typing keeps one size whatever is left
     // in it; others fit their rows, but never less than half the screen.
     let width = if filtering {
@@ -1238,7 +1237,27 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
             .take(rows)
             .map(|(i, item)| {
                 let text = fit(item, inner.width as usize);
-                if *i == dialog.cursor { Line::styled(text, highlight()) } else { Line::raw(text) }
+                if *i == dialog.cursor {
+                    return Line::styled(text, highlight());
+                }
+                // The end of the row (a flag) has a colour of its own.
+                match dialog.marks.get(*i).copied().flatten() {
+                    Some(mark) if !wraps && mark.from < text.chars().count() => {
+                        let head: String = text.chars().take(mark.from).collect();
+                        let tail: String = text.chars().skip(mark.from).collect();
+                        let color = match mark.accent {
+                            // Mid tones: readable on a dark and on a light theme.
+                            Accent::Info => Color::Rgb(0x3f, 0x82, 0xf0),
+                            Accent::Warn => Color::Rgb(0xd1, 0x8a, 0x00),
+                            Accent::Bad => Color::Red,
+                        };
+                        Line::from(vec![
+                            Span::raw(head),
+                            Span::styled(tail, Style::new().fg(color)),
+                        ])
+                    }
+                    _ => Line::raw(text),
+                }
             })
             .collect()
     };
