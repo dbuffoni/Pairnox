@@ -719,6 +719,26 @@ pub enum AiAction {
         #[arg(long)]
         json: bool,
     },
+    /// Have Claude fill the Search form for a description: name, text,
+    /// size, age and the boxes, checked before they are given back.
+    Search {
+        /// What to look for, in any language.
+        description: String,
+        /// Some of the names in the folder (only names are sent).
+        names: Vec<String>,
+        /// The form as it is now, as JSON (sent to be refined); absent: start anew.
+        #[arg(long, value_name = "JSON")]
+        current: Option<String>,
+        /// The model (the provider's own when absent).
+        #[arg(long)]
+        model: Option<String>,
+        /// The AI provider (the default one of Settings when absent).
+        #[arg(long, value_name = "NAME")]
+        provider: Option<String>,
+        /// Print the answer as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Save the API key of a provider (read from standard input) for
     /// `pnxr ai`; Anthropic unless `--provider` says otherwise.
     Key {

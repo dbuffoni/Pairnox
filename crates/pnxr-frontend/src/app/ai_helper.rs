@@ -6,7 +6,7 @@
 use super::*;
 use crate::dialogs::{AiHelper, AiTarget, FormDialog, FormPurpose};
 use crate::form::{Control, Form, FormEvent};
-use crate::masks::{AiAnswer, AiMask, AiTemplate};
+use crate::masks::{AiAnswer, AiMask, AiSearch, AiTemplate};
 use pnxr_config::AppPaths;
 use std::sync::Mutex;
 
@@ -24,7 +24,7 @@ impl App {
         self.open_ai(AiTarget::Rename(Box::new(form), paths));
     }
 
-    fn open_ai(&mut self, target: AiTarget) {
+    pub(super) fn open_ai(&mut self, target: AiTarget) {
         if !self.ai_ready(AiThen::Helper(Box::new(target.clone()))) {
             return;
         }
@@ -33,6 +33,10 @@ impl App {
             AiTarget::Rename(form, _) => {
                 ("Multi-rename with AI", form.value("template") != "{name}.{ext}")
             }
+            AiTarget::Search(form) => (
+                "Search with AI",
+                Self::search_spec(form) != crate::searches::SearchSpec::default(),
+            ),
         };
         let helper = AiHelper { target, asking: None, history: None };
         self.show_ai_helper(helper, title, has_content, "");
@@ -46,6 +50,9 @@ impl App {
             }
             AiTarget::Rename(form, paths) => {
                 Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Rename(paths) })
+            }
+            AiTarget::Search(form) => {
+                Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Search })
             }
         }
     }
@@ -73,6 +80,23 @@ impl App {
             form,
             purpose: FormPurpose::AiHelper(Box::new(helper)),
         }));
+    }
+
+    fn search_json(spec: &crate::searches::SearchSpec) -> String {
+        serde_json::json!({
+            "name": spec.name,
+            "name_regex": spec.name_regex,
+            "content": spec.content,
+            "content_regex": spec.content_regex,
+            "size_from": spec.size_from,
+            "size_to": spec.size_to,
+            "newer": spec.newer,
+            "older": spec.older,
+            "subfolders": spec.subfolders,
+            "case": spec.case,
+            "archives": spec.archives,
+        })
+        .to_string()
     }
 
     fn mask_json(form: &Form) -> String {
@@ -187,6 +211,25 @@ impl App {
                     .map(|e| e.name.clone())
                     .collect();
             }
+            AiTarget::Search(target) => {
+                kind = "search";
+                args.extend(["search".to_owned(), "--json".to_owned()]);
+                if refine {
+                    let spec = Self::search_spec(target);
+                    args.extend(["--current".to_owned(), Self::search_json(&spec)]);
+                }
+                args.push(request);
+                // The names of the folder, to show what the files are called.
+                names = self
+                    .workspace
+                    .active()
+                    .entries()
+                    .iter()
+                    .filter(|e| e.name != "..")
+                    .take(200)
+                    .map(|e| e.name.clone())
+                    .collect();
+            }
             AiTarget::Rename(target, paths) => {
                 kind = "template";
                 args.extend(["template".to_owned(), "--json".to_owned()]);
@@ -213,6 +256,8 @@ impl App {
                 let wrong = |e: serde_json::Error| format!("unexpected answer from pnxr: {e}");
                 if kind == "mask" {
                     serde_json::from_str::<AiMask>(&text).map(AiAnswer::Mask).map_err(wrong)
+                } else if kind == "search" {
+                    serde_json::from_str::<AiSearch>(&text).map(AiAnswer::Search).map_err(wrong)
                 } else {
                     serde_json::from_str::<AiTemplate>(&text).map(AiAnswer::Template).map_err(wrong)
                 }
@@ -252,6 +297,13 @@ impl App {
                 target.set_checked("files", answer.files);
                 target.set_checked("folders", answer.folders);
                 self.show_mask_form(target);
+                self.set_status(format!("AI: {}", answer.explanation.trim()));
+            }
+            (Ok(AiAnswer::Search(answer)), AiTarget::Search(target)) => {
+                let mut target = *target;
+                target.remember_for_undo();
+                Self::fill_search_form(&mut target, &answer.spec());
+                self.show_search_form(target);
                 self.set_status(format!("AI: {}", answer.explanation.trim()));
             }
             (Ok(AiAnswer::Template(answer)), AiTarget::Rename(target, paths)) => {

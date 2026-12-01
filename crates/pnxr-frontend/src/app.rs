@@ -56,6 +56,7 @@ mod pointer;
 mod properties;
 mod rename_form;
 mod saved_masks;
+mod search_form;
 mod settings_screen;
 mod terminal;
 
@@ -426,7 +427,7 @@ pub struct App {
     /// The folder last recorded for each side.
     visited: [Option<String>; 2],
     /// The last search, to save it.
-    last_search: Option<pnxr_config::SavedSearch>,
+    last_search: crate::searches::SearchSpec,
     /// The mask of the last Select / Unselect, offered again.
     last_mask: crate::masks::MaskMemory,
     /// What was asked of the AI helpers, oldest first.
@@ -463,6 +464,8 @@ pub struct App {
     undo_jobs: HashSet<JobId>,
     tasks: usize,
     search_cancel: Option<CancellationToken>,
+    /// The search results, set aside while a hit is in the viewer.
+    results_back: Option<ChooseDialog>,
     external: Option<External>,
     running: bool,
     /// `pnxr pick`: the application is a chooser (see [`PickMode`]).
@@ -772,7 +775,7 @@ impl App {
             frecency,
             fonts: Vec::new(),
             visited: [None, None],
-            last_search: None,
+            last_search: crate::searches::SearchSpec::default(),
             last_mask: crate::masks::MaskMemory::default(),
             ai_history: Vec::new(),
             ai_token: 0,
@@ -813,6 +816,7 @@ impl App {
             events,
             tasks: 0,
             search_cancel: None,
+            results_back: None,
             external: None,
             running: true,
             picker: None,
@@ -1155,13 +1159,6 @@ impl App {
             Action::Duplicates => self.find_duplicates(),
             Action::Git => self.ask_git(),
             Action::Disks => self.show_disks(),
-            Action::SavedSearches => self.open_saved_searches(),
-            Action::SaveSearch if self.last_search.is_none() => {
-                self.set_error("Search first (Ctrl+F2), then save that search")
-            }
-            Action::SaveSearch => {
-                self.ask("Save search", "Name for this search:", "", InputPurpose::NameSearch)
-            }
             Action::ToggleSelect => self.workspace.active_mut().toggle_current(),
             Action::SelectMask => self.ask_mask(0),
             Action::UnselectMask => self.ask_mask(1),
@@ -1268,12 +1265,7 @@ impl App {
                     });
                 }
             }
-            Action::Search => self.ask(
-                "Search",
-                "File names matching (e.g. *.rs;*.toml, or re:REGEX):",
-                "*",
-                InputPurpose::SearchName,
-            ),
+            Action::Search => self.ask_search(),
             Action::Compare => self.compare(),
             Action::CompareFolders => self.compare_folders(),
             Action::Jobs => {
@@ -1589,25 +1581,6 @@ impl App {
             InputPurpose::RenameMask(index, form, back) => {
                 self.rename_mask(index, *form, *back, &text)
             }
-            InputPurpose::SearchName => {
-                let mask = if text.is_empty() { "*".to_owned() } else { text };
-                self.ask(
-                    "Search",
-                    "Containing text (re:REGEX for a regular expression; empty: any file):",
-                    "",
-                    InputPurpose::SearchContent { mask },
-                );
-            }
-            InputPurpose::SearchContent { mask } => self.ask(
-                "Search",
-                "Size, age, archives (>10M <1G newer:7d older:2w archives; empty: any):",
-                "",
-                InputPurpose::SearchFilters { mask, content: text },
-            ),
-            InputPurpose::SearchFilters { mask, content } => {
-                self.start_search(&mask, &content, &text)
-            }
-            InputPurpose::NameSearch => self.save_search_as(&text),
             InputPurpose::ExportTo { format, selection_only } => {
                 self.export_listing(format, selection_only, &text)
             }
@@ -1717,13 +1690,6 @@ impl App {
                 self.open_bookmarks();
             }
             Forget::Mask(index, form, back) => self.forget_mask(index, *form, *back),
-            Forget::Search(index) => {
-                if index < self.context.config.searches.len() {
-                    self.context.config.searches.remove(index);
-                    self.save_settings();
-                }
-                self.open_saved_searches();
-            }
             Forget::Connection(name, uri) => {
                 self.context.config.connections.retain(|c| !(c.name == name && c.uri == uri));
                 self.save_settings();
@@ -1849,7 +1815,6 @@ impl App {
             purpose @ (ChoosePurpose::CopyPath(_)
             | ChoosePurpose::ExportFormat { .. }
             | ChoosePurpose::LinkKind(_)
-            | ChoosePurpose::SavedSearches
             | ChoosePurpose::Basket(_)
             | ChoosePurpose::SyncMode) => self.chosen_feature(purpose, cursor),
             purpose @ (ChoosePurpose::Duplicates(_) | ChoosePurpose::Disks(_)) => {
@@ -1900,57 +1865,6 @@ impl App {
                 }
             }
         }
-    }
-
-    fn start_search(&mut self, mask: &str, content: &str, filters: &str) {
-        let criteria = match crate::searches::criteria(mask, content, filters, SystemTime::now()) {
-            Ok(criteria) => criteria,
-            Err(e) => return self.set_error(e),
-        };
-        let search = pnxr_config::SavedSearch {
-            name: String::new(),
-            mask: mask.to_owned(),
-            content: content.to_owned(),
-            filters: filters.to_owned(),
-        };
-        self.search_with(criteria, search);
-    }
-
-    /// Searches the folder of the active panel; `search` is remembered so it
-    /// can be saved.
-    fn search_with(&mut self, criteria: SearchCriteria, search: pnxr_config::SavedSearch) {
-        self.last_search = Some(search);
-        let root = self.workspace.active().location().clone();
-        let cancel = CancellationToken::new();
-        self.search_cancel = Some(cancel.clone());
-        let mut dialog = ChooseDialog::new(
-            &format!("Search in {}", display_location(&root)),
-            Vec::new(),
-            ChoosePurpose::SearchResults(Vec::new()),
-        );
-        dialog.footer = crate::hints::status("searching…", &self.search_row());
-        self.overlay = Some(Overlay::Choose(dialog));
-        let registry = self.context.registry.clone();
-        let events = self.events.clone();
-        self.spawn_task(async move {
-            let provider = match registry.provider_for(&root).await {
-                Ok(provider) => provider,
-                Err(e) => return AppEvent::SearchDone(Some(e.to_string())),
-            };
-            let opener = Arc::new(pnxr_app::RegistryArchives(registry.clone()));
-            let mut hits = pnxr_index::search_in_archives(provider, root, criteria, cancel, opener);
-            let mut error = None;
-            while let Some(hit) = hits.recv().await {
-                match hit {
-                    Ok(hit) => {
-                        let _ = events.send(AppEvent::SearchHit(hit));
-                    }
-                    // Unreadable folders do not stop the search.
-                    Err(e) => error = Some(e.to_string()),
-                }
-            }
-            AppEvent::SearchDone(error)
-        });
     }
 
     fn view_current(&mut self) {

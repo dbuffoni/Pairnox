@@ -29,8 +29,6 @@ pub enum Target {
     Action(Action),
     /// A plugin command or a script.
     Plugin(PluginChoice),
-    /// A saved search, by name.
-    Search(String),
 }
 
 /// One row of the command list.
@@ -59,7 +57,7 @@ impl CommandEntry {
     }
 
     /// Whether this is a command of a plugin (not a built-in command, a
-    /// script or a saved search).
+    /// or a script).
     pub fn is_plugin_command(&self) -> bool {
         matches!(&self.target, Target::Plugin(crate::app::PluginChoice::Command { .. }))
     }
@@ -75,7 +73,6 @@ impl CommandEntry {
             Target::Action(action) => {
                 format!("{} Bottom bar button: {}.", action.help(), action.short())
             }
-            Target::Search(name) => format!("Runs the saved search \"{name}\" again."),
             Target::Plugin(PluginChoice::Command { dir, command }) => format!(
                 "Runs the command \"{command}\" of the plugin in {}. Its plugin.json describes it. \
                  Bottom bar button: {}.",

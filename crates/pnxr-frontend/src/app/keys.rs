@@ -346,6 +346,9 @@ impl App {
                         return None;
                     }
                     Some(Key::Esc) => {
+                        if matches!(dialog.purpose, ChoosePurpose::SearchResults(_)) {
+                            return self.search_results_escape(dialog);
+                        }
                         if let Some(cancel) = self.search_cancel.take() {
                             cancel.cancel();
                         }
@@ -435,7 +438,9 @@ impl App {
                     return Some(Overlay::Message(help));
                 }
                 match (key, press.text) {
-                    (Some(Key::Esc | Key::F(3) | Key::F(10)), _) | (_, Some('q')) => return None,
+                    (Some(Key::Esc | Key::F(3) | Key::F(10)), _) | (_, Some('q')) => {
+                        return self.results_back.take().map(Overlay::Choose);
+                    }
                     (Some(Key::Up), _) => viewer.scroll_by(-1, page),
                     (Some(Key::Down), _) => viewer.scroll_by(1, page),
                     (Some(Key::PageUp), _) => viewer.scroll_by(-ipage, page),
@@ -509,6 +514,7 @@ impl App {
             Overlay::Settings(screen) => self.settings_key(screen, press),
             Overlay::Form(dialog) => match dialog.purpose.clone() {
                 crate::dialogs::FormPurpose::Mask => self.mask_form_key(dialog, press),
+                crate::dialogs::FormPurpose::Search => self.search_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Rename(paths) => {
                     self.rename_form_key(dialog, paths, press)
                 }

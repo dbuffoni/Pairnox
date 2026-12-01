@@ -409,51 +409,6 @@ impl App {
         }
     }
 
-    // ------------------------------------------------------ saved searches
-
-    pub(super) fn save_search_as(&mut self, name: &str) {
-        let Some(mut search) = self.last_search.clone() else {
-            return self.set_error("There is no search to save yet");
-        };
-        if name.is_empty() {
-            return;
-        }
-        search.name = name.to_owned();
-        let searches = &mut self.context.config.searches;
-        match searches.iter_mut().find(|s| s.name == name) {
-            Some(existing) => *existing = search,
-            None => searches.push(search),
-        }
-        if self.save_settings() {
-            let keys = self.context.keymap.shortcut_text(Action::Menu);
-            self.set_status(format!(
-                "Saved search \"{name}\": run it from the command list ({keys}) and give it a key there"
-            ));
-        }
-    }
-
-    pub(super) fn open_saved_searches(&mut self) {
-        if self.context.config.searches.is_empty() {
-            return self.set_error("No saved searches yet: search, then \"Save the last search\"");
-        }
-        let items = self.context.config.searches.iter().map(crate::searches::describe).collect();
-        let mut dialog = ChooseDialog::new("Saved searches", items, ChoosePurpose::SavedSearches);
-        dialog.footer = crate::hints::list("search", &["Delete: forget"], "close");
-        self.overlay = Some(Overlay::Choose(dialog));
-    }
-
-    /// Runs the saved search `name` in the folder of the active panel.
-    pub fn run_saved_search(&mut self, name: &str) {
-        let Some(search) = self.context.config.searches.iter().find(|s| s.name == name).cloned()
-        else {
-            return self.set_error(format!("No saved search called \"{name}\""));
-        };
-        match crate::searches::saved_criteria(&search, SystemTime::now()) {
-            Ok(criteria) => self.search_with(criteria, search),
-            Err(e) => self.set_error(format!("{name}: {e}")),
-        }
-    }
-
     // --------------------------------------------------------------- basket
 
     /// What the search results list says about the basket.
@@ -462,7 +417,7 @@ impl App {
             "{}: add all to the basket",
             self.context.keymap.shortcut_text(Action::BasketAdd)
         );
-        crate::hints::results(Some("open"), &[&basket])
+        crate::hints::results(Some("go to"), &["F3: view", &basket])
     }
 
     pub(super) fn basket_add(&mut self, paths: Vec<VfsPath>) -> usize {
@@ -614,27 +569,24 @@ impl App {
             ChoosePurpose::DiskUsage { .. } => self.disk_usage_key(dialog, press),
             ChoosePurpose::Font { .. } => self.fonts_key(dialog, press),
             ChoosePurpose::Properties(_) => self.properties_key(dialog, press),
-            ChoosePurpose::SavedSearches if key == Some(Key::Delete) => {
-                let index = dialog.cursor;
-                match self.context.config.searches.get(index) {
-                    Some(search) => {
-                        self.overlay = Some(super::forget_question(
-                            Forget::Search(index),
-                            format!("Forget the saved search \"{}\"?", search.name),
-                        ));
-                        Some(false)
-                    }
-                    None => Some(true),
-                }
-            }
             ChoosePurpose::SearchResults(paths) if action == Some(Action::BasketAdd) => {
                 let paths = paths.clone();
                 if let Some(cancel) = self.search_cancel.take() {
                     cancel.cancel();
                 }
+                if paths.is_empty() {
+                    self.set_error("Nothing found to add");
+                    return Some(false);
+                }
                 let added = self.basket_add(paths);
-                let total = self.basket.len();
-                self.set_status(format!("Basket: {added} added, {total} in all"));
+                let mut basket = self.basket_dialog(0);
+                basket.title = format!("Basket: {added} added, {} in all", self.basket.len());
+                self.overlay = Some(Overlay::Choose(basket));
+                Some(false)
+            }
+            ChoosePurpose::SearchResults(_) if key == Some(Key::F(3)) => {
+                let shown = dialog.clone();
+                self.view_search_hit(&shown);
                 Some(false)
             }
             ChoosePurpose::Basket(_) if shift_delete => {
@@ -704,12 +656,6 @@ impl App {
                         .copied();
                 if let Some(kind) = kind {
                     self.make_links(paths, kind);
-                }
-            }
-            ChoosePurpose::SavedSearches => {
-                if let Some(name) = self.context.config.searches.get(cursor).map(|s| s.name.clone())
-                {
-                    self.run_saved_search(&name);
                 }
             }
             ChoosePurpose::Basket(paths) => {

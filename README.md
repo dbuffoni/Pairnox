@@ -64,6 +64,8 @@ If you prefer no service on the server, copy the agent there and open
 - Background transfers with a queue, verification and resume after crashes.
 - Multi-rename with one readable template and a preview of every new name,
   written by Claude on request (Ctrl+A; `pnxr ai template`).
+- Search is one form with Regex, Subfolders, Case and Archives boxes, saved
+  searches and the AI filling it (Ctrl+A; `pnxr ai search`).
 - A small static agent for Linux servers (`pnxr agent` over SSH, `pnxr serve`
   over mutual TLS) for fast remote work and server-to-server copies.
 - Plugins and scripts in TypeScript, in a sandbox, tested with `pnxr test`

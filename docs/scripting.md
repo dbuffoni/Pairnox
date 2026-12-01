@@ -169,6 +169,9 @@ that already belong to other files are marked; `--json` lists them as
 `conflicts`). It renames nothing. `pnxr ai template "DESCRIPTION" NAMES...`
 writes the readable Multi-rename template (`photo-{counter:3}.{ext lower}`)
 the same way, and is what Ctrl+A in the Multi-rename form runs (ADR 0024).
+`pnxr ai search "DESCRIPTION" NAMES...` fills the Search form the same way
+(name, text, size, age and the boxes, each checked) and is what Ctrl+A in
+Search runs; with `--json` it prints the form.
 
 A passing test means the script ran without errors on sample files and the
 report shows what it changed; read the script before running it on files

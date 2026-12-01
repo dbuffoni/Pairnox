@@ -525,20 +525,38 @@ gives the hex dump.
 
 ## Searching and comparing
 
-**Ctrl+F2** searches below the current folder by name mask (`*.rs;*.toml`,
-with `!` to exclude) and, optionally, by text the files contain (start either with `re:` for a regular
-expression, e.g. `re:^report-\d{2}`). Results
-appear in a list as they are found; Enter jumps to the chosen file in the
-panel. On the command line, `pnxr find` also searches by regular expression,
-size and age.
+**Ctrl+F2** searches below the current folder. It is one form:
+
+- **Name**: a mask (`*.rs;*.toml`, with `!` to leave names out), or a regular
+  expression with the **Regex** box ticked beside it.
+- **Containing**: text the files hold, with its own **Regex** box (the two
+  boxes are independent). Empty means any file.
+- **Size** and **Age**: from and to, such as `10k` and `1M`, `7d` and `2w`
+  (units `h`, `d`, `w`, `m` for 30 days, `y`). The words `>10M`, `<1G`,
+  `newer:7d`, `older:2w` and the `re:` prefix are still understood in the fields.
+- **Subfolders** (on: look in the folders below too), **Case** (letters must
+  match in case) and **Archives** (look inside ZIP, 7-Zip, tar and RAR
+  archives, and archives inside archives up to three levels; the hits show the
+  archive in their path).
+
+A mistake (a broken regular expression, a size that is not a size) is shown
+next to the field and the form stays open. The form starts with the last
+search. Tab moves, Space flips a box, F1 explains. **Ctrl+A** asks the AI to
+set every control from a description (Refine or Clean and generate, Ctrl+U
+undoes it); nothing runs until Enter. **Ctrl+O** opens the saved searches
+(Ctrl+S saves the form, F2 renames, Delete removes, typing filters) and Ctrl+S
+in the form saves it directly.
+
+Enter starts the search: the form closes, the list of results opens at once
+and fills while the search goes on (the panels are not blocked). **Esc** stops
+a search still running and keeps what it found; Esc again comes back to the
+form with the same values. In the list **Enter** jumps to the file in the
+panel, **F3** views it (Esc comes back to the list), and the basket key adds
+all the hits and opens the [basket](#the-basket). On the command line,
+`pnxr find` also searches by regular expression, size and age, and
+`pnxr find --archives` looks inside archives.
 
 ![Search](images/search.png)
-
-The search asks one more thing in its conditions: the word `archives` makes
-it look inside ZIP, 7-Zip, tar and RAR archives it meets (and in archives
-inside archives, up to three levels). Found files are listed with the archive
-in their path. On the command line it is
-`pnxr find --archives`.
 
 **Ctrl+F3** compares: two files (one under the cursor in each panel) by
 content, or two folders, selecting the entries that differ. Two different
@@ -548,20 +566,15 @@ lines that differ (red on the left, green on the right). **n** and **p** jump to
 next and previous change, **Esc** closes. Files that are identical or not text just
 report that.
 
-The search asks three things: the names, the text inside the files, and
-**conditions** on size and age, as words: `>10M` (bigger than 10 MiB), `<1G`,
-`newer:7d` (changed in the last 7 days), `older:2w`; units for ages are `h`,
-`d`, `w`, `m` (30 days) and `y`. Leave it empty for no conditions.
-
-In the list of results, **Ctrl+G** puts all of them in the [basket](#the-basket),
-so you can copy, pack, rename or delete them together.
+With the hits in the [basket](#the-basket) you can copy, pack, rename or
+delete them together.
 
 ### Saved searches
 
-**Save the last search** (F9) keeps the search you just ran under a name, in
-your settings file (`[[searches]]`). **Saved searches** lists them (Enter runs one
-in the folder you are in, Delete forgets it), and each one is also in the
-command list as `Tools/Search: NAME`, where **Ctrl+K** gives it a shortcut.
+Saved searches live in the Search form (**Ctrl+O**) and are kept in your
+settings file (`[[searches]]`). They are no longer rows of the command list;
+the commands "Saved searches" and "Save the last search" are gone, and a key
+given to them now opens Search.
 
 ### Comparing by content
 
@@ -1213,7 +1226,7 @@ on the settings screen (Ctrl+,).
 | Ctrl+Shift+F | Flat (branch) view |
 | Ctrl+F7 | Disk usage of this folder |
 | Ctrl+F8 | Disks and partitions |
-| (F9 only) | Compare folders (missing files in light red), Compare folders by content, Saved searches, Save the last search |
+| (F9 only) | Compare folders (missing files in light red), Compare folders by content |
 | Ctrl+J | Transfer queue |
 | Ctrl+F9, Ctrl+X | Plugins and scripts |
 | Ctrl+F11, Ctrl+Shift+G | Git actions |

@@ -13,6 +13,18 @@
   keys given to it open Multi-rename. New CLI: `pnxr ai template`.
 - **Undo last rename** is a command that takes back the last Multi-rename.
 - Pasting into a form field works (the braces of a template are text).
+- **Search is one form** (SC-254, Ctrl+F2): name and text with a Regex box
+  each, size and age from-to, and the Subfolders, Case (new) and Archives
+  boxes. Mistakes show next to the field. The old `re:` prefix and the words
+  `>10M`, `newer:7d` still work in the fields. The form starts with the last
+  search, Ctrl+A asks the AI to set every control (new CLI: `pnxr ai search`),
+  Ctrl+O opens the saved searches (the old ones still load), Ctrl+S saves.
+- **Search results**: the list fills while the search runs; Esc stops it and
+  keeps the hits, Esc again returns to the form; F3 views a hit; add-all now
+  opens the basket (`Basket: N added, M in all`).
+- The commands "Saved searches" and "Save the last search" and the rows
+  `Search: NAME` of the command list are removed; keys given to them open
+  Search.
 
 ## 0.8.0
 

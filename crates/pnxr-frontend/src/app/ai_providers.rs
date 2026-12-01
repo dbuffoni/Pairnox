@@ -407,6 +407,7 @@ impl App {
                         crate::dialogs::AiTarget::Rename(form, paths) => {
                             self.open_ai_for_rename(*form, paths)
                         }
+                        crate::dialogs::AiTarget::Search(form) => self.open_ai_for_search(*form),
                     },
                 }
             }

@@ -166,8 +166,6 @@ actions! {
     DiskUsage     = "tools.disk-usage",     Tools, false, "Disk usage of this folder", "DiskUse", ["Ctrl+F7"];
     Git           = "tools.git",            Tools, false, "Git actions…",             "Git", ["Ctrl+F11", "Ctrl+Shift+G"];
     Disks         = "tools.disks",          Tools, false, "Disks and partitions…",    "Disks", ["Ctrl+F8"];
-    SavedSearches = "tools.saved-searches", Tools, false, "Saved searches…",          "Searches", [];
-    SaveSearch    = "tools.save-search",    Tools, false, "Save the last search…",    "SaveSrch", [];
     Jobs          = "tools.jobs",           Tools, true,  "Transfer queue",           "Queue", ["Ctrl+J"];
     RunScript     = "tools.run-script",     Tools, false, "Plugins and scripts…",     "Plugins", ["Ctrl+F9", "Ctrl+X"];
     AiScript      = "tools.ai-script",      Tools, false, "Write a script with AI…",  "AIScript", [];
@@ -364,8 +362,6 @@ impl Action {
                 "Basic Git actions on the repository of this folder: stage and unstage, diff, commit, discard changes (asks first), switch branch, log, pull and push. Works on the selected files; needs git installed."
             }
             Action::Disks => "Lists the disks and partitions with size, type, file system and use.",
-            Action::SavedSearches => "Lists the searches you saved and runs the one you choose.",
-            Action::SaveSearch => "Saves the last search under a name so you can run it again.",
             Action::Jobs => {
                 "Shows the transfer queue: progress, speed, pause, resume, cancel and priority of each copy or move."
             }
@@ -653,11 +649,22 @@ impl Default for Keymap {
 
 /// Commands that were removed: a settings file that still binds a key to
 /// one is not a mistake, so no warning is made.
-const RETIRED: &[&str] = &["view.folder-sizes", "app.ai-providers", "files.ai-rename"];
+const RETIRED: &[&str] = &[
+    "view.folder-sizes",
+    "app.ai-providers",
+    "files.ai-rename",
+    "tools.saved-searches",
+    "tools.save-search",
+];
 
 /// Commands that became part of another one: a key given to the old id is
-/// given to the new one (Multi-rename with AI is Ctrl+A in Multi-rename).
-pub const MERGED_INTO: &[(&str, &str)] = &[("files.ai-rename", "files.multi-rename")];
+/// given to the new one (Multi-rename with AI is Ctrl+A in Multi-rename, the
+/// saved searches are Ctrl+O in Search).
+pub const MERGED_INTO: &[(&str, &str)] = &[
+    ("files.ai-rename", "files.multi-rename"),
+    ("tools.saved-searches", "tools.search"),
+    ("tools.save-search", "tools.search"),
+];
 
 /// Commands that moved to a plugin: a key given to the old id is given to the
 /// plugin's command, and works once the plugin is installed (ADR 0060).

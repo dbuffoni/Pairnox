@@ -328,3 +328,29 @@ fn templates_are_written_and_checked() {
     assert!(first.contains("IMG_2.JPG") && first.contains("{name}.{ext}"), "{first}");
     assert!(seen[1].1["messages"][2]["content"].as_str().unwrap().contains("not valid"));
 }
+
+#[test]
+fn searches_are_filled_and_checked() {
+    let answer = |size: &str| {
+        json!({
+            "explanation": "Big logs.", "name": "*.log", "name_regex": false,
+            "content": "error", "content_regex": false, "size_from": size, "size_to": "",
+            "newer": "7d", "older": "", "subfolders": false, "case": true, "archives": false,
+        })
+    };
+    let (url, seen) = fake_api(vec![answer("lots"), answer("10k")]);
+    let dir = TempDir::new().unwrap();
+    let output = pnxr(&dir, &url)
+        .args(["ai", "search", "--json", "--current", "{}", "big error logs this week", "a.log"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let report: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(report["size_from"], "10k");
+    assert_eq!((report["subfolders"].clone(), report["case"].clone()), (json!(false), json!(true)));
+    let seen = seen.lock().unwrap();
+    assert!(seen[0].1["messages"][0]["content"].as_str().unwrap().contains("a.log"));
+    assert!(seen[1].1["messages"][2]["content"].as_str().unwrap().contains("not a size"));
+}

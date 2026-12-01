@@ -264,9 +264,6 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
             "Export the listing",
             &["Writes the names, sizes and dates in the format of the row."],
         ),
-        ChoosePurpose::SavedSearches => {
-            one("Saved searches", &["Enter runs the search again; Delete forgets it."])
-        }
         ChoosePurpose::DiskUsage { .. } => {
             one("Disk usage", &["The biggest items first. Enter looks into a folder."])
         }
