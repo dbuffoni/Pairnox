@@ -368,6 +368,7 @@ impl App {
                 Ok((rule, explanation)) => self.confirm_renames(paths, &rule, Some(explanation)),
                 Err(error) => self.set_error(format!("Multi-rename with AI: {error}")),
             },
+            AppEvent::AiMaskDone { token, result } => self.ai_mask_done(token, result),
             AppEvent::PluginStore { rows, problems } => self.show_plugin_store(rows, problems),
             AppEvent::PluginRepoChecked { repository, result } => {
                 self.plugin_repo_checked(repository, result)

@@ -1,0 +1,257 @@
+//! The AI helper dialog (SC-253): one small form for every AI use, opened
+//! with Ctrl+A. A free-text request; Generate when the target is empty,
+//! Refine or Clean and generate when it has content. The answer fills the
+//! caller's target (Ctrl+U there undoes it); the dialog applies nothing.
+
+use super::*;
+use crate::dialogs::{AiHelper, AiTarget, FormDialog, FormPurpose};
+use crate::form::{Control, Form, FormEvent};
+use crate::masks::AiMask;
+use pnxr_config::AppPaths;
+use std::sync::Mutex;
+
+const MODES: [&str; 2] = ["Refine", "Clean and generate"];
+
+impl App {
+    /// Ctrl+A in the mask form: the AI helper for it (the providers or the
+    /// key come first when there is none).
+    pub(super) fn open_ai_for_mask(&mut self, form: Form) {
+        if !self.ai_ready(AiThen::MaskForm(Box::new(form.clone()))) {
+            return;
+        }
+        let has_content = Self::mask_has_content(&form);
+        let helper =
+            AiHelper { target: AiTarget::Mask(Box::new(form)), asking: None, history: None };
+        self.show_ai_helper(helper, "Select by mask with AI", has_content, "");
+    }
+
+    fn mask_has_content(form: &Form) -> bool {
+        let mask = form.value("mask");
+        let plain = mask.is_empty() || mask == "*";
+        !plain
+            || form.checked("regex")
+            || form.checked("folders")
+            || form.value("action") != "Select"
+    }
+
+    fn show_ai_helper(&mut self, helper: AiHelper, title: &str, has_content: bool, request: &str) {
+        let mut controls = Vec::new();
+        if has_content {
+            controls.push(Control::option("mode", "Mode", &MODES, 0));
+        }
+        controls.push(Control::text("request", "Ask", request));
+        controls.push(Control::read_only("status", "", ""));
+        let verb = if has_content { "run" } else { "generate" };
+        let mut form = Form::new(title, verb, controls);
+        form.focus = form.controls.iter().position(|c| c.id == "request").unwrap_or(0);
+        self.overlay = Some(Overlay::Form(FormDialog {
+            form,
+            purpose: FormPurpose::AiHelper(Box::new(helper)),
+        }));
+    }
+
+    fn mask_json(form: &Form) -> String {
+        serde_json::json!({
+            "action": form.value("action"),
+            "mask": form.value("mask"),
+            "regex": form.checked("regex"),
+            "case": form.checked("case"),
+            "files": form.checked("files"),
+            "folders": form.checked("folders"),
+        })
+        .to_string()
+    }
+
+    /// A key in the AI helper.
+    pub(super) fn ai_helper_key(
+        &mut self,
+        mut dialog: FormDialog,
+        mut helper: AiHelper,
+        press: KeyPress,
+    ) -> Option<Overlay> {
+        let key = press.plain();
+        let back = |helper: AiHelper| match helper.target {
+            AiTarget::Mask(form) => {
+                Some(Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Mask }))
+            }
+        };
+        // While it asks, only Esc does anything: the answer is dropped.
+        if helper.asking.is_some() {
+            if key == Some(Key::Esc) {
+                helper.asking = None;
+                return back(helper);
+            }
+            return Some(Overlay::Form(FormDialog {
+                purpose: FormPurpose::AiHelper(Box::new(helper)),
+                ..dialog
+            }));
+        }
+        // Up and Down browse the earlier requests.
+        if matches!(key, Some(Key::Up | Key::Down)) && !self.ai_history.is_empty() {
+            let last = self.ai_history.len() - 1;
+            let at = match (helper.history, key) {
+                (None, Some(Key::Up)) => last,
+                (Some(i), Some(Key::Up)) => i.saturating_sub(1),
+                (Some(i), _) => (i + 1).min(last),
+                (None, _) => last,
+            };
+            helper.history = Some(at);
+            let text = self.ai_history[at].clone();
+            dialog.form.set_text("request", &text);
+            return Some(Overlay::Form(FormDialog {
+                purpose: FormPurpose::AiHelper(Box::new(helper)),
+                ..dialog
+            }));
+        }
+        match dialog.form.key(&press) {
+            FormEvent::Cancel => return back(helper),
+            FormEvent::Help => {
+                let mut help = MessageDialog::new("Ask the AI", ai_help_lines());
+                help.back_stash = true;
+                self.stash = Some(Overlay::Form(FormDialog {
+                    purpose: FormPurpose::AiHelper(Box::new(helper)),
+                    ..dialog
+                }));
+                return Some(Overlay::Message(help));
+            }
+            FormEvent::Submit => {
+                let request = dialog.form.value("request").trim().to_owned();
+                if request.is_empty() {
+                    dialog.form.set_error("request", Some("Write what you want".into()));
+                } else {
+                    return self.run_ai_helper(dialog, helper, request);
+                }
+            }
+            _ => {}
+        }
+        Some(Overlay::Form(FormDialog {
+            purpose: FormPurpose::AiHelper(Box::new(helper)),
+            ..dialog
+        }))
+    }
+
+    fn run_ai_helper(
+        &mut self,
+        mut dialog: FormDialog,
+        mut helper: AiHelper,
+        request: String,
+    ) -> Option<Overlay> {
+        if self.ai_history.last() != Some(&request) {
+            self.ai_history.push(request.clone());
+        }
+        self.ai_token += 1;
+        let token = self.ai_token;
+        helper.asking = Some(token);
+        helper.history = None;
+        dialog.form.set_line("status", "asking…    Esc: cancel");
+        let AiTarget::Mask(target) = &helper.target;
+        let refine = dialog.form.control("mode").is_none_or(|c| c.value() == "Refine");
+        let mut args = vec!["ai".to_owned(), "mask".to_owned(), "--json".to_owned()];
+        if refine {
+            args.extend(["--current".to_owned(), Self::mask_json(target)]);
+        }
+        args.push(request);
+        args.extend(
+            self.workspace
+                .active()
+                .entries()
+                .iter()
+                .filter(|e| e.name != "..")
+                .take(1000)
+                .map(|e| e.name.clone()),
+        );
+        let paths = self.context.paths.clone();
+        self.spawn_task(async move {
+            let printed = Arc::new(Mutex::new(String::new()));
+            let sink = printed.clone();
+            let output: Arc<dyn Fn(&str) + Send + Sync> =
+                Arc::new(move |line| sink.lock().unwrap_or_else(|e| e.into_inner()).push_str(line));
+            let result = run_pnxr_ai(args, &paths, output).await.and_then(|()| {
+                let text = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                serde_json::from_str::<AiMask>(&text)
+                    .map_err(|e| format!("unexpected answer from pnxr: {e}"))
+            });
+            AppEvent::AiMaskDone { token, result }
+        });
+        Some(Overlay::Form(FormDialog {
+            purpose: FormPurpose::AiHelper(Box::new(helper)),
+            ..dialog
+        }))
+    }
+
+    /// The AI answered (or failed): fill the form it came from, or show why.
+    pub(super) fn ai_mask_done(&mut self, token: u64, result: Result<AiMask, String>) {
+        let asked = matches!(
+            &self.overlay,
+            Some(Overlay::Form(FormDialog { purpose: FormPurpose::AiHelper(h), .. })) if h.asking == Some(token)
+        );
+        if !asked {
+            // Cancelled, or another request: not for this window.
+            return;
+        }
+        let Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::AiHelper(helper) })) =
+            self.overlay.take()
+        else {
+            return;
+        };
+        let mut helper = *helper;
+        match result {
+            Ok(answer) => {
+                let AiTarget::Mask(target) = helper.target;
+                let mut target = *target;
+                target.remember_for_undo();
+                target.set_option("action", &answer.action);
+                target.set_text("mask", &answer.mask);
+                target.set_checked("regex", answer.regex);
+                target.set_checked("case", answer.case);
+                target.set_checked("files", answer.files);
+                target.set_checked("folders", answer.folders);
+                self.show_mask_form(target);
+                self.set_status(format!("AI: {}", answer.explanation.trim()));
+            }
+            Err(error) => {
+                helper.asking = None;
+                let mut form = form;
+                form.set_line("status", "");
+                form.set_error("request", Some(error));
+                self.overlay = Some(Overlay::Form(FormDialog {
+                    form,
+                    purpose: FormPurpose::AiHelper(Box::new(helper)),
+                }));
+            }
+        }
+    }
+
+    /// Ctrl+U in a form the AI filled: back to how it was.
+    pub(super) fn undo_ai(&mut self, form: &Form) -> Option<Form> {
+        let before = form.undo.as_ref()?;
+        self.set_status("AI fill undone");
+        Some((**before).clone())
+    }
+}
+
+fn ai_help_lines() -> Vec<String> {
+    [
+        "Write what you want in your own words; the AI fills the form for you.",
+        "",
+        "  Enter              asks the AI (Generate on an empty form)",
+        "  Left / Right       Refine changes what the form holds, Clean and generate starts anew",
+        "  Up / Down          earlier requests",
+        "  Esc                closes this window, or cancels a request in progress",
+        "",
+        "The AI only fills the form: nothing is selected until you press Enter there.",
+        "Ctrl+U in the form undoes the AI's fill. Only file names are sent, never contents.",
+    ]
+    .iter()
+    .map(|l| (*l).to_owned())
+    .collect()
+}
+
+/// `pnxr ai …` as a program (the same as the other AI helpers).
+async fn run_pnxr_ai(
+    args: Vec<String>,
+    paths: &AppPaths,
+    output: Arc<dyn Fn(&str) + Send + Sync>,
+) -> Result<(), String> {
+    super::plugins::run_pnxr(args, paths, None, output).await
+}

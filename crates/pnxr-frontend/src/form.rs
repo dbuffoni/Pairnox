@@ -152,6 +152,8 @@ pub enum FormKey {
     Saved,
     /// Ctrl+S: save the current content.
     Save,
+    /// Ctrl+U after an AI fill: put the previous values back.
+    Undo,
 }
 
 impl FormKey {
@@ -161,6 +163,7 @@ impl FormKey {
             FormKey::Test => "Ctrl+T: test",
             FormKey::Saved => "Ctrl+O: saved",
             FormKey::Save => "Ctrl+S: save",
+            FormKey::Undo => "Ctrl+U: undo AI",
         }
     }
 
@@ -170,10 +173,12 @@ impl FormKey {
             FormKey::Test => 't',
             FormKey::Saved => 'o',
             FormKey::Save => 's',
+            FormKey::Undo => 'u',
         }
     }
 
-    const ALL: [FormKey; 4] = [FormKey::Ai, FormKey::Test, FormKey::Saved, FormKey::Save];
+    const ALL: [FormKey; 5] =
+        [FormKey::Ai, FormKey::Test, FormKey::Saved, FormKey::Save, FormKey::Undo];
 }
 
 /// What a key did to the form.
@@ -210,6 +215,8 @@ pub struct Form {
     pub tab: usize,
     /// The keys it reports.
     pub keys: Vec<FormKey>,
+    /// How the form was before an AI filled it: Ctrl+U goes back to it.
+    pub undo: Option<Box<Form>>,
 }
 
 impl Form {
@@ -223,9 +230,17 @@ impl Form {
             tabs: Vec::new(),
             tab: 0,
             keys: Vec::new(),
+            undo: None,
         };
         form.focus = form.focusable().first().copied().unwrap_or(0);
         form
+    }
+
+    /// A copy of the form to go back to with Ctrl+U (after an AI filled it).
+    pub fn remember_for_undo(&mut self) {
+        let mut before = self.clone();
+        before.undo = None;
+        self.undo = Some(Box::new(before));
     }
 
     /// Declares the keys it reports.
@@ -377,7 +392,7 @@ impl Form {
         let mut extra: Vec<&str> = FormKey::ALL
             .iter()
             .copied()
-            .filter(|k| self.keys.contains(k))
+            .filter(|k| self.keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some()))
             .map(FormKey::hint)
             .collect();
         if self.tabs.len() > 1 {
@@ -394,7 +409,8 @@ impl Form {
         if chord.ctrl && !chord.alt {
             if let Key::Char(c) = chord.key
                 && let Some(k) = FormKey::ALL.iter().find(|k| k.chord() == c)
-                && self.keys.contains(k)
+                && (self.keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some()))
+                && (*k != FormKey::Undo || self.undo.is_some())
             {
                 return FormEvent::Key(*k);
             }
@@ -681,6 +697,23 @@ mod tests {
         assert!(hint.starts_with("Enter: select    Ctrl+A: AI    Ctrl+O: saved    ←/→: option"));
         f.move_focus(2);
         assert!(f.hint().contains("Space: flip"));
+    }
+
+    #[test]
+    fn ctrl_u_undoes_an_ai_fill_only_when_there_is_one() {
+        let mut f = mask_form();
+        // Without an AI fill Ctrl+U clears the focused text, as always.
+        f.focus = 1;
+        assert_eq!(f.key(&KeyPress::chord("Ctrl+U")), FormEvent::Changed);
+        assert_eq!(f.value("mask"), "");
+        let mut f = mask_form();
+        f.remember_for_undo();
+        f.set_text("mask", "*.png");
+        assert!(f.hint().contains("Ctrl+U: undo AI"), "{}", f.hint());
+        crate::hints::check(&f.hint()).unwrap();
+        assert_eq!(f.key(&KeyPress::chord("Ctrl+U")), FormEvent::Key(FormKey::Undo));
+        let back = *f.undo.clone().unwrap();
+        assert_eq!(back.value("mask"), "*.jpg");
     }
 
     #[test]

@@ -270,3 +270,31 @@ fn providers_are_listed_with_their_keys() {
         .success()
         .stdout(contains("ANTHROPIC_API_KEY"));
 }
+
+/// `pnxr ai mask` fills the Select by mask form, sends an invalid mask back
+/// to Claude, and counts the matches on the names.
+#[test]
+fn mask_forms_are_written_and_checked() {
+    let answer = |mask: &str| {
+        json!({
+            "explanation": "The pictures.", "action": "Select", "mask": mask,
+            "regex": true, "case": false, "files": true, "folders": false
+        })
+    };
+    let (url, seen) = fake_api(vec![answer("(\\.jpg"), answer("\\.(jpg|png)$")]);
+    let dir = TempDir::new().unwrap();
+    let output = pnxr(&dir, &url)
+        .args(["ai", "mask", "--json", "pictures", "a.jpg", "b.png", "c.txt"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let report: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(report["mask"], "\\.(jpg|png)$");
+    assert_eq!((report["matches"].as_u64(), report["total"].as_u64()), (Some(2), Some(3)));
+    assert_eq!(report["regex"], true);
+    let seen = seen.lock().unwrap();
+    assert!(seen[0].1["messages"][0]["content"].as_str().unwrap().contains("c.txt"));
+    assert!(seen[1].1["messages"][2]["content"].as_str().unwrap().contains("not valid"));
+}

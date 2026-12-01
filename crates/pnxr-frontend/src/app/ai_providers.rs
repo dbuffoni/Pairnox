@@ -14,6 +14,8 @@ pub enum AiThen {
     Script,
     /// Ask how to rename these.
     Rename(Vec<VfsPath>),
+    /// Open the AI helper for this mask form.
+    MaskForm(Box<crate::form::Form>),
 }
 
 /// A text of a provider typed in a question.
@@ -403,6 +405,7 @@ impl App {
                     AiThen::Nothing => {}
                     AiThen::Script => self.ask_ai_script(),
                     AiThen::Rename(targets) => self.ask_ai_rename(targets),
+                    AiThen::MaskForm(form) => self.open_ai_for_mask(*form),
                 }
             }
             Err(e) => self.set_error(format!("Cannot save the key: {e}")),

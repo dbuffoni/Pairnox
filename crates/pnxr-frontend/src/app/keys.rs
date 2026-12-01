@@ -519,8 +519,11 @@ impl App {
                 Some(Overlay::Jobs(view))
             }
             Overlay::Settings(screen) => self.settings_key(screen, press),
-            Overlay::Form(dialog) => match dialog.purpose {
+            Overlay::Form(dialog) => match dialog.purpose.clone() {
                 crate::dialogs::FormPurpose::Mask => self.mask_form_key(dialog, press),
+                crate::dialogs::FormPurpose::AiHelper(helper) => {
+                    self.ai_helper_key(dialog, *helper, press)
+                }
             },
         }
     }

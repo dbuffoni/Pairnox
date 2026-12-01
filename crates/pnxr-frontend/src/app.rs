@@ -34,6 +34,7 @@ use crate::dialogs::{
 use crate::input::KeyPress;
 use crate::viewer::{self, QUICK_VIEW_LIMIT, VIEW_LIMIT, Viewer};
 
+mod ai_helper;
 mod ai_providers;
 mod archives;
 mod checksums;
@@ -147,6 +148,13 @@ pub enum AppEvent {
         /// The rule and Claude's explanation, or why there is none.
         result: Result<(RenameRule, String), String>,
     },
+    /// The AI answered a request of the mask form (or failed).
+    AiMaskDone {
+        /// The number of the request.
+        token: u64,
+        /// The filled form, or why there is none.
+        result: Result<crate::masks::AiMask, String>,
+    },
     /// A synchronization deleted what it had to; these copies are next.
     SyncCopies {
         /// Sources and the folder they are copied into.
@@ -215,6 +223,7 @@ impl AppEvent {
                 | AppEvent::PluginStore { .. }
                 | AppEvent::PluginRepoChecked { .. }
                 | AppEvent::AiRenameDone { .. }
+                | AppEvent::AiMaskDone { .. }
                 | AppEvent::SyncCopies { .. }
                 | AppEvent::Compared { .. }
         )
@@ -427,6 +436,10 @@ pub struct App {
     last_search: Option<pnxr_config::SavedSearch>,
     /// The mask of the last Select / Unselect, offered again.
     last_mask: crate::masks::MaskMemory,
+    /// What was asked of the AI helpers, oldest first.
+    ai_history: Vec<String>,
+    /// The number of the last request to the AI.
+    ai_token: u64,
     /// Items for the commands to act on instead of the panel's selection
     /// (the basket's).
     target_override: Option<Vec<VfsPath>>,
@@ -763,6 +776,8 @@ impl App {
             visited: [None, None],
             last_search: None,
             last_mask: crate::masks::MaskMemory::default(),
+            ai_history: Vec::new(),
+            ai_token: 0,
             target_override: None,
             compare_marks: false,
             held: (false, false, false),

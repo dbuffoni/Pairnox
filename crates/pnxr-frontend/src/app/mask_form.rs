@@ -26,7 +26,7 @@ impl App {
                 Control::read_only("count", "", ""),
             ],
         )
-        .with_keys(&[FormKey::Saved, FormKey::Save]);
+        .with_keys(&[FormKey::Ai, FormKey::Saved, FormKey::Save]);
         // The mask is what is typed first.
         form.focus = 1;
         self.show_mask_form(form);
@@ -81,6 +81,15 @@ impl App {
             FormEvent::Key(FormKey::Saved) => {
                 self.open_saved_masks(dialog.form);
                 return self.overlay.take();
+            }
+            FormEvent::Key(FormKey::Ai) => {
+                self.open_ai_for_mask(dialog.form);
+                return self.overlay.take();
+            }
+            FormEvent::Key(FormKey::Undo) => {
+                if let Some(before) = self.undo_ai(&dialog.form) {
+                    dialog.form = before;
+                }
             }
             FormEvent::Key(FormKey::Save) => {
                 let initial = dialog.form.value("mask");

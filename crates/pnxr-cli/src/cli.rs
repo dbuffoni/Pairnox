@@ -679,6 +679,26 @@ pub enum AiAction {
         #[arg(long)]
         json: bool,
     },
+    /// Have Claude fill the Select by mask form (action, mask, Regex, Case,
+    /// Files, Folders) for a description, checked on the file names.
+    Mask {
+        /// What to select, in any language, e.g. "all pictures but thumbnails".
+        description: String,
+        /// The names of the folder's files (only names are sent).
+        paths: Vec<String>,
+        /// The form as it is now, as JSON (sent to be refined); absent: start anew.
+        #[arg(long, value_name = "JSON")]
+        current: Option<String>,
+        /// The model (the provider's own when absent).
+        #[arg(long)]
+        model: Option<String>,
+        /// The AI provider (the default one of Settings when absent).
+        #[arg(long, value_name = "NAME")]
+        provider: Option<String>,
+        /// Print the answer as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Save the API key of a provider (read from standard input) for
     /// `pnxr ai`; Anthropic unless `--provider` says otherwise.
     Key {

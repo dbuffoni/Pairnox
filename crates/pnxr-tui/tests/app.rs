@@ -4409,3 +4409,91 @@ async fn saved_masks_are_a_manager_list_with_row_actions() {
     h.key("Esc");
     assert!(h.screen().contains("Select by mask"), "Esc goes back to the form");
 }
+
+/// A harness whose AI provider finds its key (the variable PATH is always set).
+async fn with_ai_key() -> Harness {
+    Harness::with_settings(|c| {
+        let mut anthropic = pnxr_config::AiProvider::anthropic();
+        anthropic.key_env = "PATH".into();
+        c.ai.set(anthropic);
+        c.ai.default = "anthropic".into();
+    })
+    .await
+}
+
+fn ai_answer(mask: &str, action: &str) -> pnxr_frontend::masks::AiMask {
+    pnxr_frontend::masks::AiMask {
+        explanation: "All the text files".into(),
+        action: action.into(),
+        mask: mask.into(),
+        regex: false,
+        case: false,
+        files: true,
+        folders: false,
+    }
+}
+
+#[tokio::test]
+async fn ctrl_a_in_the_mask_form_opens_the_ai_helper_and_fills_the_form() {
+    let mut h = with_ai_key().await;
+    h.key("+");
+    h.key("Ctrl+A");
+    let screen = h.screen();
+    assert!(screen.contains("Select by mask with AI") && screen.contains("Ask"), "{screen}");
+    // Nothing is filled in yet: no Mode, only the request.
+    assert!(!screen.contains("Clean and generate"), "{screen}");
+    save_screen("form-ai-helper-empty", &screen);
+    // An empty request is refused.
+    h.key("Enter");
+    assert!(h.screen().contains("Write what you want"), "{}", h.screen());
+    h.type_text("all the text files");
+    h.key("Enter");
+    assert!(h.screen().contains("asking"), "{}", h.screen());
+    save_screen("form-ai-helper-asking", &h.screen());
+    // Esc cancels; an answer arriving later is dropped.
+    h.key("Esc");
+    assert!(h.screen().contains("Select by mask") && !h.screen().contains("with AI"));
+    h.app.handle_event(AppEvent::AiMaskDone { token: 1, result: Ok(ai_answer("*.txt", "Select")) });
+    assert!(!h.screen().contains("*.txt"), "{}", h.screen());
+    // Ask again and let the answer come.
+    h.key("Ctrl+A");
+    h.key("Up");
+    assert!(h.screen().contains("all the text files"), "{}", h.screen());
+    h.key("Enter");
+    h.app.handle_event(AppEvent::AiMaskDone { token: 2, result: Ok(ai_answer("*.txt", "Select")) });
+    let screen = h.screen();
+    assert!(screen.contains("Select by mask") && !screen.contains("with AI"), "{screen}");
+    assert!(screen.contains("*.txt") && screen.contains("2 of 2 match"), "{screen}");
+    assert!(screen.contains("Ctrl+U: undo AI"), "{screen}");
+    save_screen("form-ai-filled", &screen);
+    // Ctrl+U puts the form back.
+    h.key("Ctrl+U");
+    let screen = h.screen();
+    assert!(!screen.contains("*.txt") && !screen.contains("undo AI"), "{screen}");
+}
+
+#[tokio::test]
+async fn the_ai_helper_refines_a_filled_form_and_shows_errors() {
+    let mut h = with_ai_key().await;
+    h.key("+");
+    h.type_text("*.md");
+    h.key("Ctrl+A");
+    let screen = h.screen();
+    assert!(screen.contains("Mode") && screen.contains("Refine"), "{screen}");
+    save_screen("form-ai-helper-with-content", &screen);
+    h.key("Shift+Tab");
+    h.key("Right");
+    assert!(h.screen().contains("Clean and generate"), "{}", h.screen());
+    h.key("Tab");
+    h.type_text("the notes");
+    h.key("Enter");
+    h.app.handle_event(AppEvent::AiMaskDone {
+        token: 1,
+        result: Err("the AI is not reachable".into()),
+    });
+    let screen = h.screen();
+    assert!(screen.contains("with AI") && screen.contains("the AI is not reachable"), "{screen}");
+    save_screen("form-ai-helper-error", &screen);
+    h.key("Esc");
+    assert!(h.screen().contains("*.md"), "{}", h.screen());
+}
