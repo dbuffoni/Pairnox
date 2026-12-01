@@ -599,6 +599,8 @@ fn cycle<T: PartialEq + Copy>(table: &[(T, &str)], value: T, delta: i64) -> T {
 pub enum Command {
     /// The plugins: install, update, uninstall.
     Plugins,
+    /// The scripts: run, edit, test, create with the AI.
+    Scripts,
     /// The AI services (Anthropic, OpenRouter, OpenAI, local, custom).
     AiProviders,
     /// Send these settings to another machine.
@@ -621,8 +623,9 @@ pub enum Command {
 
 impl Command {
     /// Every command, in screen order.
-    pub const ALL: [Command; 10] = [
+    pub const ALL: [Command; 11] = [
         Command::Plugins,
+        Command::Scripts,
         Command::AiProviders,
         Command::SendTo,
         Command::FetchFrom,
@@ -638,6 +641,7 @@ impl Command {
     pub fn label(self) -> &'static str {
         match self {
             Command::Plugins => "Plugins (install, update, uninstall)…",
+            Command::Scripts => "Scripts (run, edit, create with AI)…",
             Command::AiProviders => "AI providers (Anthropic, OpenRouter, OpenAI, local)…",
             Command::SendTo => "Send these settings to another machine…",
             Command::FetchFrom => "Get the settings of another machine…",

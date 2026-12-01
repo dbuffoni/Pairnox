@@ -44,6 +44,7 @@ pub mod preview;
 pub mod properties;
 pub mod renames;
 pub mod results;
+pub mod scripts;
 pub mod searches;
 pub mod settings;
 pub mod speed;

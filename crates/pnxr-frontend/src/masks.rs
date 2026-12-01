@@ -254,4 +254,38 @@ pub enum AiAnswer {
     Template(AiTemplate),
     /// For the Search form.
     Search(AiSearch),
+    /// For the script form.
+    Script(AiScript),
+}
+
+/// What `pnxr ai new --draft` prints (SC-258).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct AiScript {
+    /// The file name of the script.
+    #[serde(default)]
+    pub name: String,
+    /// The script, header included.
+    #[serde(default)]
+    pub code: String,
+    /// What it does, in a sentence or two.
+    #[serde(default)]
+    pub summary: String,
+    /// Whether it passed the sandbox test.
+    #[serde(default)]
+    pub passed: bool,
+    /// The test's report.
+    #[serde(default)]
+    pub report: Vec<String>,
+    /// Something to look at although it passed.
+    #[serde(default)]
+    pub warning: Option<String>,
+    /// Not a script's job: why.
+    #[serde(default)]
+    pub unsupported: String,
+    /// The closest a script can do.
+    #[serde(default)]
+    pub alternative: String,
+    /// What to do instead.
+    #[serde(default)]
+    pub hint: String,
 }

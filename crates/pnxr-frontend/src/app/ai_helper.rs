@@ -37,6 +37,10 @@ impl App {
                 "Search with AI",
                 Self::search_spec(form) != crate::searches::SearchSpec::default(),
             ),
+            AiTarget::Script(form, state) => (
+                if state.file.is_some() { "Change the script with AI" } else { "Create a script with AI" },
+                state.file.is_some() || !form.value("code").trim().is_empty(),
+            ),
         };
         let helper = AiHelper { target, asking: None, history: None };
         self.show_ai_helper(helper, title, has_content, "");
@@ -53,6 +57,9 @@ impl App {
             }
             AiTarget::Search(form) => {
                 Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Search })
+            }
+            AiTarget::Script(form, state) => {
+                Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Script(state) })
             }
         }
     }
@@ -119,12 +126,15 @@ impl App {
         press: KeyPress,
     ) -> Option<Overlay> {
         let key = press.plain();
-        let back = |helper: AiHelper| Some(Self::helper_back(helper.target));
+        let back = |this: &mut Self, helper: AiHelper| match helper.target {
+            AiTarget::Script(form, state) => Some(this.script_back(*form, *state)),
+            target => Some(Self::helper_back(target)),
+        };
         // While it asks, only Esc does anything: the answer is dropped.
         if helper.asking.is_some() {
             if key == Some(Key::Esc) {
                 helper.asking = None;
-                return back(helper);
+                return back(self, helper);
             }
             return Some(Overlay::Form(FormDialog {
                 purpose: FormPurpose::AiHelper(Box::new(helper)),
@@ -149,7 +159,7 @@ impl App {
             }));
         }
         match dialog.form.key(&press) {
-            FormEvent::Cancel => return back(helper),
+            FormEvent::Cancel => return back(self, helper),
             FormEvent::Help => {
                 let mut help = MessageDialog::new("Ask the AI", ai_help_lines());
                 help.back_stash = true;
@@ -193,6 +203,8 @@ impl App {
         let mut args = vec!["ai".to_owned()];
         let names: Vec<String>;
         let kind;
+        // The script to change, in a file the program reads (kept until it ends).
+        let mut script_file: Option<tempfile::NamedTempFile> = None;
         match &helper.target {
             AiTarget::Mask(target) => {
                 kind = "mask";
@@ -230,6 +242,38 @@ impl App {
                     .map(|e| e.name.clone())
                     .collect();
             }
+            AiTarget::Script(target, state) => {
+                kind = "script";
+                args.extend(["new".to_owned(), "--draft".to_owned()]);
+                if refine {
+                    let (source, _) = Self::script_for_ai(target, state);
+                    let written = tempfile::Builder::new()
+                        .prefix("pnxr-current-")
+                        .suffix(".ts")
+                        .tempfile()
+                        .and_then(|mut file| {
+                            use std::io::Write;
+                            file.write_all(source.as_bytes()).map(|()| file)
+                        });
+                    match written {
+                        Ok(file) => {
+                            args.extend(["--current".to_owned(), file.path().display().to_string()]);
+                            script_file = Some(file);
+                        }
+                        Err(e) => {
+                            helper.asking = None;
+                            dialog.form.set_error("request", Some(format!("Cannot prepare: {e}")));
+                            dialog.form.set_line("status", "");
+                            return Some(Overlay::Form(FormDialog {
+                                purpose: FormPurpose::AiHelper(Box::new(helper)),
+                                ..dialog
+                            }));
+                        }
+                    }
+                }
+                args.push(request);
+                names = Vec::new();
+            }
             AiTarget::Rename(target, paths) => {
                 kind = "template";
                 args.extend(["template".to_owned(), "--json".to_owned()]);
@@ -247,6 +291,7 @@ impl App {
         args.extend(names);
         let paths = self.context.paths.clone();
         self.spawn_task(async move {
+            let _keep = script_file;
             let printed = Arc::new(Mutex::new(String::new()));
             let sink = printed.clone();
             let output: Arc<dyn Fn(&str) + Send + Sync> =
@@ -256,6 +301,10 @@ impl App {
                 let wrong = |e: serde_json::Error| format!("unexpected answer from pnxr: {e}");
                 if kind == "mask" {
                     serde_json::from_str::<AiMask>(&text).map(AiAnswer::Mask).map_err(wrong)
+                } else if kind == "script" {
+                    serde_json::from_str::<crate::masks::AiScript>(&text)
+                        .map(AiAnswer::Script)
+                        .map_err(wrong)
                 } else if kind == "search" {
                     serde_json::from_str::<AiSearch>(&text).map(AiAnswer::Search).map_err(wrong)
                 } else {
@@ -312,6 +361,9 @@ impl App {
                 target.set_text("template", &answer.template);
                 self.show_rename_form(target, paths);
                 self.set_status(format!("AI: {}", answer.explanation.trim()));
+            }
+            (Ok(AiAnswer::Script(answer)), AiTarget::Script(target, state)) => {
+                self.fill_script_from_ai(*target, *state, &answer);
             }
             (Ok(_), _) => {
                 helper.asking = None;

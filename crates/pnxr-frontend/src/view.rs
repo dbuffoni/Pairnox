@@ -541,7 +541,7 @@ impl Screen {
             destination: display_location(&c.destination),
             existing: describe(&c.destination_entry),
             incoming: describe(&c.source_entry),
-            hint: crate::hints::CONFLICT.into(),
+            hint: crate::hints::conflict(),
         });
         Screen {
             panels,
@@ -574,17 +574,7 @@ impl Screen {
 pub fn commands_view(app: &App, palette: &CommandPalette) -> CommandsView {
     let keymap = &app.context().keymap;
     let recording = palette.recording.then(|| palette.selected().map(|e| e.name())).flatten();
-    let hint = if let Some(name) = &recording {
-        crate::hints::status(
-            &format!("Press the new shortcut for {name} (not a function key: use Ctrl+F)"),
-            "Esc: cancel",
-        )
-    } else {
-        crate::hints::manager(
-            "run",
-            &["Ctrl+K: shortcut", "Ctrl+F: function key", "Delete: remove shortcut", "F1: help"],
-        )
-    };
+    let hint = crate::hints::commands(recording.as_deref());
     CommandsView {
         categories: palette.categories.clone(),
         category: palette.category,
@@ -927,7 +917,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             title: dialog.title.clone(),
             items: dialog.items.clone(),
             cursor: dialog.cursor,
-            footer: app.with_back(dialog.footer.clone()),
+            footer: app.with_back(dialog.shown_footer()),
             keeps_size: dialog.keeps_size(),
             wrap: matches!(dialog.purpose, crate::ChoosePurpose::MessageLog(_)),
             marks: dialog.marks.clone(),
@@ -945,7 +935,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
         },
         Overlay::Viewer(viewer) => OverlayView::Viewer(viewer_view(viewer, viewer_rows)),
         Overlay::Jobs(view) => OverlayView::Jobs {
-            hint: crate::hints::JOBS.into(),
+            hint: crate::hints::jobs(app.jobs.iter().any(|job| job.state.is_final())),
             rows: app
                 .jobs
                 .iter()
@@ -994,27 +984,18 @@ pub fn settings_view(app: &App, screen: &SettingsScreen, rows: usize) -> Setting
             changed: false,
         },
     };
-    let mut parts: Vec<&str> = match screen.current() {
+    let main: &[&str] = match screen.current() {
         Row::Option(field) => match field.kind() {
             FieldKind::Toggle | FieldKind::Choice => {
-                vec!["Enter: change", "←/→: change", "Delete: default"]
+                &["Enter: change", "←/→: change", "Delete: default"]
             }
-            FieldKind::Number(..) => {
-                vec!["Enter: type a value", "←/→: less / more", "Delete: default"]
-            }
-            FieldKind::Text => vec!["Enter: type a value", "Delete: default"],
-            FieldKind::Font | FieldKind::Editor => vec!["Enter: choose", "Delete: default"],
+            FieldKind::Number(..) => &["Enter: type a value", "←/→: less / more", "Delete: default"],
+            FieldKind::Text => &["Enter: type a value", "Delete: default"],
+            FieldKind::Font | FieldKind::Editor => &["Enter: choose", "Delete: default"],
         },
-        _ => vec!["Enter: run"],
+        _ => &["Enter: run"],
     };
-    // Esc empties the find; with nothing typed it closes.
-    let hint = if screen.filter.is_empty() {
-        parts.extend(["Type: find", "F1: help", "Esc: close"]);
-        parts.join(crate::hints::SEP)
-    } else {
-        parts.push("Esc: clear");
-        crate::hints::status(&format!("Find: {}_", screen.filter), &parts.join(crate::hints::SEP))
-    };
+    let hint = crate::hints::settings(main, &screen.filter);
     SettingsView {
         rows: screen.rows.iter().skip(offset).take(rows).map(row_view).collect(),
         cursor: screen.cursor - offset,
@@ -1061,7 +1042,7 @@ pub fn viewer_view(viewer: &Viewer, rows: usize) -> ViewerView {
         rich,
         tinted,
         info: viewer.info(),
-        keys: viewer_keys(viewer).into(),
+        keys: viewer_keys(viewer),
         zoom: f64::from(viewer.zoom.factor),
         center: [f64::from(viewer.zoom.center.0), f64::from(viewer.zoom.center.1)],
         rendering: viewer.rendering,
@@ -1077,17 +1058,8 @@ fn file_url(path: &std::path::Path) -> String {
 }
 
 /// The keys that matter in the viewer's current mode.
-pub fn viewer_keys(viewer: &Viewer) -> &'static str {
-    if viewer.diff.is_some() {
-        return "n / p: next change    PgUp/PgDn: scroll    F1: help    Esc: close";
-    }
-    match viewer.mode() {
-        "pdf" => "PgUp/PgDn: page    +/-: zoom    0: fit    F4: hex    F1: help    Esc: close",
-        "model" => "Arrows: turn    +/-: zoom    0: reset    F4: hex    F1: help    Esc: close",
-        "image" => "Arrows: move    +/-: zoom    0: fit    F4: hex    F1: help    Esc: close",
-        "document" => "PgUp/PgDn: scroll    F4: hex    F1: help    Esc: close",
-        _ => "F2: wrap    F4: hex    F1: help    Esc: close",
-    }
+pub fn viewer_keys(viewer: &Viewer) -> String {
+    crate::hints::viewer(viewer.mode(), viewer.diff.is_some())
 }
 
 // ------------------------------------------------------ shared text helpers

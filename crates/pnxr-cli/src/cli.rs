@@ -658,6 +658,14 @@ pub enum AiAction {
         /// Replace a script or plugin with the same name.
         #[arg(long)]
         force: bool,
+        /// Save nothing: print the result as JSON (`name`, `code`, `summary`,
+        /// `passed`, `report`, `warning`), or `unsupported` when the request
+        /// is not a script's job. The Scripts dialog uses it.
+        #[arg(long)]
+        draft: bool,
+        /// With --draft: a script to change, as the starting point.
+        #[arg(long, value_name = "FILE", requires = "draft")]
+        current: Option<String>,
     },
     /// Have Claude write the multi-rename rule (template, find/replace or
     /// regex, case, counter) for a description, and preview the new names

@@ -58,6 +58,7 @@ mod pointer;
 mod properties;
 mod rename_form;
 mod saved_masks;
+mod scripts_dialog;
 mod search_form;
 mod settings_screen;
 mod terminal;
@@ -68,6 +69,7 @@ pub use install_command::InstallRow;
 pub use plugin_store::{PluginStoreState, RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
+pub use scripts_dialog::scripts_help_lines;
 
 /// Results of background work, delivered to [`App::handle_event`].
 #[derive(Debug)]
@@ -159,6 +161,15 @@ pub enum AppEvent {
         /// The filled form, or why there is none.
         result: Result<crate::masks::AiAnswer, String>,
     },
+    /// The sandbox test of a script ended.
+    ScriptTested {
+        /// The number of the test.
+        token: u64,
+        /// What `pnxr test` printed.
+        lines: Vec<String>,
+        /// Whether it passed.
+        passed: bool,
+    },
     /// A synchronization deleted what it had to; these copies are next.
     SyncCopies {
         /// Sources and the folder they are copied into.
@@ -243,6 +254,7 @@ impl AppEvent {
                 | AppEvent::PluginUninstalled { .. }
                 | AppEvent::PluginRepoChecked { .. }
                 | AppEvent::AiHelperDone { .. }
+                | AppEvent::ScriptTested { .. }
                 | AppEvent::ConnectionTested { .. }
                 | AppEvent::SyncCopies { .. }
                 | AppEvent::Compared { .. }
@@ -391,6 +403,8 @@ pub struct App {
     pub overlay: Option<Overlay>,
     /// Copy conflicts waiting for an answer, oldest first.
     pub conflicts: VecDeque<PendingConflict>,
+    /// F1 on a copy conflict: its help is on screen, the question waits.
+    pub(crate) conflict_help: bool,
     /// The window kept aside while its F1 help is shown.
     pub(crate) stash: Option<Overlay>,
     /// Servers the install of `pnxr serve` was already offered for.
@@ -817,6 +831,7 @@ impl App {
             manager,
             overlay: None,
             conflicts: VecDeque::new(),
+            conflict_help: false,
             stash: None,
             install_offered: HashSet::new(),
             host: Arc::new(crate::ports::SystemHost),
@@ -952,7 +967,7 @@ impl App {
 
     /// The conflict waiting for an answer, if any.
     pub fn pending_conflict(&self) -> Option<&Conflict> {
-        self.conflicts.front().map(|p| &p.conflict)
+        if self.conflict_help { None } else { self.conflicts.front().map(|p| &p.conflict) }
     }
 
     /// Whether background work is still going on: listings, tasks or jobs
@@ -1094,7 +1109,7 @@ impl App {
                     items,
                     ChoosePurpose::BookmarkTarget(targets.to_vec()),
                 );
-                dialog.footer = crate::hints::list("open", &[], "cancel");
+                dialog.footer = crate::hints::pick(false, "cancel");
                 self.overlay = Some(Overlay::Choose(dialog));
             }
         }
@@ -1306,15 +1321,16 @@ impl App {
                 let mut items: Vec<String> = drives.iter().map(|d| d.row()).collect();
                 items.push("New connection…".into());
                 let mut dialog = ChooseDialog::new("Drives", items, ChoosePurpose::Drives(drives));
-                dialog.footer = crate::hints::list(
-                    "open",
-                    &["F2: rename", "F4: edit", "Ctrl+T: test", "Delete: remove"],
-                    "close",
-                );
+                dialog.footer = crate::hints::browse(&[
+                    "F2: rename",
+                    "F4: edit",
+                    "Ctrl+T: test",
+                    "Delete: remove",
+                ]);
                 self.overlay = Some(Overlay::Choose(dialog));
             }
             Action::RunScript => self.choose_plugin_command(),
-            Action::AiScript => self.ask_ai_script(),
+            Action::AiScript => self.open_scripts(),
             Action::InstallServe => {
                 let mut dialog = InputDialog::new(
                     "Install pnxr serve",
@@ -1579,7 +1595,6 @@ impl App {
             InputPurpose::SettingValue { field, .. } => self.setting_typed(field, &text),
             InputPurpose::SendSettings(_) => self.send_settings(&text),
             InputPurpose::FetchSettings(_) => self.fetch_settings(&text),
-            InputPurpose::AiScript => self.write_script_with_ai(text),
             InputPurpose::InstallServe => self.install_serve(&text),
             InputPurpose::InstallCommandFolder => self.install_command_folder(&text),
             InputPurpose::AiKey { provider, then } => self.ai_key_typed(&provider, then, &text),
@@ -1650,6 +1665,7 @@ impl App {
                 self.open_bookmarks();
             }
             Forget::Mask(index, form, back) => self.forget_mask(index, *form, *back),
+            Forget::Script(file) => self.forget_script(&file),
             Forget::Connection(name, uri) => {
                 self.context.config.connections.retain(|c| !(c.name == name && c.uri == uri));
                 self.save_settings();
@@ -1695,6 +1711,7 @@ impl App {
             ConfirmPurpose::Forget(what) => self.forget(what),
             ConfirmPurpose::RunPlugin(choice) => self.run_plugin_choice(choice),
             ConfirmPurpose::UninstallPlugin(name) => self.uninstall_plugin(&name),
+            ConfirmPurpose::ReplaceScript(form, state) => self.replace_script(*form, *state),
             ConfirmPurpose::AddPluginRepo(repository) => self.add_plugin_repo(repository),
             ConfirmPurpose::InstallServe(text) => self.start_install(&text),
             ConfirmPurpose::OfferInstall(host) => {
@@ -1725,6 +1742,7 @@ impl App {
                 Some(JumpRow::Recent(uri)) => self.open_location(uri.clone()),
                 Some(JumpRow::Header) | None => {}
             },
+            ChoosePurpose::Scripts(files) => self.script_chosen(files, cursor),
             ChoosePurpose::BookmarkTarget(targets) => {
                 if let Some(target) = targets.get(cursor) {
                     self.open_in_other(target);

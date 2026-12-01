@@ -97,6 +97,10 @@ impl App {
                 self.open_plugin_store(false);
                 return self.overlay.take();
             }
+            Command::Scripts => {
+                self.open_scripts();
+                return self.overlay.take();
+            }
             Command::AiProviders => {
                 self.open_ai_providers();
                 return self.overlay.take();
@@ -224,7 +228,7 @@ impl App {
             ChoosePurpose::Editor { field, screen: Box::new(screen), commands: commands.clone() },
         );
         dialog.cursor = commands.iter().position(|c| *c == current).unwrap_or(0);
-        dialog.footer = crate::hints::list("choose", &[], "cancel");
+        dialog.footer = crate::hints::pick(false, "cancel");
         Overlay::Choose(dialog)
     }
 
@@ -244,7 +248,7 @@ impl App {
             .collect();
         dialog.cursor = names.iter().position(|n| n == current).unwrap_or(0);
         dialog.footer = if query.is_empty() {
-            crate::hints::list("choose", &["Type: filter"], "close")
+            crate::hints::pick(true, "close")
         } else {
             let keys = crate::hints::list("choose", &["Backspace: erase"], "close");
             crate::hints::status(&format!("Filter: {query}_"), &keys)

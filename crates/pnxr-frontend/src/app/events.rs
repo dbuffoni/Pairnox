@@ -365,6 +365,9 @@ impl App {
                 }
             }
             AppEvent::AiHelperDone { token, result } => self.ai_helper_done(token, result),
+            AppEvent::ScriptTested { token, lines, passed } => {
+                self.script_tested(token, lines, passed)
+            }
             AppEvent::ConnectionTested { token, lines } => self.connection_tested(token, lines),
             AppEvent::PluginStore { rows, problems } => self.show_plugin_store(rows, problems),
             AppEvent::PluginInstalled { name, result } => self.plugin_installed(name, result),

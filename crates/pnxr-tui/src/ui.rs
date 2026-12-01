@@ -103,7 +103,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 app.dialog_scroll = scroll;
             }
             Overlay::Choose(dialog) => {
-                let page = draw_choose(frame, dialog, &app.with_back(dialog.footer.clone()));
+                let page = draw_choose(frame, dialog, &app.with_back(dialog.shown_footer()));
                 app.page = page;
             }
             Overlay::Message(dialog) if !dialog.is_log() => {
@@ -139,7 +139,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Line::raw(format!("  New:      {}", describe(&conflict.source_entry))),
             Line::raw(""),
             Line::styled(
-                shrink_hint(pnxr_frontend::hints::CONFLICT, box_width(frame.area()) as usize - 4),
+                shrink_hint(&pnxr_frontend::hints::conflict(), box_width(frame.area()) as usize - 4),
                 dim(),
             ),
         ];
@@ -1461,7 +1461,10 @@ fn draw_jobs(frame: &mut Frame, app: &App, cursor: usize) {
         Line::styled(
             format!(
                 " {} ",
-                shrink_hint(pnxr_frontend::hints::JOBS, rect.width.saturating_sub(6) as usize)
+                shrink_hint(
+                    &pnxr_frontend::hints::jobs(app.jobs.iter().any(|job| job.state.is_final())),
+                    rect.width.saturating_sub(6) as usize
+                )
             ),
             dim(),
         ),

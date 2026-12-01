@@ -29,6 +29,17 @@ pub fn jobs_lines() -> Vec<String> {
     ])
 }
 
+/// F1 on a copy conflict: what each answer does.
+pub fn conflict_lines() -> Vec<String> {
+    lines(&[
+        "A file with this name is already in the destination.",
+        "o overwrites it with the new one; s skips this file; r keeps both",
+        "(the new one gets a free name); a aborts the whole copy.",
+        "With Shift (O, S or R) the answer is used for every other conflict of",
+        "this copy too. Esc aborts. Nothing is chosen for you: there is no Enter.",
+    ])
+}
+
 /// A help window: title and lines.
 pub type Help = (String, Vec<String>);
 
@@ -107,6 +118,9 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 ],
             ),
         },
+        ChoosePurpose::Scripts(_) => {
+            Some(("Scripts".to_owned(), crate::app::scripts_help_lines()))
+        }
         ChoosePurpose::PluginStore(_) => one(
             "Plugins",
             &[

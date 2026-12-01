@@ -102,7 +102,7 @@ impl App {
         let names = providers.into_iter().map(|p| p.name).collect();
         let mut dialog =
             ChooseDialog::new("AI providers", items, ChoosePurpose::AiProviders(names));
-        dialog.footer = crate::hints::list("edit", &["F7: add", "Delete: remove"], "close");
+        dialog.footer = crate::hints::manager("edit", &["F7: add", "Delete: remove"]);
         dialog.cursor = cursor;
         self.overlay = Some(Overlay::Choose(dialog));
     }
@@ -153,7 +153,7 @@ impl App {
             .collect();
         let mut dialog =
             ChooseDialog::new("Add an AI provider", items, ChoosePurpose::AiPresets(presets));
-        dialog.footer = crate::hints::list("add", &[], "cancel");
+        dialog.footer = crate::hints::pick(false, "cancel");
         self.overlay = Some(Overlay::Choose(dialog));
     }
 
@@ -229,7 +229,7 @@ impl App {
             items,
             ChoosePurpose::AiProvider(provider.name.clone()),
         );
-        dialog.footer = crate::hints::list("change", &[], "cancel");
+        dialog.footer = crate::hints::pick(false, "cancel");
         dialog.cursor = cursor.min(ROWS.len() - 1);
         self.overlay = Some(Overlay::Choose(dialog));
     }
@@ -401,13 +401,14 @@ impl App {
                 self.set_status(format!("Key saved in {} (only you can read it)", file.display()));
                 match then {
                     AiThen::Nothing => {}
-                    AiThen::Script => self.ask_ai_script(),
+                    AiThen::Script => self.open_scripts(),
                     AiThen::Helper(target) => match *target {
                         crate::dialogs::AiTarget::Mask(form) => self.open_ai_for_mask(*form),
                         crate::dialogs::AiTarget::Rename(form, paths) => {
                             self.open_ai_for_rename(*form, paths)
                         }
                         crate::dialogs::AiTarget::Search(form) => self.open_ai_for_search(*form),
+                        target @ crate::dialogs::AiTarget::Script(..) => self.open_ai(target),
                     },
                 }
             }

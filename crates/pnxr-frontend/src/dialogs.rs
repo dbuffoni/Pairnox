@@ -78,6 +78,20 @@ pub enum FormPurpose {
     TemplateText(Box<TemplateText>),
     /// The AI helper dialog (SC-253), for a target form.
     AiHelper(Box<AiHelper>),
+    /// Edit a script: Code, Metadata and Sandbox test (SC-258).
+    Script(Box<ScriptState>),
+}
+
+/// What the script form remembers besides its controls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptState {
+    /// The file being edited; `None` for a script not saved yet.
+    pub file: Option<std::path::PathBuf>,
+    /// What the command is known by now (the `id` of the header or the file
+    /// name); kept when the file is renamed.
+    pub id: String,
+    /// The sandbox test in progress, by its number.
+    pub testing: Option<u64>,
 }
 
 /// What the connection form remembers besides its controls.
@@ -115,6 +129,8 @@ pub enum AiTarget {
     Rename(Box<crate::form::Form>, Vec<VfsPath>),
     /// The Search form.
     Search(Box<crate::form::Form>),
+    /// The script form (create or change with AI).
+    Script(Box<crate::form::Form>, Box<ScriptState>),
 }
 
 /// The state of the AI helper dialog.
@@ -224,8 +240,6 @@ pub enum InputPurpose {
     SendSettings(Box<SettingsScreen>),
     /// Fetch the settings of the typed machine (from the settings screen).
     FetchSettings(Box<SettingsScreen>),
-    /// Have Claude write a script that does what was typed.
-    AiScript,
     /// Install `pnxr serve` on the typed server.
     InstallServe,
     /// The folder to put the `pnxr` command in.
@@ -317,14 +331,38 @@ impl InputDialog {
         }
     }
 
-    /// The keys shown under the field: the usual ones, then those this
-    /// question adds (kept out of the prompt text).
-    pub fn hint(&self) -> String {
+    /// What Enter does in this question, when it is clear (`rename`,
+    /// `copy`, `move`, `go`, `create`); `OK` for a generic prompt, such as
+    /// the value of a setting.
+    pub fn verb(&self) -> &'static str {
         match &self.purpose {
-            InputPurpose::PackInto(_) => crate::hints::question(&["Ctrl+O: more options"]),
-            InputPurpose::InstallServe => crate::hints::question(&["Ctrl+T: test", "F1: help"]),
-            _ => crate::hints::question(&[]),
+            InputPurpose::Rename(_) => "rename",
+            InputPurpose::CopyTo(_) => "copy",
+            InputPurpose::MoveTo(_) => "move",
+            InputPurpose::GoTo => "go",
+            InputPurpose::MakeDir => "create",
+            InputPurpose::PackInto(_) => "pack",
+            InputPurpose::GitCommit(_) => "commit",
+            _ => "OK",
         }
+    }
+
+    /// The keys shown under the field (the `prompt` row of the footer rule):
+    /// Enter with its verb, `Ctrl+U: clear`, the keys this question adds,
+    /// `F1: help` where it has a help page, then Esc.
+    pub fn hint(&self) -> String {
+        let mut extra: Vec<&str> = Vec::new();
+        match &self.purpose {
+            InputPurpose::PackInto(_) => extra.push("Ctrl+O: more options"),
+            InputPurpose::InstallServe => extra.push("Ctrl+T: test"),
+            _ => {}
+        }
+        if self.purpose == InputPurpose::InstallServe
+            || crate::help::input_help(&self.purpose).is_some()
+        {
+            extra.push("F1: help");
+        }
+        crate::hints::prompt(self.verb(), &extra)
     }
 
     /// The field as it is drawn: dots for a password.
@@ -370,6 +408,8 @@ pub enum ConfirmPurpose {
         /// The key, as text (`Shift+F5`).
         chord: String,
     },
+    /// A script with this name exists: replace it with what the form holds.
+    ReplaceScript(Box<crate::form::Form>, Box<ScriptState>),
     /// Install `pnxr serve` as typed in the question (server and options).
     InstallServe(String),
     /// Forget something the user saved (the list it came from opens again).
@@ -399,6 +439,9 @@ pub enum Forget {
     Basket,
     /// A saved mask, by its place in the settings (and the form to go back to).
     Mask(usize, Box<crate::form::Form>, Box<FormPurpose>),
+    /// A script of the scripts folder (it goes to `.removed`, and loses its
+    /// keys).
+    Script(std::path::PathBuf),
 }
 
 impl ConfirmDialog {
@@ -453,6 +496,9 @@ pub enum ChoosePurpose {
     ImportMode(Box<ExportBundle>),
     /// Run one of these plugin commands or scripts.
     Plugin(Vec<crate::app::PluginChoice>),
+    /// The user's scripts (Settings, Scripts…): Enter runs the one under
+    /// the cursor.
+    Scripts(Vec<std::path::PathBuf>),
     /// The plugins of the repositories (Enter installs or updates).
     PluginStore(Vec<crate::app::StoreRow>),
     /// The AI providers (their names).
@@ -626,10 +672,21 @@ impl ChooseDialog {
             items,
             cursor: 0,
             purpose,
-            footer: crate::hints::list("choose", &[], "cancel"),
+            footer: crate::hints::pick(false, "cancel"),
             query: None,
             marks: Vec::new(),
         }
+    }
+
+    /// The footer as shown: `F1: help` joins it, before Esc, when the row
+    /// under the cursor has a help page (so a list never promises a help it
+    /// does not have, nor hides one it has).
+    pub fn shown_footer(&self) -> String {
+        let has_help = crate::help::choose_help(&self.purpose, self.cursor).is_some();
+        if !has_help || self.footer.split(crate::hints::SEP).any(|p| p.starts_with("F1: ")) {
+            return self.footer.clone();
+        }
+        crate::hints::with_help(&self.footer)
     }
 
     /// Whether the rows change while the list is open (filtered while typing,
@@ -707,7 +764,7 @@ impl MessageDialog {
 
     /// The hint below the text: `Enter: <next dialog>   Esc: close`.
     pub fn hint(&self) -> String {
-        let copy = self.can_copy().then_some("c: copy the log");
+        let copy = self.can_copy().then_some("c: copy");
         let extra: Vec<&str> = copy.into_iter().collect();
         if self.busy {
             return crate::hints::status("Working…", &crate::hints::message(None, &extra));
@@ -718,12 +775,8 @@ impl MessageDialog {
         if self.back {
             return crate::hints::message(Some("back"), &extra);
         }
-        let next = match (&self.then, &self.then_choose) {
-            (Some(next), _) => Some(next.title.to_lowercase()),
-            (None, Some(next)) => Some(next.title.to_lowercase()),
-            (None, None) => None,
-        };
-        crate::hints::message(next.as_deref(), &extra)
+        let next = (self.then.is_some() || self.then_choose.is_some()).then_some("next");
+        crate::hints::message(next, &extra)
     }
 
     /// Whether `c` copies this window's text to the clipboard: a log (an

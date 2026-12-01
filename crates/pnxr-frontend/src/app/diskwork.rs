@@ -42,7 +42,7 @@ impl App {
                         items,
                         ChoosePurpose::DiskUsage { folder, names },
                     );
-                    dialog.footer = crate::hints::list("open", &["Backspace: up"], "close");
+                    dialog.footer = crate::hints::browse(&["Backspace: up"]);
                     AppEvent::Show(Box::new(Overlay::Choose(dialog)))
                 }
                 Err(e) => done(Err(e), None),
@@ -174,7 +174,7 @@ impl App {
                 items,
                 ChoosePurpose::Duplicates(groups.into_iter().map(|(_, copies)| copies).collect()),
             );
-            dialog.footer = crate::hints::list("show the kept copy", &[], "close");
+            dialog.footer = crate::hints::results(Some("show the kept copy"), &[]);
             AppEvent::Show(Box::new(Overlay::Choose(dialog)))
         });
     }
@@ -196,7 +196,7 @@ impl App {
                         crate::disks::lines(&rows),
                         ChoosePurpose::Disks(rows.into_iter().map(|r| r.mount).collect()),
                     );
-                    dialog.footer = crate::hints::list("open", &[], "close");
+                    dialog.footer = crate::hints::browse(&[]);
                     AppEvent::Show(Box::new(Overlay::Choose(dialog)))
                 }
                 Ok(_) => AppEvent::TaskDone {

@@ -32,13 +32,81 @@ pub const SEP: &str = "    ";
 /// F1: the main shortcuts.
 pub const HELP: &str = "F9: all commands    Esc: close";
 
-/// Ctrl+J: the transfer queue.
-pub const JOBS: &str = "p: pause    r: resume    c: cancel    +/-: priority    \
-    [/]: files at once    a: auto    x: remove finished    F1: help    Esc: close";
+/// Ctrl+J: the transfer queue. `finished`: some transfer has ended, so
+/// `x` has something to remove. Entries by priority, highest first: pause,
+/// resume, cancel, remove finished, auto, files at once, priority; when the
+/// row is narrow `+/-` drops first, then `[/]`, then `a` ([`fit`]).
+pub fn jobs(finished: bool) -> String {
+    let mut parts = vec!["p: pause", "r: resume", "c: cancel", "+/-: priority", "[/]: files at once"];
+    parts.push("a: auto");
+    if finished {
+        parts.push("x: remove finished");
+    }
+    parts.extend(["F1: help", "Esc: close"]);
+    parts.join(SEP)
+}
 
-/// A copy conflict.
-pub const CONFLICT: &str = "o: overwrite    s: skip    r: keep both    \
-    Shift+O / S / R: same for all    a: abort    Esc: cancel";
+/// A copy conflict: the choice is always explicit, so there is no Enter.
+pub fn conflict() -> String {
+    [
+        "o: overwrite",
+        "s: skip",
+        "r: keep both",
+        "Shift+O / S / R: same for all",
+        "a: abort",
+        "F1: help",
+        "Esc: cancel",
+    ]
+    .join(SEP)
+}
+
+/// The command list (F9). While a shortcut is being recorded `recording`
+/// holds the command's name.
+pub fn commands(recording: Option<&str>) -> String {
+    match recording {
+        Some(name) => status(
+            &format!("Press the new shortcut for {name} (not a function key: use Ctrl+F)"),
+            "Esc: cancel",
+        ),
+        None => manager(
+            "run",
+            &["Ctrl+K: shortcut", "Ctrl+F: function key", "Delete: remove shortcut", "F1: help"],
+        ),
+    }
+}
+
+/// The settings screen: `main` are the keys of the focused row (see
+/// `Settings::keys`), `filter` what is typed in the find.
+pub fn settings(main: &[&str], filter: &str) -> String {
+    let mut parts: Vec<&str> = main.to_vec();
+    if filter.is_empty() {
+        parts.extend(["F1: help", "Type: find", "Esc: close"]);
+        parts.join(SEP)
+    } else {
+        // Esc empties the find; with nothing typed it closes.
+        parts.push("Esc: clear");
+        status(&format!("Find: {filter}_"), &parts.join(SEP))
+    }
+}
+
+/// The viewer: `mode` is the viewer's mode (`text`, `document`, `pdf`,
+/// `image`, `model`), `diff` a comparison. Every row ends with help and Esc.
+pub fn viewer(mode: &str, diff: bool) -> String {
+    let keys: &[&str] = if diff {
+        &["n / p: next change", "PgUp/PgDn: scroll"]
+    } else {
+        match mode {
+            "pdf" => &["PgUp/PgDn: page", "+/-: zoom", "0: fit", "F4: hex"],
+            "model" => &["Arrows: turn", "+/-: zoom", "0: reset", "F4: hex"],
+            "image" => &["Arrows: move", "+/-: zoom", "0: fit", "F4: hex"],
+            "document" => &["PgUp/PgDn: scroll", "F4: hex"],
+            _ => &["F2: wrap", "F4: hex"],
+        }
+    };
+    let mut parts: Vec<&str> = keys.to_vec();
+    parts.extend(["F1: help", "Esc: close"]);
+    parts.join(SEP)
+}
 
 /// Prompt family (one text field): `verb` is what Enter does, `extra` the
 /// keys it adds (`Ctrl+O: ready-made`, `Ctrl+T: test`, `F1: help`).
@@ -114,11 +182,27 @@ pub fn status(lead: &str, row: &str) -> String {
     format!("{lead}{SEP}{row}")
 }
 
-/// `hint` shortened to `width` columns: parts drop from the lowest priority
-/// up (the one just before Esc first); the first part and Esc stay.
+/// Keys of a few lists that are the first to go from a narrow row, in this
+/// order, whatever their place (the transfer queue, the command list): what
+/// is rarely needed goes before help does.
+const DROP_FIRST: [&str; 5] =
+    ["+/-: ", "[/]: ", "a: auto", "Delete: remove shortcut", "Ctrl+F: function key"];
+
+/// `hint` shortened to `width` columns: the parts of [`DROP_FIRST`] go
+/// first, then parts drop from the lowest priority up (the one just before
+/// Esc first); the first part and Esc stay.
 pub fn fit(hint: &str, width: usize) -> String {
-    let items: Vec<&str> = hint.split(SEP).map(str::trim).filter(|item| !item.is_empty()).collect();
+    let mut items: Vec<&str> =
+        hint.split(SEP).map(str::trim).filter(|item| !item.is_empty()).collect();
     let join = |items: &[&str]| items.join(SEP);
+    for prefix in DROP_FIRST {
+        if join(&items).chars().count() <= width || items.len() < 3 {
+            break;
+        }
+        if let Some(at) = items.iter().skip(1).position(|i| i.starts_with(prefix)) {
+            items.remove(at + 1);
+        }
+    }
     if join(&items).chars().count() <= width || items.len() < 3 {
         return join(&items);
     }
@@ -152,6 +236,14 @@ pub fn list(verb: &str, extra: &[&str], esc: &str) -> String {
     let mut parts = vec![format!("Enter: {verb}")];
     parts.extend(extra.iter().map(|part| (*part).to_owned()));
     parts.push(format!("Esc: {esc}"));
+    parts.join(SEP)
+}
+
+/// `hint` with `F1: help` placed before Esc (after `Shift+Tab: back`).
+pub fn with_help(hint: &str) -> String {
+    let mut parts: Vec<&str> = hint.split(SEP).filter(|p| !p.is_empty()).collect();
+    let at = parts.iter().rposition(|p| p.starts_with("Esc: ")).unwrap_or(parts.len());
+    parts.insert(at, "F1: help");
     parts.join(SEP)
 }
 
@@ -234,7 +326,7 @@ mod tests {
 
     #[test]
     fn the_shared_rows_follow_the_convention() {
-        for hint in [HELP, JOBS, CONFLICT, &question(&[]), &confirm(true), &confirm(false)] {
+        for hint in [HELP, &jobs(true), &jobs(false), &conflict(), &question(&[]), &confirm(true), &confirm(false)] {
             check(hint).unwrap();
         }
         check(&list("open", &["Delete: remove"], "close")).unwrap();

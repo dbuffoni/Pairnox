@@ -4159,7 +4159,7 @@ async fn a_log_window_copies_its_lines() {
     let lines: Vec<String> =
         ["first step", "second step", "Result: done"].map(str::to_owned).to_vec();
     h.app.overlay = Some(Overlay::Message(MessageDialog::new("Install pnxr serve: done", lines)));
-    assert!(h.screen().contains("c: copy the log"), "{}", h.screen());
+    assert!(h.screen().contains("c: copy"), "{}", h.screen());
     h.press(KeyPress::char('c'));
     assert_eq!(h.app.take_clipboard().as_deref(), Some("first step\nsecond step\nResult: done"));
     assert!(h.status().contains("Copied"), "{}", h.status());
@@ -4167,7 +4167,7 @@ async fn a_log_window_copies_its_lines() {
 
     // A short message is not a log.
     h.app.overlay = Some(Overlay::Message(MessageDialog::new("Hi", vec!["one line".into()])));
-    assert!(!h.screen().contains("copy the log"));
+    assert!(!h.screen().contains("c: copy"));
     h.press(KeyPress::char('c'));
     assert_eq!(h.app.take_clipboard(), None);
 }
@@ -4609,6 +4609,7 @@ async fn the_ai_key_is_asked_for_when_missing_and_saved_where_it_was_typed() {
     })
     .await;
     h.app.perform(Action::AiScript);
+    h.key("Ctrl+A");
     let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("the key question") };
     assert!(dialog.secret, "the key is not shown");
     assert!(dialog.preview.iter().any(|l| l.contains("console.anthropic.com")));
@@ -4716,7 +4717,7 @@ async fn f1_in_the_viewer_and_the_queue_shows_their_keys_and_returns() {
 async fn the_rows_built_outside_the_dialogs_follow_the_rule() {
     use pnxr_frontend::hints;
     for row in [
-        hints::JOBS.to_owned(),
+        hints::jobs(true),
         hints::status(
             "12 found, searching…",
             &hints::results(Some("open"), &["Ctrl+B: add all to the basket"]),
