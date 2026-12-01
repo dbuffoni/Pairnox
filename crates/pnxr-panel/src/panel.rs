@@ -511,6 +511,23 @@ impl Panel {
         }
     }
 
+    /// Selects or unselects the visible entries whose names match `mask`:
+    /// files when `files`, folders when `folders`.
+    pub fn select_matching(&mut self, mask: &Mask, select: bool, files: bool, folders: bool) {
+        self.extending = None;
+        for entry in &self.visible {
+            let wanted = if entry.is_dir() { folders } else { files };
+            if entry.name == PARENT || !wanted || !mask.matches(&entry.name) {
+                continue;
+            }
+            if select {
+                self.selected.insert(entry.name.clone());
+            } else {
+                self.selected.remove(&entry.name);
+            }
+        }
+    }
+
     /// Selects every visible entry.
     pub fn select_all(&mut self) {
         self.extending = None;

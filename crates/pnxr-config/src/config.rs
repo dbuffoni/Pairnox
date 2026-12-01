@@ -359,6 +359,32 @@ pub struct SavedSearch {
     pub filters: String,
 }
 
+/// A select-by-mask setting kept under a name (the mask form's saved items).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedMask {
+    /// Display name.
+    pub name: String,
+    /// The mask as typed.
+    pub mask: String,
+    /// The mask is a regular expression.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub regex: bool,
+    /// Letters must match in case.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub case: bool,
+    /// It looks at files.
+    #[serde(default = "yes")]
+    pub files: bool,
+    /// It looks at folders.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folders: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// A saved remote location. Secrets are never stored: authentication uses
 /// SSH keys/agents or is asked interactively.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -433,6 +459,8 @@ pub struct Config {
     pub connections: Vec<Connection>,
     /// Saved searches, in list order.
     pub searches: Vec<SavedSearch>,
+    /// Saved masks of Select by mask, in list order.
+    pub masks: Vec<SavedMask>,
 }
 
 impl Config {

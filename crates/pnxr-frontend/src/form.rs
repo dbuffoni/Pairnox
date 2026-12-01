@@ -1,0 +1,728 @@
+//! The shared form dialog (SC-252): several controls visible at once, keyboard
+//! first, the same for the terminal and the window.
+//!
+//! Controls: text field, option (short list), checkbox, password, read-only
+//! line, multi-line text. Related controls share a row; a control can show or
+//! hide depending on another one; a form can have tabs. The bottom row comes
+//! from `hints::form`.
+//!
+//! Keys: Tab / Shift+Tab move between controls, Space flips a checkbox,
+//! Left / Right change an option, Enter runs the default action (a new line in
+//! a multi-line field), Esc cancels, F1 asks for help, Ctrl+PgUp / Ctrl+PgDn
+//! change tab, and `Ctrl+A/T/O/S` are reported to the caller when the form
+//! declares them. No Alt.
+
+use serde::Serialize;
+
+use pnxr_config::Key;
+
+use crate::input::{KeyPress, TextField};
+
+/// What a control holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// One line of text.
+    Text,
+    /// One line, shown as dots.
+    Password,
+    /// One of a short list of values.
+    Option(Vec<String>),
+    /// A box to tick.
+    Check,
+    /// A line of text the user cannot change (a count, a status).
+    ReadOnly,
+    /// Several lines (a script).
+    Multi,
+}
+
+/// One control of a form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Control {
+    /// Name the caller reads it by.
+    pub id: &'static str,
+    /// Text in front of it (empty for a checkbox whose text is the label).
+    pub label: String,
+    /// What it holds.
+    pub kind: Kind,
+    /// The text of a text, password or multi-line control; the line of a
+    /// read-only one.
+    pub field: TextField,
+    /// The chosen value of an option.
+    pub index: usize,
+    /// The state of a checkbox.
+    pub checked: bool,
+    /// Controls with the same row number share a line (when it fits).
+    pub row: usize,
+    /// The tab it is on.
+    pub tab: usize,
+    /// Shown only while the control with this id has this value (the text
+    /// of an option, `true` for a ticked box).
+    pub show_if: Option<(&'static str, String)>,
+    /// What is wrong with it, shown next to it.
+    pub error: Option<String>,
+}
+
+impl Control {
+    fn new(id: &'static str, label: &str, kind: Kind) -> Self {
+        Control {
+            id,
+            label: label.to_owned(),
+            kind,
+            field: TextField::default(),
+            index: 0,
+            checked: false,
+            row: usize::MAX,
+            tab: 0,
+            show_if: None,
+            error: None,
+        }
+    }
+
+    /// A text field holding `text`.
+    pub fn text(id: &'static str, label: &str, text: &str) -> Self {
+        Control { field: TextField::new(text), ..Control::new(id, label, Kind::Text) }
+    }
+
+    /// A password field.
+    pub fn password(id: &'static str, label: &str) -> Self {
+        Control::new(id, label, Kind::Password)
+    }
+
+    /// An option with `values`, the one at `index` chosen.
+    pub fn option(id: &'static str, label: &str, values: &[&str], index: usize) -> Self {
+        let values = values.iter().map(|v| (*v).to_owned()).collect();
+        Control { index, ..Control::new(id, label, Kind::Option(values)) }
+    }
+
+    /// A checkbox.
+    pub fn check(id: &'static str, label: &str, checked: bool) -> Self {
+        Control { checked, ..Control::new(id, label, Kind::Check) }
+    }
+
+    /// A read-only line.
+    pub fn read_only(id: &'static str, label: &str, text: &str) -> Self {
+        Control { field: TextField::new(text), ..Control::new(id, label, Kind::ReadOnly) }
+    }
+
+    /// A multi-line text.
+    pub fn multi(id: &'static str, label: &str, text: &str) -> Self {
+        Control { field: TextField::new(text), ..Control::new(id, label, Kind::Multi) }
+    }
+
+    /// Shares a line with the controls of the same `row`.
+    pub fn on_row(mut self, row: usize) -> Self {
+        self.row = row;
+        self
+    }
+
+    /// Puts it on tab `tab`.
+    pub fn on_tab(mut self, tab: usize) -> Self {
+        self.tab = tab;
+        self
+    }
+
+    /// Shows it only while control `id` has `value`.
+    pub fn when(mut self, id: &'static str, value: &str) -> Self {
+        self.show_if = Some((id, value.to_owned()));
+        self
+    }
+
+    /// The value of an option, or the text of a text control.
+    pub fn value(&self) -> String {
+        match &self.kind {
+            Kind::Option(values) => values.get(self.index).cloned().unwrap_or_default(),
+            Kind::Check => self.checked.to_string(),
+            _ => self.field.text().to_owned(),
+        }
+    }
+
+    fn focusable(&self) -> bool {
+        !matches!(self.kind, Kind::ReadOnly)
+    }
+}
+
+/// The optional keys a form reports to its caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormKey {
+    /// Ctrl+A: ask the AI.
+    Ai,
+    /// Ctrl+T: test.
+    Test,
+    /// Ctrl+O: saved items.
+    Saved,
+    /// Ctrl+S: save the current content.
+    Save,
+}
+
+impl FormKey {
+    fn hint(self) -> &'static str {
+        match self {
+            FormKey::Ai => "Ctrl+A: AI",
+            FormKey::Test => "Ctrl+T: test",
+            FormKey::Saved => "Ctrl+O: saved",
+            FormKey::Save => "Ctrl+S: save",
+        }
+    }
+
+    fn chord(self) -> char {
+        match self {
+            FormKey::Ai => 'a',
+            FormKey::Test => 't',
+            FormKey::Saved => 'o',
+            FormKey::Save => 's',
+        }
+    }
+
+    const ALL: [FormKey; 4] = [FormKey::Ai, FormKey::Test, FormKey::Saved, FormKey::Save];
+}
+
+/// What a key did to the form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormEvent {
+    /// Nothing the caller needs to know.
+    None,
+    /// A control changed (the caller may refresh counts and errors).
+    Changed,
+    /// Enter: run the default action.
+    Submit,
+    /// Esc.
+    Cancel,
+    /// F1.
+    Help,
+    /// One of the declared keys.
+    Key(FormKey),
+}
+
+/// A form: its controls, the focus and the keys it declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Form {
+    /// Window title.
+    pub title: String,
+    /// The verb of Enter (`select`, `search`…).
+    pub verb: String,
+    /// The controls, in focus order.
+    pub controls: Vec<Control>,
+    /// Index of the focused control.
+    pub focus: usize,
+    /// Names of the tabs (empty: no tabs).
+    pub tabs: Vec<String>,
+    /// The shown tab.
+    pub tab: usize,
+    /// The keys it reports.
+    pub keys: Vec<FormKey>,
+}
+
+impl Form {
+    /// A form with `controls`; the focus is on the first one.
+    pub fn new(title: &str, verb: &str, controls: Vec<Control>) -> Self {
+        let mut form = Form {
+            title: title.to_owned(),
+            verb: verb.to_owned(),
+            controls,
+            focus: 0,
+            tabs: Vec::new(),
+            tab: 0,
+            keys: Vec::new(),
+        };
+        form.focus = form.focusable().first().copied().unwrap_or(0);
+        form
+    }
+
+    /// Declares the keys it reports.
+    pub fn with_keys(mut self, keys: &[FormKey]) -> Self {
+        self.keys = keys.to_vec();
+        self
+    }
+
+    /// Gives it tabs.
+    pub fn with_tabs(mut self, tabs: &[&str]) -> Self {
+        self.tabs = tabs.iter().map(|t| (*t).to_owned()).collect();
+        self
+    }
+
+    /// The control named `id`.
+    pub fn control(&self, id: &str) -> Option<&Control> {
+        self.controls.iter().find(|c| c.id == id)
+    }
+
+    /// The control named `id`, to change.
+    pub fn control_mut(&mut self, id: &str) -> Option<&mut Control> {
+        self.controls.iter_mut().find(|c| c.id == id)
+    }
+
+    /// The text (or option value) of `id`; empty when there is no such control.
+    pub fn value(&self, id: &str) -> String {
+        self.control(id).map(Control::value).unwrap_or_default()
+    }
+
+    /// Whether the box `id` is ticked.
+    pub fn checked(&self, id: &str) -> bool {
+        self.control(id).is_some_and(|c| c.checked)
+    }
+
+    /// Replaces the text of `id` (the cursor goes to its end).
+    pub fn set_text(&mut self, id: &str, text: &str) {
+        if let Some(c) = self.control_mut(id) {
+            c.field = TextField::new(text);
+        }
+    }
+
+    /// Chooses the option value `value` of `id`.
+    pub fn set_option(&mut self, id: &str, value: &str) {
+        if let Some(c) = self.control_mut(id)
+            && let Kind::Option(values) = &c.kind
+            && let Some(at) = values.iter().position(|v| v == value)
+        {
+            c.index = at;
+        }
+    }
+
+    /// Ticks or clears the box `id`.
+    pub fn set_checked(&mut self, id: &str, checked: bool) {
+        if let Some(c) = self.control_mut(id) {
+            c.checked = checked;
+        }
+    }
+
+    /// Shows `error` next to `id` (`None` clears it).
+    pub fn set_error(&mut self, id: &str, error: Option<String>) {
+        if let Some(c) = self.control_mut(id) {
+            c.error = error;
+        }
+    }
+
+    /// Sets the line of a read-only control.
+    pub fn set_line(&mut self, id: &str, line: &str) {
+        self.set_text(id, line);
+    }
+
+    /// Whether control `i` is shown: on the shown tab and its condition holds.
+    pub fn visible(&self, i: usize) -> bool {
+        let c = &self.controls[i];
+        if c.tab != self.tab {
+            return false;
+        }
+        match &c.show_if {
+            None => true,
+            Some((id, value)) => self.control(id).is_some_and(|d| d.value() == *value),
+        }
+    }
+
+    fn focusable(&self) -> Vec<usize> {
+        (0..self.controls.len())
+            .filter(|&i| self.visible(i) && self.controls[i].focusable())
+            .collect()
+    }
+
+    /// Keeps the focus on a control that is shown.
+    fn settle(&mut self) {
+        let shown = self.focusable();
+        if !shown.contains(&self.focus)
+            && let Some(first) = shown.first()
+        {
+            self.focus = *first;
+        }
+    }
+
+    /// Moves the focus by `step` among the controls that are shown.
+    pub fn move_focus(&mut self, step: isize) {
+        let shown = self.focusable();
+        if shown.is_empty() {
+            return;
+        }
+        let at = shown.iter().position(|&i| i == self.focus).unwrap_or(0) as isize;
+        let next = (at + step).rem_euclid(shown.len() as isize) as usize;
+        self.focus = shown[next];
+    }
+
+    /// Changes tab by `step` (a form with tabs only).
+    pub fn move_tab(&mut self, step: isize) {
+        if self.tabs.len() > 1 {
+            self.tab = (self.tab as isize + step).rem_euclid(self.tabs.len() as isize) as usize;
+            self.settle();
+        }
+    }
+
+    /// The controls shown, grouped in rows: those that share a row number
+    /// and follow each other form one row.
+    pub fn rows(&self) -> Vec<Vec<usize>> {
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        let mut last = usize::MAX - 1;
+        for i in (0..self.controls.len()).filter(|&i| self.visible(i)) {
+            let row = self.controls[i].row;
+            if row == last && row != usize::MAX {
+                if let Some(current) = rows.last_mut() {
+                    current.push(i);
+                }
+            } else {
+                rows.push(vec![i]);
+            }
+            last = row;
+        }
+        rows
+    }
+
+    /// The hint of the focused control for the bottom row.
+    pub fn control_hint(&self) -> Option<&'static str> {
+        Some(match self.controls.get(self.focus)?.kind {
+            Kind::Check => "Space: flip",
+            Kind::Option(_) => "←/→: option",
+            Kind::Multi => "Up/Down: line",
+            _ => return None,
+        })
+    }
+
+    /// The bottom row: `hints::form` with the declared keys.
+    pub fn hint(&self) -> String {
+        let mut extra: Vec<&str> = FormKey::ALL
+            .iter()
+            .copied()
+            .filter(|k| self.keys.contains(k))
+            .map(FormKey::hint)
+            .collect();
+        if self.tabs.len() > 1 {
+            extra.push("Ctrl+PgUp/PgDn: tab");
+        }
+        let multi = matches!(self.controls.get(self.focus).map(|c| &c.kind), Some(Kind::Multi));
+        let verb = if multi { "new line" } else { self.verb.as_str() };
+        crate::hints::form(verb, &extra, self.control_hint())
+    }
+
+    /// Applies a key.
+    pub fn key(&mut self, press: &KeyPress) -> FormEvent {
+        let chord = press.chord;
+        if chord.ctrl && !chord.alt {
+            if let Key::Char(c) = chord.key
+                && let Some(k) = FormKey::ALL.iter().find(|k| k.chord() == c)
+                && self.keys.contains(k)
+            {
+                return FormEvent::Key(*k);
+            }
+            match chord.key {
+                Key::PageUp => {
+                    self.move_tab(-1);
+                    return FormEvent::Changed;
+                }
+                Key::PageDown => {
+                    self.move_tab(1);
+                    return FormEvent::Changed;
+                }
+                _ => {}
+            }
+        }
+        let Some(kind) = self.controls.get(self.focus).map(|c| c.kind.clone()) else {
+            return match press.plain() {
+                Some(Key::Esc) => FormEvent::Cancel,
+                Some(Key::Enter) => FormEvent::Submit,
+                _ => FormEvent::None,
+            };
+        };
+        if chord.shift && !chord.ctrl && chord.key == Key::Tab {
+            self.move_focus(-1);
+            return FormEvent::Changed;
+        }
+        match press.plain() {
+            Some(Key::Esc) => return FormEvent::Cancel,
+            Some(Key::F(1)) => return FormEvent::Help,
+            Some(Key::Tab) => {
+                self.move_focus(1);
+                return FormEvent::Changed;
+            }
+            Some(Key::Enter) if kind == Kind::Multi => {
+                return self.edit(&KeyPress::char('\n'));
+            }
+            Some(Key::Enter) => return FormEvent::Submit,
+            _ => {}
+        }
+        match kind {
+            Kind::Check if press.plain() == Some(Key::Space) || press.text == Some(' ') => {
+                let c = &mut self.controls[self.focus];
+                c.checked = !c.checked;
+                self.settle();
+                FormEvent::Changed
+            }
+            Kind::Option(values) if !values.is_empty() => {
+                let step = match press.plain() {
+                    Some(Key::Left) => -1,
+                    Some(Key::Right) => 1,
+                    Some(Key::Space) => 1,
+                    _ => return FormEvent::None,
+                };
+                let c = &mut self.controls[self.focus];
+                c.index = (c.index as isize + step).rem_euclid(values.len() as isize) as usize;
+                self.settle();
+                FormEvent::Changed
+            }
+            Kind::Text | Kind::Password | Kind::Multi => self.edit(press),
+            _ => FormEvent::None,
+        }
+    }
+
+    fn edit(&mut self, press: &KeyPress) -> FormEvent {
+        let multi = self.controls[self.focus].kind == Kind::Multi;
+        let field = &mut self.controls[self.focus].field;
+        if multi && matches!(press.plain(), Some(Key::Up | Key::Down)) {
+            move_line(field, press.plain() == Some(Key::Down));
+            return FormEvent::None;
+        }
+        if field.handle(press) {
+            self.controls[self.focus].error = None;
+            FormEvent::Changed
+        } else {
+            FormEvent::None
+        }
+    }
+
+    /// What a window or the terminal draws.
+    pub fn view(&self) -> FormView {
+        let rows = self
+            .rows()
+            .into_iter()
+            .map(|row| row.into_iter().map(|i| self.control_view(i)).collect())
+            .collect();
+        FormView {
+            title: self.title.clone(),
+            tabs: self.tabs.clone(),
+            tab: self.tab,
+            rows,
+            hint: self.hint(),
+        }
+    }
+
+    fn control_view(&self, i: usize) -> ControlView {
+        let c = &self.controls[i];
+        let (kind, text, options) = match &c.kind {
+            Kind::Text => ("text", c.field.text().to_owned(), Vec::new()),
+            Kind::Password => ("password", "•".repeat(c.field.text().chars().count()), Vec::new()),
+            Kind::Option(values) => ("option", c.value(), values.clone()),
+            Kind::Check => ("check", String::new(), Vec::new()),
+            Kind::ReadOnly => ("readonly", c.field.text().to_owned(), Vec::new()),
+            Kind::Multi => ("multi", c.field.text().to_owned(), Vec::new()),
+        };
+        ControlView {
+            id: c.id.to_owned(),
+            label: c.label.clone(),
+            kind: kind.to_owned(),
+            text,
+            cursor: c.field.cursor(),
+            checked: c.checked,
+            options,
+            focused: i == self.focus,
+            error: c.error.clone().unwrap_or_default(),
+        }
+    }
+}
+
+/// Moves the cursor of a multi-line field one line up or down, keeping the
+/// column where it can.
+fn move_line(field: &mut TextField, down: bool) {
+    let text: Vec<char> = field.text().chars().collect();
+    let cursor = field.cursor().min(text.len());
+    let start = text[..cursor].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1);
+    let column = cursor - start;
+    if down {
+        let Some(end) = text[cursor..].iter().position(|c| *c == '\n').map(|p| cursor + p) else {
+            return;
+        };
+        let next_start = end + 1;
+        let next_end = text[next_start..]
+            .iter()
+            .position(|c| *c == '\n')
+            .map_or(text.len(), |p| next_start + p);
+        field.set_cursor((next_start + column).min(next_end));
+    } else {
+        if start == 0 {
+            return;
+        }
+        let prev_end = start - 1;
+        let prev_start = text[..prev_end].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1);
+        field.set_cursor((prev_start + column).min(prev_end));
+    }
+}
+
+/// One control as a window or the terminal draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ControlView {
+    /// Its name.
+    pub id: String,
+    /// Text in front of it.
+    pub label: String,
+    /// `text`, `password`, `option`, `check`, `readonly` or `multi`.
+    pub kind: String,
+    /// What it shows (dots for a password).
+    pub text: String,
+    /// Cursor position in characters, in a text control.
+    pub cursor: usize,
+    /// A checkbox is ticked.
+    pub checked: bool,
+    /// All the values of an option.
+    pub options: Vec<String>,
+    /// The focus is here.
+    pub focused: bool,
+    /// What is wrong with it, empty when nothing.
+    pub error: String,
+}
+
+/// A form as a window or the terminal draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FormView {
+    /// Window title.
+    pub title: String,
+    /// Tab names, empty without tabs.
+    pub tabs: Vec<String>,
+    /// The shown tab.
+    pub tab: usize,
+    /// The controls shown, by row.
+    pub rows: Vec<Vec<ControlView>>,
+    /// The bottom row.
+    pub hint: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mask_form() -> Form {
+        Form::new(
+            "Select",
+            "select",
+            vec![
+                Control::option("action", "Action", &["Select", "Unselect", "Keep only"], 0),
+                Control::text("mask", "Mask", "*.jpg").on_row(1),
+                Control::check("regex", "Regex", false).on_row(1),
+                Control::check("case", "Case", false).on_row(2),
+                Control::check("files", "Files", true).on_row(2),
+                Control::read_only("count", "", "3 of 10 match"),
+                Control::text("keys", "S3 keys", "").when("regex", "true"),
+            ],
+        )
+        .with_keys(&[FormKey::Ai, FormKey::Saved])
+    }
+
+    #[test]
+    fn tab_moves_among_the_controls_that_are_shown() {
+        let mut f = mask_form();
+        assert_eq!(f.controls[f.focus].id, "action");
+        f.key(&KeyPress::key(Key::Tab));
+        assert_eq!(f.controls[f.focus].id, "mask");
+        f.key(&KeyPress::key(Key::Tab));
+        assert_eq!(f.controls[f.focus].id, "regex");
+        for _ in 0..3 {
+            f.key(&KeyPress::key(Key::Tab));
+        }
+        // The read-only line is skipped, the hidden field is not there.
+        assert_eq!(f.controls[f.focus].id, "action");
+        f.key(&KeyPress::chord("Shift+Tab"));
+        assert_eq!(f.controls[f.focus].id, "files");
+    }
+
+    #[test]
+    fn space_flips_a_checkbox_and_a_conditional_field_appears() {
+        let mut f = mask_form();
+        f.move_focus(2);
+        assert!(f.visible(5) && !f.visible(6));
+        assert_eq!(f.key(&KeyPress::char(' ')), FormEvent::Changed);
+        assert!(f.checked("regex") && f.visible(6));
+        f.move_focus(1);
+        f.move_focus(1);
+        f.move_focus(1);
+        assert_eq!(f.controls[f.focus].id, "keys");
+        f.key(&KeyPress::char('x'));
+        assert_eq!(f.value("keys"), "x");
+        // Ticking it off hides the field and moves the focus out of it.
+        f.focus = 2;
+        f.key(&KeyPress::char(' '));
+        assert!(!f.visible(6));
+    }
+
+    #[test]
+    fn arrows_change_an_option_and_typing_edits_text() {
+        let mut f = mask_form();
+        f.key(&KeyPress::key(Key::Right));
+        assert_eq!(f.value("action"), "Unselect");
+        f.key(&KeyPress::key(Key::Left));
+        f.key(&KeyPress::key(Key::Left));
+        assert_eq!(f.value("action"), "Keep only");
+        f.key(&KeyPress::key(Key::Tab));
+        f.key(&KeyPress::char('x'));
+        assert_eq!(f.value("mask"), "*.jpgx");
+        f.key(&KeyPress::chord("Ctrl+U"));
+        assert_eq!(f.value("mask"), "");
+    }
+
+    #[test]
+    fn enter_submits_esc_cancels_and_declared_keys_are_reported() {
+        let mut f = mask_form();
+        assert_eq!(f.key(&KeyPress::key(Key::Enter)), FormEvent::Submit);
+        assert_eq!(f.key(&KeyPress::key(Key::Esc)), FormEvent::Cancel);
+        assert_eq!(f.key(&KeyPress::key(Key::F(1))), FormEvent::Help);
+        assert_eq!(f.key(&KeyPress::chord("Ctrl+A")), FormEvent::Key(FormKey::Ai));
+        assert_eq!(f.key(&KeyPress::chord("Ctrl+O")), FormEvent::Key(FormKey::Saved));
+        // Not declared: Ctrl+T does nothing.
+        assert_eq!(f.key(&KeyPress::chord("Ctrl+T")), FormEvent::None);
+    }
+
+    #[test]
+    fn controls_with_one_row_number_share_a_line() {
+        let f = mask_form();
+        let rows = f.rows();
+        assert_eq!(rows[0], vec![0]);
+        assert_eq!(rows[1], vec![1, 2]);
+        assert_eq!(rows[2], vec![3, 4]);
+        assert_eq!(rows[3], vec![5]);
+        assert_eq!(f.view().rows[1].len(), 2);
+    }
+
+    #[test]
+    fn the_bottom_row_follows_the_focused_control() {
+        let mut f = mask_form();
+        let hint = f.hint();
+        crate::hints::check(&hint).unwrap();
+        assert!(hint.starts_with("Enter: select    Ctrl+A: AI    Ctrl+O: saved    ←/→: option"));
+        f.move_focus(2);
+        assert!(f.hint().contains("Space: flip"));
+    }
+
+    #[test]
+    fn tabs_show_their_own_controls() {
+        let mut f = Form::new(
+            "Edit script",
+            "save",
+            vec![
+                Control::multi("code", "", "a\nb").on_tab(0),
+                Control::text("title", "Title", "t").on_tab(1),
+                Control::read_only("result", "", "ok").on_tab(2),
+            ],
+        )
+        .with_tabs(&["Code", "Metadata", "Sandbox test"]);
+        assert!(f.visible(0) && !f.visible(1));
+        f.key(&KeyPress::chord("Ctrl+PageDown"));
+        assert!(!f.visible(0) && f.visible(1));
+        assert_eq!(f.controls[f.focus].id, "title");
+        f.key(&KeyPress::chord("Ctrl+PageUp"));
+        f.key(&KeyPress::chord("Ctrl+PageUp"));
+        assert_eq!(f.tab, 2);
+        crate::hints::check(&f.hint()).unwrap();
+    }
+
+    #[test]
+    fn a_multi_line_field_takes_enter_and_moves_by_line() {
+        let mut f = Form::new("Code", "save", vec![Control::multi("code", "", "ab\ncd")]);
+        f.key(&KeyPress::key(Key::Enter));
+        assert_eq!(f.value("code"), "ab\ncd\n");
+        f.key(&KeyPress::char('e'));
+        f.key(&KeyPress::key(Key::Up));
+        f.key(&KeyPress::char('X'));
+        assert_eq!(f.value("code"), "ab\ncXd\ne");
+        crate::hints::check(&f.hint()).unwrap();
+    }
+
+    #[test]
+    fn a_password_is_drawn_as_dots() {
+        let mut f = Form::new("Pack", "pack", vec![Control::password("pw", "Password")]);
+        f.key(&KeyPress::char('a'));
+        f.key(&KeyPress::char('b'));
+        assert_eq!(f.view().rows[0][0].text, "••");
+        assert_eq!(f.value("pw"), "ab");
+    }
+}

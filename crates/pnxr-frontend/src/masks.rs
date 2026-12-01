@@ -38,6 +38,60 @@ pub fn preview(entries: &[Entry], text: &str) -> Vec<String> {
     lines
 }
 
+/// What the mask form was last set to, offered again the next time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaskMemory {
+    /// 0 select, 1 unselect, 2 keep only.
+    pub action: usize,
+    /// The mask as typed.
+    pub text: String,
+    /// The Regex box.
+    pub regex: bool,
+    /// The Case box.
+    pub case: bool,
+    /// The Files box.
+    pub files: bool,
+    /// The Folders box.
+    pub folders: bool,
+}
+
+impl Default for MaskMemory {
+    fn default() -> Self {
+        MaskMemory {
+            action: 0,
+            text: "*".to_owned(),
+            regex: false,
+            case: false,
+            files: true,
+            folders: false,
+        }
+    }
+}
+
+/// The mask as the parser reads it: with Regex ticked the text is a regular
+/// expression (`re:` in front, unless it already says what it is).
+pub fn source(text: &str, regex: bool) -> String {
+    let trimmed = text.trim_start();
+    if regex && !trimmed.starts_with("re:") && !trimmed.starts_with("has:") {
+        format!("re:{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// How many of the entries the mask looks at match it: `Ok("12 of 340 match")`
+/// or the reason the mask is not valid.
+pub fn count(entries: &[Entry], memory: &MaskMemory) -> Result<String, String> {
+    let mask =
+        Mask::parse_with(&source(&memory.text, memory.regex), memory.case).map_err(|e| e.reason)?;
+    let seen: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| e.name != ".." && if e.is_dir() { memory.folders } else { memory.files })
+        .collect();
+    let matching = seen.iter().filter(|e| mask.matches(&e.name)).count();
+    Ok(format!("{matching} of {} match", seen.len()))
+}
+
 /// The text of F1 in the question.
 pub fn help_lines() -> Vec<String> {
     [
@@ -50,12 +104,15 @@ pub fn help_lines() -> Vec<String> {
         "  has:report         names that contain the text",
         "  re:^img_\\d+       a regular expression, found anywhere in the name",
         "",
-        "Keys",
-        "  F2                 changes what is done: select, unselect, keep only the matches",
+        "The form",
+        "  Action             select, unselect or keep only the matches (Left / Right)",
+        "  Regex              the mask is a regular expression, without typing re:",
+        "  Case               letters must match in case",
+        "  Files, Folders     what the mask looks at; the count shows how many match",
         "  Ctrl+O             ready-made masks (images, documents, archives...)",
         "  Enter              does it;  Esc closes",
         "",
-        "Folders are not selected by a mask. The last mask is offered again.",
+        "The last settings are offered again.",
     ]
     .iter()
     .map(|l| (*l).to_owned())
@@ -80,6 +137,24 @@ mod tests {
             link_is_dir: false,
             os_flags: None,
         }
+    }
+
+    #[test]
+    fn the_count_follows_regex_case_files_and_folders() {
+        let mut dir = file("Docs");
+        dir.kind = EntryKind::Directory;
+        let entries = vec![file("a.TXT"), file("b.txt"), dir];
+        let mut memory = MaskMemory { text: "*.txt".into(), ..MaskMemory::default() };
+        assert_eq!(count(&entries, &memory).unwrap(), "2 of 2 match");
+        memory.case = true;
+        assert_eq!(count(&entries, &memory).unwrap(), "1 of 2 match");
+        memory.folders = true;
+        memory.text = "^d".into();
+        memory.regex = true;
+        memory.case = false;
+        assert_eq!(count(&entries, &memory).unwrap(), "1 of 3 match");
+        memory.text = "(".into();
+        assert!(count(&entries, &memory).is_err());
     }
 
     #[test]

@@ -107,11 +107,12 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 ],
             ),
         },
-        ChoosePurpose::MaskPresets(_) => one(
-            "Ready-made masks",
+        ChoosePurpose::SavedMasks { .. } => one(
+            "Saved masks",
             &[
-                "Each row is a mask you can use as it is or change.",
-                "Enter puts it in the question, where you can edit it before selecting.",
+                "The first rows are ready-made masks; the others are yours.",
+                "Enter puts the mask in the form, where you can still change it.",
+                "Ctrl+S saves what the form holds under a name; F2 renames and Delete removes a mask of yours.",
             ],
         ),
         ChoosePurpose::RenamePresets(_) => one(
