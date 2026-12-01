@@ -98,3 +98,5 @@ remote one, and never replace existing files.
 - The window (QML) shows the same strings (they come from `nmc-frontend`); it
   could not be built in the cloud, so the indicators were checked as terminal
   screens (`NMC_SCREENS=dir cargo test -p nmc-tui --test app`).
+
+> 0.7.4: the *Generate random text files…* command was removed from the program; the `random-file` plugin replaces it.

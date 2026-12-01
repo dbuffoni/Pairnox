@@ -3720,40 +3720,6 @@ async fn settings_offer_automatic_or_fixed_and_a_profile() {
 }
 
 #[tokio::test]
-async fn generates_random_text_files_with_a_counter() {
-    let mut h = Harness::new().await;
-    h.app.perform(Action::GenerateFiles);
-    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))));
-    h.type_text("sample.txt");
-    h.key("Enter");
-    h.type_text("3");
-    h.key("Enter");
-    save_screen("generate-size", &h.screen());
-    h.type_text("10k");
-    h.key("Enter");
-    h.settle().await;
-    for name in ["sample-1.txt", "sample-2.txt", "sample-3.txt"] {
-        let text = fs::read_to_string(h.path(&format!("left/{name}"))).unwrap();
-        assert_eq!(text.len(), 10 * 1024, "{name}");
-    }
-    assert_ne!(
-        fs::read_to_string(h.path("left/sample-1.txt")).unwrap(),
-        fs::read_to_string(h.path("left/sample-2.txt")).unwrap(),
-        "different random text"
-    );
-    // one file keeps the name as typed
-    h.app.perform(Action::GenerateFiles);
-    h.type_text("one.txt");
-    h.key("Enter");
-    h.type_text("1");
-    h.key("Enter");
-    h.type_text("2k");
-    h.key("Enter");
-    h.settle().await;
-    assert_eq!(fs::metadata(h.path("left/one.txt")).unwrap().len(), 2048);
-}
-
-#[tokio::test]
 async fn a_refused_serve_connection_offers_the_install() {
     let mut h = Harness::new().await;
     h.app.perform(Action::GoTo);
@@ -4230,7 +4196,12 @@ async fn the_ai_key_is_asked_for_when_missing_and_saved_where_it_was_typed() {
 #[tokio::test]
 async fn ai_providers_are_added_edited_and_made_the_default() {
     let mut h = Harness::new().await;
-    h.app.perform(Action::AiProviders);
+    // AI providers is a Settings option, not a command.
+    h.app.perform(Action::Settings);
+    for c in "AI providers".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Enter");
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("the providers") };
     assert!(dialog.title.contains("AI providers") && dialog.items[0].contains("anthropic"));
     // F7 offers the ready-made ones; the first is OpenRouter.
@@ -4261,4 +4232,33 @@ async fn the_pnxr_command_window_lists_what_can_be_done() {
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("the window") };
     assert!(dialog.items[0].starts_with("Status:"), "{:?}", dialog.items);
     assert!(dialog.items.iter().any(|i| i.contains("another folder")));
+}
+
+#[tokio::test]
+async fn quick_view_of_a_folder_counts_its_own_files_and_folders() {
+    let mut h = Harness::new().await;
+    fs::create_dir_all(h.path("left/box/inner")).unwrap();
+    fs::create_dir_all(h.path("left/box/other")).unwrap();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(h.path(&format!("left/box/{name}")), "x").unwrap();
+    }
+    // A file deeper down is not counted.
+    fs::write(h.path("left/box/inner/deep.txt"), "x").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.app.perform(Action::QuickView);
+    h.focus("box");
+    h.settle().await;
+    let screen = h.screen();
+    save_screen("quick-view-folder", &screen);
+    let row = |label: &str| {
+        screen
+            .lines()
+            .find(|l| l.contains(label) && l.contains(" │ "))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(screen.contains("Files") && screen.contains("Folders"), "{screen}");
+    assert!(row("Files").contains('3'), "{screen}");
+    assert!(row("Folders").contains('2'), "{screen}");
 }

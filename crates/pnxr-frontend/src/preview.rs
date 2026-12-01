@@ -101,6 +101,28 @@ pub async fn archive_listing(
     Some(blocks)
 }
 
+/// What the quick view shows for a folder: how many files and folders it
+/// holds, its own entries only (not what is inside the folders below).
+pub async fn folder_summary(
+    registry: &pnxr_vfs::ProviderRegistry,
+    path: &pnxr_vfs::VfsPath,
+) -> Result<Vec<Block>, String> {
+    use pnxr_preview::rich::BlockKind;
+    let provider = registry.provider_for(path).await.map_err(|e| e.to_string())?;
+    let entries =
+        pnxr_vfs::collect_listing(provider.as_ref(), path).await.map_err(|e| e.to_string())?;
+    let folders = entries.iter().filter(|e| e.is_dir()).count();
+    let files = entries.len() - folders;
+    let rows = vec![
+        vec!["Files".to_owned(), files.to_string()],
+        vec!["Folders".to_owned(), folders.to_string()],
+    ];
+    Ok(vec![
+        Block::heading(1, path.file_name().unwrap_or_default().to_owned()),
+        Block::new(BlockKind::Table { rows, header: false }, Vec::new()),
+    ])
+}
+
 /// Pictures of pages and models are rendered to fit this box in the
 /// viewer, and a smaller one in the quick view.
 pub const RENDER_SIZE: (u32, u32) = (1600, 1600);

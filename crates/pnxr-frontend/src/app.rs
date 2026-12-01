@@ -41,7 +41,6 @@ mod diskwork;
 mod events;
 mod features;
 mod fkeys;
-mod generate;
 mod git_actions;
 mod install_command;
 mod keys;
@@ -1122,7 +1121,6 @@ impl App {
             Action::MultiRename => self.ask_multi_rename(targets, "[N][X]"),
             Action::AiRename if nothing => self.set_error("Nothing to rename"),
             Action::AiRename => self.ask_ai_rename(targets),
-            Action::GenerateFiles => self.generate_files(),
             Action::MakeDir => self.ask("New folder", "Name:", "", InputPurpose::MakeDir),
             Action::Delete | Action::DeleteForever if nothing => {
                 self.set_error("Nothing to delete")
@@ -1344,7 +1342,6 @@ impl App {
             Action::Choose => self.choose_now(),
             Action::MessageLog => self.open_message_log(),
             Action::InstallCommand => self.open_install_command(),
-            Action::AiProviders => self.open_ai_providers(),
             Action::QuitKeepFolder => {
                 // The shell stays where it was: nothing is written to --cwd-file.
                 self.cwd_file = None;
@@ -1448,9 +1445,6 @@ impl App {
                 Ok(destination) => drop(self.submit_job(JobKind::Move, paths, destination)),
                 Err(e) => self.set_error(e),
             },
-            purpose @ (InputPurpose::GenerateName
-            | InputPurpose::GenerateCount(_)
-            | InputPurpose::GenerateSize(..)) => self.generate_step(purpose, &text),
             InputPurpose::MakeDir => {
                 if text.is_empty() {
                     return;
@@ -2443,18 +2437,34 @@ impl App {
     fn update_quick_view(&mut self) {
         let Some(current) = &self.quick_view else { return };
         let panel = self.workspace.active();
-        let wanted =
-            panel.current_path().filter(|_| panel.current_entry().is_some_and(|e| !e.is_dir()));
+        let wanted = panel.current_path();
         if current.as_ref().map(|v| &v.path) == wanted.as_ref() {
             return;
         }
+        let is_dir = panel.current_entry().is_some_and(|e| e.is_dir());
         match wanted {
+            Some(path) if is_dir => {
+                self.quick_view = Some(Some(Viewer::new(path.clone(), true)));
+                self.load_folder_summary(path);
+            }
             Some(path) => {
                 self.quick_view = Some(Some(Viewer::new(path.clone(), true)));
                 self.load_file(path, true);
             }
             None => self.quick_view = Some(None),
         }
+    }
+
+    /// The quick view of a folder: counts its entries in the background, so
+    /// that the cursor stays fast on big or remote folders.
+    fn load_folder_summary(&mut self, path: VfsPath) {
+        let registry = self.context.registry.clone();
+        self.spawn_task(async move {
+            let result = crate::preview::folder_summary(&registry, &path).await.map(|blocks| {
+                (Arc::new(Vec::new()), false, crate::preview::Prepared::Rich(blocks))
+            });
+            AppEvent::Loaded { path, quick: true, result }
+        });
     }
 }
 

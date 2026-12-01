@@ -82,12 +82,6 @@ pub enum InputPurpose {
     MoveTo(Vec<VfsPath>),
     /// Create a folder with the typed name.
     MakeDir,
-    /// Generate random text files: the name is asked.
-    GenerateName,
-    /// Generate random text files: how many (the name is known).
-    GenerateCount(String),
-    /// Generate random text files: the size (name and number are known).
-    GenerateSize(String, u64),
     /// Rename this item.
     Rename(VfsPath),
     /// Multi-rename these files with the typed template.
