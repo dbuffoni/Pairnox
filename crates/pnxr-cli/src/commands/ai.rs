@@ -42,6 +42,9 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
         AiAction::Mask { description, paths, current, model, provider, json } => {
             engine::mask(context, &description, &paths, current, model, provider, json).await
         }
+        AiAction::Template { description, names, current, model, provider, json } => {
+            engine::template(context, &description, &names, current, model, provider, json).await
+        }
     }
 }
 
@@ -606,6 +609,87 @@ mod engine {
         }
         Err("Claude found no valid mask; try describing it differently".into())
     }
+
+    /// What Claude answers for the Multi-rename template.
+    #[derive(Deserialize)]
+    struct TemplateAnswer {
+        explanation: String,
+        template: String,
+    }
+
+    fn template_schema() -> Value {
+        let text = json!({ "type": "string" });
+        json!({
+            "type": "object",
+            "properties": { "explanation": text, "template": text },
+            "required": ["explanation", "template"],
+            "additionalProperties": false
+        })
+    }
+
+    /// `pnxr ai template`: Claude writes the Multi-rename template for the
+    /// description; it is checked (it must parse) and shown on the names.
+    pub async fn template(
+        context: &AppContext,
+        description: &str,
+        names: &[String],
+        current: Option<String>,
+        model: Option<String>,
+        provider: Option<String>,
+        as_json: bool,
+    ) -> CmdResult {
+        let client = connect(context, provider.as_deref(), model)?;
+        let shown = names.iter().take(200).cloned().collect::<Vec<_>>().join("\n");
+        let before = current
+            .map(|c| format!("\n\nThe template now is (change it as asked): {c}"))
+            .unwrap_or_default();
+        let mut messages = vec![json!({
+            "role": "user",
+            "content": format!("{description}{before}\n\n<names>\n{shown}\n</names>"),
+        })];
+        for _ in 0..3 {
+            let content = client.ask(TEMPLATE_PROMPT, &messages, template_schema()).await?;
+            let answer: TemplateAnswer = parse_answer(&content)?;
+            messages.push(json!({ "role": "assistant", "content": content }));
+            match pnxr_ops::NameTemplate::parse(&answer.template) {
+                Ok(parsed) => {
+                    let example = names.first().map(|name| {
+                        let item = pnxr_ops::Item { name, parent: "", date: "", is_dir: false };
+                        parsed.render(&item, 0, pnxr_ops::Counter::default())
+                    });
+                    if as_json {
+                        crate::out!(
+                            "{}",
+                            json!({ "explanation": answer.explanation, "template": answer.template })
+                        );
+                    } else {
+                        crate::out!("{}", answer.explanation.trim());
+                        crate::out!("{}", answer.template);
+                        if let (Some(before), Some(after)) = (names.first(), example) {
+                            crate::out!("{before} -> {after}");
+                        }
+                    }
+                    return Ok(ExitCode::SUCCESS);
+                }
+                Err(error) => messages.push(json!({
+                    "role": "user",
+                    "content": format!("This template is not valid: {error}. Fix it."),
+                })),
+            }
+        }
+        Err("Claude found no valid template; try describing it differently".into())
+    }
+
+    const TEMPLATE_PROMPT: &str = "You write the template of the Multi-rename form of Pairnox, \
+        a file manager: one line that gives the whole new name. Placeholders in braces: {name} \
+        (name without extension), {ext} (extension without the dot), {counter} or {counter:3} \
+        (counter, 3 digits), {date} (file date, 2026-12-01), {parent} (folder name); {{ and }} \
+        are literal braces. After the word, changes in order: lower, upper, title, \
+        `replace A with B` (literal text), `remove A`, `regex \"A\" with \"B\"` (regular \
+        expression, only when nothing simpler works). Text with spaces goes in quotes, or write \
+        `space`: {name replace space with _}. Typical: photo-{counter:3}.{ext lower}. Always \
+        keep the extension unless asked to change it. `explanation`: one short sentence, in the \
+        language of the request.";
 
     const MASK_PROMPT: &str = "You fill the Select by mask form of Pairnox, a file manager. \
         `action`: Select, Unselect or Keep only. `mask`: wildcard patterns separated by ; or , \

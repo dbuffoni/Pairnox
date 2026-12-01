@@ -119,6 +119,8 @@ impl ExportBundle {
                 merged.searches =
                     merge_by_name(&current.searches, merged.searches, |s| s.name.clone());
                 merged.masks = merge_by_name(&current.masks, merged.masks, |m| m.name.clone());
+                merged.templates =
+                    merge_by_name(&current.templates, merged.templates, |t| t.name.clone());
                 merged
             }
         }

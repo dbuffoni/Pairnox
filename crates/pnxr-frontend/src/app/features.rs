@@ -553,6 +553,9 @@ impl App {
         if let Some(handled) = self.saved_masks_key(dialog, press) {
             return Some(handled);
         }
+        if let Some(handled) = self.insert_list_key(dialog, press) {
+            return Some(handled);
+        }
         match &dialog.purpose {
             ChoosePurpose::Drives(drives) if key == Some(Key::F(2)) => {
                 match drives.get(dialog.cursor).filter(|d| d.saved) {
@@ -662,7 +665,6 @@ impl App {
                             | Action::DeleteForever
                             | Action::Pack
                             | Action::MultiRename
-                            | Action::AiRename
                     )
                 );
                 let action = action.filter(|_| acts_on_files)?;

@@ -79,7 +79,7 @@ impl App {
                 return Some(Overlay::Message(help));
             }
             FormEvent::Key(FormKey::Saved) => {
-                self.open_saved_masks(dialog.form);
+                self.open_saved_masks(dialog.form, FormPurpose::Mask);
                 return self.overlay.take();
             }
             FormEvent::Key(FormKey::Ai) => {
@@ -97,7 +97,7 @@ impl App {
                     "Save mask",
                     "Name for this mask:",
                     &initial,
-                    InputPurpose::SaveMask(Box::new(dialog.form)),
+                    InputPurpose::SaveMask(Box::new(dialog.form), Box::new(FormPurpose::Mask)),
                 )));
             }
             FormEvent::Submit => {

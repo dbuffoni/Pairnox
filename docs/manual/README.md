@@ -248,7 +248,7 @@ default; the destination can be edited before you confirm.
 | F6 | Move |
 | F2 | Rename |
 | Shift+F2 | Rename many files with a template ([below](#renaming-many-files)) |
-| F9, Files/Multi-rename with AI… | Describe the new names; Claude writes the rule ([below](#renaming-many-files)) |
+| Ctrl+A in Multi-rename | Describe the new names; the AI writes the template ([below](#renaming-many-files)) |
 | F7 | New folder |
 | F8 or Delete | Delete (to the recycle bin when there is one) |
 | Shift+F8 | Delete permanently |
@@ -302,43 +302,53 @@ into the panels does nothing, so a paste can never run a command.
 
 ### Renaming many files
 
-**Shift+F2** renames the selected files (or the one under the cursor) with a
-template. While you type it, the dialog previews the first new names as
-`old → new`, or says why the template cannot be used. The template is
-copied for each file, with these placeholders:
+**Shift+F2** renames the selected files (or the one under the cursor) with one
+readable template that gives the whole new name. The form shows the template,
+the counter (start and step), a **Changed only** box and, below, a preview of
+**every** new name, `old -> new`: changed parts first, unchanged files dimmed,
+conflicts in red with the reason. The template is copied for each file, with
+these placeholders in braces:
 
 | Placeholder | Becomes |
 |---|---|
-| `[N]` | the name without the extension |
-| `[N2-5]`, `[N3-]` | characters 2 to 5 of the name, or from the 3rd to the end |
-| `[E]` / `[X]` | the extension, without / with the dot |
-| `[C]` | a counter: 1, 2, 3… in the order of the panel |
-| `[P]` | the name of the folder the file is in |
-| `[[`, `]]` | a literal `[` or `]` |
+| `{name}` | the name without the extension |
+| `{ext}` | the extension, without the dot |
+| `{counter}`, `{counter:3}` | a counter: 1, 2, 3… in the order of the panel, padded to 3 digits |
+| `{date}` | the date of the file, `2026-12-01` |
+| `{parent}` | the name of the folder the file is in |
+| `{{`, `}}` | a literal `{` or `}` |
 
-So `photo_[C][X]` turns `a.jpg`, `b.jpg` into `photo_1.jpg`, `photo_2.jpg`,
-and `[P] - [N][X]` puts the folder name in front.
+After the word you can add changes, in order: `lower`, `upper`, `title`,
+`replace A with B` (plain text, no regular expressions to escape),
+`remove A`, and, for experts, `regex "A" with "B"` (`$1` groups). Text with
+spaces goes in quotes, or write `space`. For example
+`photo-{counter:3}.{ext lower}` gives `photo-001.jpg`,
+`{name replace IMG_ with photo-}.{ext}` turns `IMG_0001.JPG` into
+`photo-0001.JPG`, and `{name replace space with _}.{ext}` fixes spaces. A dot
+just before an empty `{ext}` is dropped.
 
-After the template you can add options, each one after ` | `: `lower`,
-`upper` or `title` (letter case), `s/old/new/` (replace text),
-`re/old/new/` (replace with a regular expression, `$1` groups), and
-`start=10`, `step=5`, `width=3` (how `[C]` counts and how many digits it
-has). For example `holiday-[C][X] | width=3 | lower` gives `holiday-001.jpg`.
-The dialog says how many names change, **Ctrl+O** lists ready-made rules and
-**F1** explains all of this.
+Typing **{** opens the list of placeholders and changes (type to filter, Enter
+inserts; `replace`, `remove` and `regex` ask for their text first). Tab moves
+to the preview, where Up and Down scroll and **Space** leaves a file out.
+**Ctrl+O** lists saved templates (a few ready-made ones, and yours: **Ctrl+S**
+saves the current one, F2 renames, Delete removes), and **F1** explains all of
+this. The old `[N]`/`[C]` syntax and its presets are gone; templates in
+settings written with them are not converted.
 
-Enter shows the full preview: every name that changes (the first 12, and
-how many more) and asks for confirmation; nothing is renamed before that.
-If a new name belongs to a file that is not part of the rename, the preview
-marks it `(already exists)` and nothing is renamed at all, so a rename never
-replaces a file or stops halfway. Swapping names (`a` ↔ `b`) and changing
-only the letter case are fine.
+Enter renames, unless a new name is empty, twice or belongs to a file that is
+not part of the rename: the preview marks it and nothing is renamed, so a
+rename never replaces a file or stops halfway. Swapping names (`a` ↔ `b`) and
+changing only the letter case are fine. **Ctrl+Z** takes the rename back, and
+**F9, Files/Undo last rename** does it only when the last thing was a
+Multi-rename.
 
-**F9, Files/Multi-rename with AI…** asks how the names should change, in
-your words ("date first, as YYYY-MM-DD"). Claude writes the rule (template,
-find and replace or regular expression, letter case, counter) from the file
-names only, using your Anthropic API key; the same preview then shows the
-rule and the new names before anything is renamed.
+**Ctrl+A** in the form asks the AI to write the template ("date first, as
+YYYY-MM-DD"). A small dialog of its own takes the request; with a template
+already written it offers **Refine** or **Clean and generate**, and the
+up and down arrows bring back earlier requests. Only up to 200 file names are
+sent. The answer fills the template, **Ctrl+U** puts the old one back, and
+nothing is renamed until you press Enter. There is no separate "Multi-rename
+with AI" command any more; a key you gave it now opens Multi-rename.
 
 On the command line, `pnxr rename` has every option of the rule (`--find`,
 `--replace`, `--regex`, `--case`, `--start`, `--step`, `--digits`);
@@ -1145,7 +1155,7 @@ on the settings screen (Ctrl+,).
 | F6 | Move |
 | F2 | Rename |
 | Shift+F2 | Multi-rename (with a preview) |
-| (F9 only) | Multi-rename with AI |
+| (F9 only) | Undo last rename |
 | F7 | New folder |
 | F8, Delete | Delete (to trash) |
 | Shift+F8, Shift+Delete | Delete permanently |

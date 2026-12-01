@@ -298,3 +298,33 @@ fn mask_forms_are_written_and_checked() {
     assert!(seen[0].1["messages"][0]["content"].as_str().unwrap().contains("c.txt"));
     assert!(seen[1].1["messages"][2]["content"].as_str().unwrap().contains("not valid"));
 }
+
+#[test]
+fn templates_are_written_and_checked() {
+    let answer =
+        |template: &str| json!({ "explanation": "Numbered photos.", "template": template });
+    let (url, seen) = fake_api(vec![answer("{nam}"), answer("photo-{counter:3}.{ext lower}")]);
+    let dir = TempDir::new().unwrap();
+    let output = pnxr(&dir, &url)
+        .args([
+            "ai",
+            "template",
+            "--json",
+            "--current",
+            "{name}.{ext}",
+            "number the photos",
+            "IMG_1.JPG",
+            "IMG_2.JPG",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let report: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(report["template"], "photo-{counter:3}.{ext lower}");
+    let seen = seen.lock().unwrap();
+    let first = seen[0].1["messages"][0]["content"].as_str().unwrap();
+    assert!(first.contains("IMG_2.JPG") && first.contains("{name}.{ext}"), "{first}");
+    assert!(seen[1].1["messages"][2]["content"].as_str().unwrap().contains("not valid"));
+}

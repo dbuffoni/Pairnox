@@ -166,9 +166,9 @@ counter) from the description and the file names (only the names are
 sent), Pairnox checks it on the files and sends errors back, and
 prints the rule as an `pnxr rename` command line with the new names (names
 that already belong to other files are marked; `--json` lists them as
-`conflicts`). It renames nothing. In the interfaces, F9, **Files/Multi-rename
-with AI…** shows the rule and the same preview as Ctrl+M, and renames after
-a confirmation (ADR 0024).
+`conflicts`). It renames nothing. `pnxr ai template "DESCRIPTION" NAMES...`
+writes the readable Multi-rename template (`photo-{counter:3}.{ext lower}`)
+the same way, and is what Ctrl+A in the Multi-rename form runs (ADR 0024).
 
 A passing test means the script ran without errors on sample files and the
 report shows what it changed; read the script before running it on files

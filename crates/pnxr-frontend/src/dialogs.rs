@@ -62,8 +62,26 @@ pub struct FormDialog {
 pub enum FormPurpose {
     /// Select, Unselect and Keep only by mask (SC-255).
     Mask,
+    /// Multi-rename of these items (SC-257).
+    Rename(Vec<VfsPath>),
+    /// The text a replace, remove or regular expression of a rename template
+    /// needs; the finished placeholder goes into the template.
+    TemplateText(Box<TemplateText>),
     /// The AI helper dialog (SC-253), for a target form.
     AiHelper(Box<AiHelper>),
+}
+
+/// The small prompt that finishes a `{name replace A with B}` placeholder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateText {
+    /// The rename form it goes into.
+    pub form: crate::form::Form,
+    /// The items being renamed.
+    pub paths: Vec<VfsPath>,
+    /// `name`, `ext`… the placeholder starts with.
+    pub source: String,
+    /// `replace`, `remove` or `regex`.
+    pub change: String,
 }
 
 /// What the AI helper fills.
@@ -71,6 +89,8 @@ pub enum FormPurpose {
 pub enum AiTarget {
     /// The Select by mask form.
     Mask(Box<crate::form::Form>),
+    /// The Multi-rename form, and the items it renames.
+    Rename(Box<crate::form::Form>, Vec<VfsPath>),
 }
 
 /// The state of the AI helper dialog.
@@ -120,9 +140,9 @@ pub enum S3Next {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputPurpose {
     /// The name to save the mask form's content under.
-    SaveMask(Box<crate::form::Form>),
+    SaveMask(Box<crate::form::Form>, Box<FormPurpose>),
     /// The new name of a saved mask (its place in the settings).
-    RenameMask(usize, Box<crate::form::Form>),
+    RenameMask(usize, Box<crate::form::Form>, Box<FormPurpose>),
     /// The address of a plugin repository to add.
     AddPluginRepo,
     /// The short name of the bottom bar button of the command with this id.
@@ -135,11 +155,6 @@ pub enum InputPurpose {
     MakeDir,
     /// Rename this item.
     Rename(VfsPath),
-    /// Multi-rename these files with the typed template.
-    MultiRename(Vec<VfsPath>),
-    /// Have Claude write the multi-rename rule for these items from the
-    /// typed description.
-    AiRename(Vec<VfsPath>),
     /// Open the typed location.
     GoTo,
     /// A new connection: first its location...
@@ -359,7 +374,6 @@ impl InputPurpose {
             InputPurpose::InstallServe => 10,
             InputPurpose::AiKey { .. } => 11,
             purpose if purpose.is_address() => 8,
-            InputPurpose::MultiRename(_) | InputPurpose::AiRename(_) => 8,
             _ => 1,
         }
     }
@@ -429,9 +443,6 @@ impl InputDialog {
     pub fn hint(&self) -> String {
         match &self.purpose {
             InputPurpose::PackInto(_) => crate::hints::question(&["Ctrl+O: more options"]),
-            InputPurpose::MultiRename(_) => {
-                crate::hints::question(&["Ctrl+O: ready-made", "F1: help"])
-            }
             InputPurpose::InstallServe => crate::hints::question(&["Ctrl+T: test", "F1: help"]),
             purpose if purpose.testable() => crate::hints::question(&["Ctrl+T: test"]),
             _ => crate::hints::question(&[]),
@@ -511,7 +522,7 @@ pub enum Forget {
     /// Every path in the basket.
     Basket,
     /// A saved mask, by its place in the settings (and the form to go back to).
-    Mask(usize, Box<crate::form::Form>),
+    Mask(usize, Box<crate::form::Form>, Box<FormPurpose>),
 }
 
 impl ConfirmDialog {
@@ -654,8 +665,11 @@ pub enum ChoosePurpose {
     /// Ready-made masks; the choice opens the selection question for
     /// `purpose` with the mask in it.
     SavedMasks {
-        /// The mask form it came from, to go back to.
+        /// The form it came from, to go back to.
         form: Box<crate::form::Form>,
+        /// What that form is for: the mask form (masks) or the rename form
+        /// (templates).
+        back: Box<FormPurpose>,
         /// What each shown row is.
         rows: Vec<MaskRow>,
     },
@@ -674,8 +688,16 @@ pub enum ChoosePurpose {
         /// The branch of each row.
         names: Vec<String>,
     },
-    /// The ready-made multi-rename rules; the files they are for.
-    RenamePresets(Vec<VfsPath>),
+    /// What `{` offers in the rename template: the form to go back to, the
+    /// items, and the rows of `renames::INSERTS` that are shown.
+    InsertPlaceholder {
+        /// The rename form.
+        form: Box<crate::form::Form>,
+        /// The items being renamed.
+        paths: Vec<VfsPath>,
+        /// Which inserts are shown.
+        rows: Vec<usize>,
+    },
     /// Checksum files to write for `sources` (relative to `base`), and, when
     /// the cursor is on a checksum file, to check it (the first row).
     Checksums {

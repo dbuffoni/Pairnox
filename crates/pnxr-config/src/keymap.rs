@@ -104,7 +104,7 @@ actions! {
     Move          = "files.move",           Files, true,  "Move",                     "Move", ["F6"];
     Rename        = "files.rename",         Files, true,  "Rename",                   "Rename", ["F2"];
     MultiRename   = "files.multi-rename",   Files, false, "Multi-rename…",            "MultiRen", ["Shift+F2"];
-    AiRename      = "files.ai-rename",      Files, false, "Multi-rename with AI…",    "AIRen", [];
+    UndoRename    = "files.undo-rename",    Files, false, "Undo last rename",         "UndoRen", [];
     MakeDir       = "files.mkdir",          Files, true,  "New folder",               "Mkdir", ["F7"];
     Delete        = "files.delete",         Files, true,  "Delete (to trash)",        "Delete", ["F8", "Delete"];
     DeleteForever = "files.delete-forever", Files, false, "Delete permanently",       "Erase", ["Shift+F8", "Shift+Delete"];
@@ -235,10 +235,10 @@ impl Action {
             }
             Action::Rename => "Renames the item under the cursor.",
             Action::MultiRename => {
-                "Renames many items at once with a template ([N] name, [E] extension, [C] counter...). The new names are shown live, and a full preview before anything changes."
+                "Renames many items at once with one template ({name}, {counter:3}, {name replace A with B}...). The new names are shown live for every file; Ctrl+A asks the AI to write the template."
             }
-            Action::AiRename => {
-                "Describe in words how the selected files should be renamed; the AI writes the rule and you see the preview before it is applied. Needs an Anthropic key."
+            Action::UndoRename => {
+                "Takes back the last Multi-rename, when nothing else was undone or renamed after it. Kept while the app is open."
             }
             Action::MakeDir => "Creates a new folder in the active panel.",
             Action::Delete => {
@@ -653,7 +653,11 @@ impl Default for Keymap {
 
 /// Commands that were removed: a settings file that still binds a key to
 /// one is not a mistake, so no warning is made.
-const RETIRED: &[&str] = &["view.folder-sizes", "app.ai-providers"];
+const RETIRED: &[&str] = &["view.folder-sizes", "app.ai-providers", "files.ai-rename"];
+
+/// Commands that became part of another one: a key given to the old id is
+/// given to the new one (Multi-rename with AI is Ctrl+A in Multi-rename).
+pub const MERGED_INTO: &[(&str, &str)] = &[("files.ai-rename", "files.multi-rename")];
 
 /// Commands that moved to a plugin: a key given to the old id is given to the
 /// plugin's command, and works once the plugin is installed (ADR 0060).
@@ -818,6 +822,21 @@ impl Keymap {
             }
         };
         rename(&mut keys);
+        // The keys of a merged command are added to the one it became part of.
+        for (old, new) in MERGED_INTO {
+            if let Some(list) = keys.remove(*old) {
+                let target = keys.entry((*new).to_owned()).or_insert_with(|| {
+                    Action::from_id(new)
+                        .map(|a| a.default_keys().iter().map(|k| (*k).to_owned()).collect())
+                        .unwrap_or_default()
+                });
+                for key in list {
+                    if !target.contains(&key) {
+                        target.push(key);
+                    }
+                }
+            }
+        }
         let mut fkeys = fkeys.clone();
         let mut labels = labels.clone();
         for (id, label) in default_labels {
@@ -1416,6 +1435,18 @@ mod tests {
         assert_eq!(keymap.extra_for(&chord("Ctrl+F10")), Some("plugin.tidy.run"));
         assert_eq!(keymap.bar_label(&chord("Ctrl+F10")).as_deref(), Some("Tidy"));
         assert_eq!(keymap.shortcuts_for_id("plugin.tidy.run"), [chord("Ctrl+K")]);
+    }
+
+    #[test]
+    fn keys_of_multi_rename_with_ai_open_multi_rename_and_keep_its_own() {
+        let (keymap, warnings) = built(&[("files.ai-rename", &["Ctrl+Alt+R"])], &[], &[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(keymap.action_for(&chord("Ctrl+Alt+R")), Some(Action::MultiRename));
+        assert_eq!(
+            keymap.action_for(&chord("Shift+F2")),
+            Some(Action::MultiRename),
+            "its own key stays"
+        );
     }
 
     #[test]

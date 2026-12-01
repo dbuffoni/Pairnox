@@ -6,7 +6,7 @@
 use super::*;
 use crate::dialogs::{AiHelper, AiTarget, FormDialog, FormPurpose};
 use crate::form::{Control, Form, FormEvent};
-use crate::masks::AiMask;
+use crate::masks::{AiAnswer, AiMask, AiTemplate};
 use pnxr_config::AppPaths;
 use std::sync::Mutex;
 
@@ -16,13 +16,38 @@ impl App {
     /// Ctrl+A in the mask form: the AI helper for it (the providers or the
     /// key come first when there is none).
     pub(super) fn open_ai_for_mask(&mut self, form: Form) {
-        if !self.ai_ready(AiThen::MaskForm(Box::new(form.clone()))) {
+        self.open_ai(AiTarget::Mask(Box::new(form)));
+    }
+
+    /// Ctrl+A in the Multi-rename form.
+    pub(super) fn open_ai_for_rename(&mut self, form: Form, paths: Vec<VfsPath>) {
+        self.open_ai(AiTarget::Rename(Box::new(form), paths));
+    }
+
+    fn open_ai(&mut self, target: AiTarget) {
+        if !self.ai_ready(AiThen::Helper(Box::new(target.clone()))) {
             return;
         }
-        let has_content = Self::mask_has_content(&form);
-        let helper =
-            AiHelper { target: AiTarget::Mask(Box::new(form)), asking: None, history: None };
-        self.show_ai_helper(helper, "Select by mask with AI", has_content, "");
+        let (title, has_content) = match &target {
+            AiTarget::Mask(form) => ("Select by mask with AI", Self::mask_has_content(form)),
+            AiTarget::Rename(form, _) => {
+                ("Multi-rename with AI", form.value("template") != "{name}.{ext}")
+            }
+        };
+        let helper = AiHelper { target, asking: None, history: None };
+        self.show_ai_helper(helper, title, has_content, "");
+    }
+
+    /// The form the helper was opened from, to go back to.
+    fn helper_back(target: AiTarget) -> Overlay {
+        match target {
+            AiTarget::Mask(form) => {
+                Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Mask })
+            }
+            AiTarget::Rename(form, paths) => {
+                Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Rename(paths) })
+            }
+        }
     }
 
     fn mask_has_content(form: &Form) -> bool {
@@ -70,11 +95,7 @@ impl App {
         press: KeyPress,
     ) -> Option<Overlay> {
         let key = press.plain();
-        let back = |helper: AiHelper| match helper.target {
-            AiTarget::Mask(form) => {
-                Some(Overlay::Form(FormDialog { form: *form, purpose: FormPurpose::Mask }))
-            }
-        };
+        let back = |helper: AiHelper| Some(Self::helper_back(helper.target));
         // While it asks, only Esc does anything: the answer is dropped.
         if helper.asking.is_some() {
             if key == Some(Key::Esc) {
@@ -144,22 +165,43 @@ impl App {
         helper.asking = Some(token);
         helper.history = None;
         dialog.form.set_line("status", "asking…    Esc: cancel");
-        let AiTarget::Mask(target) = &helper.target;
         let refine = dialog.form.control("mode").is_none_or(|c| c.value() == "Refine");
-        let mut args = vec!["ai".to_owned(), "mask".to_owned(), "--json".to_owned()];
-        if refine {
-            args.extend(["--current".to_owned(), Self::mask_json(target)]);
+        let mut args = vec!["ai".to_owned()];
+        let names: Vec<String>;
+        let kind;
+        match &helper.target {
+            AiTarget::Mask(target) => {
+                kind = "mask";
+                args.extend(["mask".to_owned(), "--json".to_owned()]);
+                if refine {
+                    args.extend(["--current".to_owned(), Self::mask_json(target)]);
+                }
+                args.push(request);
+                names = self
+                    .workspace
+                    .active()
+                    .entries()
+                    .iter()
+                    .filter(|e| e.name != "..")
+                    .take(1000)
+                    .map(|e| e.name.clone())
+                    .collect();
+            }
+            AiTarget::Rename(target, paths) => {
+                kind = "template";
+                args.extend(["template".to_owned(), "--json".to_owned()]);
+                if refine {
+                    args.extend(["--current".to_owned(), target.value("template")]);
+                }
+                args.push(request);
+                // Up to 200 names, spread over the list.
+                let all: Vec<String> =
+                    paths.iter().map(|p| p.file_name().unwrap_or_default().to_owned()).collect();
+                let step = all.len().div_ceil(200).max(1);
+                names = all.into_iter().step_by(step).collect();
+            }
         }
-        args.push(request);
-        args.extend(
-            self.workspace
-                .active()
-                .entries()
-                .iter()
-                .filter(|e| e.name != "..")
-                .take(1000)
-                .map(|e| e.name.clone()),
-        );
+        args.extend(names);
         let paths = self.context.paths.clone();
         self.spawn_task(async move {
             let printed = Arc::new(Mutex::new(String::new()));
@@ -168,10 +210,14 @@ impl App {
                 Arc::new(move |line| sink.lock().unwrap_or_else(|e| e.into_inner()).push_str(line));
             let result = run_pnxr_ai(args, &paths, output).await.and_then(|()| {
                 let text = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                serde_json::from_str::<AiMask>(&text)
-                    .map_err(|e| format!("unexpected answer from pnxr: {e}"))
+                let wrong = |e: serde_json::Error| format!("unexpected answer from pnxr: {e}");
+                if kind == "mask" {
+                    serde_json::from_str::<AiMask>(&text).map(AiAnswer::Mask).map_err(wrong)
+                } else {
+                    serde_json::from_str::<AiTemplate>(&text).map(AiAnswer::Template).map_err(wrong)
+                }
             });
-            AppEvent::AiMaskDone { token, result }
+            AppEvent::AiHelperDone { token, result }
         });
         Some(Overlay::Form(FormDialog {
             purpose: FormPurpose::AiHelper(Box::new(helper)),
@@ -180,7 +226,7 @@ impl App {
     }
 
     /// The AI answered (or failed): fill the form it came from, or show why.
-    pub(super) fn ai_mask_done(&mut self, token: u64, result: Result<AiMask, String>) {
+    pub(super) fn ai_helper_done(&mut self, token: u64, result: Result<AiAnswer, String>) {
         let asked = matches!(
             &self.overlay,
             Some(Overlay::Form(FormDialog { purpose: FormPurpose::AiHelper(h), .. })) if h.asking == Some(token)
@@ -195,9 +241,8 @@ impl App {
             return;
         };
         let mut helper = *helper;
-        match result {
-            Ok(answer) => {
-                let AiTarget::Mask(target) = helper.target;
+        match (result, helper.target.clone()) {
+            (Ok(AiAnswer::Mask(answer)), AiTarget::Mask(target)) => {
                 let mut target = *target;
                 target.remember_for_undo();
                 target.set_option("action", &answer.action);
@@ -209,7 +254,21 @@ impl App {
                 self.show_mask_form(target);
                 self.set_status(format!("AI: {}", answer.explanation.trim()));
             }
-            Err(error) => {
+            (Ok(AiAnswer::Template(answer)), AiTarget::Rename(target, paths)) => {
+                let mut target = *target;
+                target.remember_for_undo();
+                target.set_text("template", &answer.template);
+                self.show_rename_form(target, paths);
+                self.set_status(format!("AI: {}", answer.explanation.trim()));
+            }
+            (Ok(_), _) => {
+                helper.asking = None;
+                self.overlay = Some(Overlay::Form(FormDialog {
+                    form,
+                    purpose: FormPurpose::AiHelper(Box::new(helper)),
+                }));
+            }
+            (Err(error), _) => {
                 helper.asking = None;
                 let mut form = form;
                 form.set_line("status", "");

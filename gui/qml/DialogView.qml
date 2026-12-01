@@ -595,8 +595,8 @@ Item {
                             model: modelData
                             delegate: RowLayout {
                                 readonly property var ctl: modelData
-                                readonly property bool stretchy: ctl.kind === "text" || ctl.kind === "password"
-                                                                 || ctl.kind === "multi" || ctl.kind === "readonly"
+                                readonly property bool stretchy: ctl.width === 0 && (ctl.kind === "text"
+                                    || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly")
                                 Layout.fillWidth: stretchy
                                 spacing: 6
                                 Label {
@@ -636,7 +636,8 @@ Item {
                                 // Text, password and multi-line fields.
                                 Rectangle {
                                     visible: ctl.kind === "text" || ctl.kind === "password" || ctl.kind === "multi"
-                                    Layout.fillWidth: true
+                                    Layout.fillWidth: ctl.width === 0
+                                    Layout.preferredWidth: ctl.width > 0 ? (ctl.width + 1) * dialogs.theme.rowHeight * 0.6 : -1
                                     implicitHeight: (ctl.kind === "multi" ? 6 : 1) * dialogs.theme.rowHeight + 6
                                     color: palette.base
                                     border.color: ctl.error !== "" ? "#d04040"
@@ -676,6 +677,47 @@ Item {
                                     text: ctl.text
                                     color: dialogs.theme.dim
                                 }
+                            }
+                        }
+                    }
+                    // Rows of a list (a preview): the one under the cursor
+                    // marked, dim rows unchanged or left out, red ones wrong.
+                    Repeater {
+                        model: modelData
+                        delegate: ColumnLayout {
+                            readonly property var ctl: modelData
+                            visible: ctl.kind === "list"
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Label {
+                                visible: ctl.more_above > 0
+                                text: "\u2026 " + ctl.more_above + " above"
+                                color: dialogs.theme.dim
+                            }
+                            Repeater {
+                                model: ctl.lines
+                                delegate: Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: lineText.implicitHeight + 2
+                                    color: modelData.selected ? palette.highlight : "transparent"
+                                    Text {
+                                        id: lineText
+                                        x: 4
+                                        text: modelData.text
+                                        font: dialogs.theme.fixedFont
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        width: parent.width - 8
+                                        color: modelData.selected ? palette.highlightedText
+                                               : modelData.tone === "dim" ? dialogs.theme.dim
+                                               : modelData.tone === "bad" ? "#d04040" : palette.text
+                                    }
+                                }
+                            }
+                            Label {
+                                visible: ctl.more_below > 0
+                                text: "\u2026 " + ctl.more_below + " below"
+                                color: dialogs.theme.dim
                             }
                         }
                     }

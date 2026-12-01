@@ -33,7 +33,35 @@ pub enum Kind {
     ReadOnly,
     /// Several lines (a script).
     Multi,
+    /// Rows to look at (a preview): Up and Down move, Space leaves a row
+    /// out.
+    List,
 }
+
+/// How a row of a [`Kind::List`] is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    /// As usual.
+    #[default]
+    Normal,
+    /// Nothing changes here.
+    Dim,
+    /// Something is wrong here.
+    Bad,
+}
+
+/// One row of a [`Kind::List`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRow {
+    /// What it says.
+    pub text: String,
+    /// How it is drawn.
+    pub tone: Tone,
+}
+
+/// How many rows of a list are shown at once.
+pub const LIST_ROWS: usize = 8;
 
 /// One control of a form.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +88,16 @@ pub struct Control {
     pub show_if: Option<(&'static str, String)>,
     /// What is wrong with it, shown next to it.
     pub error: Option<String>,
+    /// The rows of a list.
+    pub rows: Vec<ListRow>,
+    /// The row the cursor is on, in a list.
+    pub selected: usize,
+    /// Columns of a text field that does not stretch (0: it takes the room).
+    pub width: usize,
+    /// What each row of a list stands for (its place among all the items).
+    pub ids: Vec<usize>,
+    /// The items of a list the user left out (by place among all the items).
+    pub left_out: Vec<bool>,
 }
 
 impl Control {
@@ -75,6 +113,11 @@ impl Control {
             tab: 0,
             show_if: None,
             error: None,
+            rows: Vec::new(),
+            selected: 0,
+            width: 0,
+            ids: Vec::new(),
+            left_out: Vec::new(),
         }
     }
 
@@ -107,6 +150,17 @@ impl Control {
     /// A multi-line text.
     pub fn multi(id: &'static str, label: &str, text: &str) -> Self {
         Control { field: TextField::new(text), ..Control::new(id, label, Kind::Multi) }
+    }
+
+    /// A list of rows (the rows come with [`Form::set_rows`]).
+    pub fn list(id: &'static str, label: &str) -> Self {
+        Control::new(id, label, Kind::List)
+    }
+
+    /// A text field of `columns` characters that does not stretch.
+    pub fn width(mut self, columns: usize) -> Self {
+        self.width = columns;
+        self
     }
 
     /// Shares a line with the controls of the same `row`.
@@ -217,6 +271,8 @@ pub struct Form {
     pub keys: Vec<FormKey>,
     /// How the form was before an AI filled it: Ctrl+U goes back to it.
     pub undo: Option<Box<Form>>,
+    /// Hint parts a form adds to the declared keys (`{: insert`).
+    pub extra: Vec<&'static str>,
 }
 
 impl Form {
@@ -231,6 +287,7 @@ impl Form {
             tab: 0,
             keys: Vec::new(),
             undo: None,
+            extra: Vec::new(),
         };
         form.focus = form.focusable().first().copied().unwrap_or(0);
         form
@@ -350,6 +407,12 @@ impl Form {
         self.focus = shown[next];
     }
 
+    /// Adds hint parts (`{: insert`) for keys the caller handles itself.
+    pub fn with_extra(mut self, parts: &[&'static str]) -> Self {
+        self.extra = parts.to_vec();
+        self
+    }
+
     /// Changes tab by `step` (a form with tabs only).
     pub fn move_tab(&mut self, step: isize) {
         if self.tabs.len() > 1 {
@@ -383,6 +446,7 @@ impl Form {
             Kind::Check => "Space: flip",
             Kind::Option(_) => "←/→: option",
             Kind::Multi => "Up/Down: line",
+            Kind::List => "Space: leave out",
             _ => return None,
         })
     }
@@ -395,6 +459,7 @@ impl Form {
             .filter(|k| self.keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some()))
             .map(FormKey::hint)
             .collect();
+        extra.extend(self.extra.iter().copied());
         if self.tabs.len() > 1 {
             extra.push("Ctrl+PgUp/PgDn: tab");
         }
@@ -470,8 +535,48 @@ impl Form {
                 FormEvent::Changed
             }
             Kind::Text | Kind::Password | Kind::Multi => self.edit(press),
+            Kind::List => self.list_key(press),
             _ => FormEvent::None,
         }
+    }
+
+    fn list_key(&mut self, press: &KeyPress) -> FormEvent {
+        let c = &mut self.controls[self.focus];
+        let last = c.rows.len().saturating_sub(1);
+        match press.plain() {
+            Some(Key::Up) => c.selected = c.selected.saturating_sub(1),
+            Some(Key::Down) => c.selected = (c.selected + 1).min(last),
+            Some(Key::PageUp) => c.selected = c.selected.saturating_sub(LIST_ROWS),
+            Some(Key::PageDown) => c.selected = (c.selected + LIST_ROWS).min(last),
+            Some(Key::Home) => c.selected = 0,
+            Some(Key::End) => c.selected = last,
+            Some(Key::Space) => {
+                if let Some(&item) = c.ids.get(c.selected)
+                    && item < c.left_out.len()
+                {
+                    c.left_out[item] = !c.left_out[item];
+                    return FormEvent::Changed;
+                }
+            }
+            _ => {}
+        }
+        FormEvent::None
+    }
+
+    /// Gives the list `id` its rows, `ids` saying which of the `total` items
+    /// each one is (what the user left out stays left out).
+    pub fn set_rows(&mut self, id: &str, rows: Vec<ListRow>, ids: Vec<usize>, total: usize) {
+        if let Some(c) = self.control_mut(id) {
+            c.left_out.resize(total, false);
+            c.ids = ids;
+            c.selected = c.selected.min(rows.len().saturating_sub(1));
+            c.rows = rows;
+        }
+    }
+
+    /// The positions of the rows of the list `id` that were left out.
+    pub fn left_out(&self, id: &str) -> Vec<bool> {
+        self.control(id).map(|c| c.left_out.clone()).unwrap_or_default()
     }
 
     fn edit(&mut self, press: &KeyPress) -> FormEvent {
@@ -514,6 +619,27 @@ impl Form {
             Kind::Check => ("check", String::new(), Vec::new()),
             Kind::ReadOnly => ("readonly", c.field.text().to_owned(), Vec::new()),
             Kind::Multi => ("multi", c.field.text().to_owned(), Vec::new()),
+            Kind::List => ("list", String::new(), Vec::new()),
+        };
+        let top = c.selected.saturating_sub(LIST_ROWS - 1);
+        let lines = if c.kind == Kind::List {
+            c.rows
+                .iter()
+                .enumerate()
+                .skip(top)
+                .take(LIST_ROWS)
+                .map(|(n, row)| LineView {
+                    text: row.text.clone(),
+                    tone: if c.ids.get(n).is_some_and(|&item| c.left_out.get(item) == Some(&true)) {
+                        Tone::Dim
+                    } else {
+                        row.tone
+                    },
+                    selected: n == c.selected && i == self.focus,
+                })
+                .collect()
+        } else {
+            Vec::new()
         };
         ControlView {
             id: c.id.to_owned(),
@@ -525,6 +651,14 @@ impl Form {
             options,
             focused: i == self.focus,
             error: c.error.clone().unwrap_or_default(),
+            width: c.width,
+            lines,
+            more_above: top,
+            more_below: if c.kind == Kind::List {
+                c.rows.len().saturating_sub(top + LIST_ROWS)
+            } else {
+                0
+            },
         }
     }
 }
@@ -563,7 +697,7 @@ pub struct ControlView {
     pub id: String,
     /// Text in front of it.
     pub label: String,
-    /// `text`, `password`, `option`, `check`, `readonly` or `multi`.
+    /// `text`, `password`, `option`, `check`, `readonly`, `multi` or `list`.
     pub kind: String,
     /// What it shows (dots for a password).
     pub text: String,
@@ -577,6 +711,25 @@ pub struct ControlView {
     pub focused: bool,
     /// What is wrong with it, empty when nothing.
     pub error: String,
+    /// Columns of a text field that does not stretch (0: it stretches).
+    pub width: usize,
+    /// The rows of a list that show now.
+    pub lines: Vec<LineView>,
+    /// Rows of the list above and below the ones shown.
+    pub more_above: usize,
+    /// See `more_above`.
+    pub more_below: usize,
+}
+
+/// One row of a list as a window or the terminal draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LineView {
+    /// The text.
+    pub text: String,
+    /// `normal`, `dim` or `bad`.
+    pub tone: Tone,
+    /// The cursor is on this row.
+    pub selected: bool,
 }
 
 /// A form as a window or the terminal draws it.
@@ -597,6 +750,37 @@ pub struct FormView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_moves_with_the_arrows_and_leaves_rows_out_with_space() {
+        let mut f = Form::new("t", "go", vec![Control::list("l", "")]);
+        let rows =
+            (0..20).map(|i| ListRow { text: format!("row {i}"), tone: Tone::Normal }).collect();
+        f.set_rows("l", rows, (0..20).collect(), 20);
+        let view = f.view();
+        let list = &view.rows[0][0];
+        assert_eq!((list.lines.len(), list.more_below), (LIST_ROWS, 20 - LIST_ROWS));
+        assert!(list.lines[0].selected);
+        f.key(&KeyPress::key(Key::Down));
+        assert_eq!(f.key(&KeyPress::key(Key::Space)), FormEvent::Changed);
+        assert!(f.left_out("l")[1] && !f.left_out("l")[0]);
+        assert_eq!(f.view().rows[0][0].lines[1].tone, Tone::Dim);
+        // The window follows the cursor.
+        f.key(&KeyPress::key(Key::End));
+        let view = f.view();
+        let list = &view.rows[0][0];
+        assert_eq!(list.lines.last().map(|l| l.text.as_str()), Some("row 19"));
+        assert_eq!(list.more_above, 20 - LIST_ROWS);
+        // New rows keep what was left out.
+        f.set_rows(
+            "l",
+            vec![ListRow { text: "x".into(), tone: Tone::Normal }; 20].clone(),
+            (0..20).collect(),
+            20,
+        );
+        assert!(f.left_out("l")[1]);
+        assert_eq!(f.control("l").unwrap().selected, 19);
+    }
 
     fn mask_form() -> Form {
         Form::new(

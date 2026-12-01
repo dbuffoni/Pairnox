@@ -699,6 +699,26 @@ pub enum AiAction {
         #[arg(long)]
         json: bool,
     },
+    /// Have Claude write the Multi-rename template (`{name}.{ext lower}`)
+    /// for a description, checked on the file names.
+    Template {
+        /// How the names should change, in any language.
+        description: String,
+        /// Some of the names to rename (only names are sent).
+        names: Vec<String>,
+        /// The template as it is now (sent to be refined); absent: start anew.
+        #[arg(long, value_name = "TEMPLATE")]
+        current: Option<String>,
+        /// The model (the provider's own when absent).
+        #[arg(long)]
+        model: Option<String>,
+        /// The AI provider (the default one of Settings when absent).
+        #[arg(long, value_name = "NAME")]
+        provider: Option<String>,
+        /// Print the answer as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Save the API key of a provider (read from standard input) for
     /// `pnxr ai`; Anthropic unless `--provider` says otherwise.
     Key {

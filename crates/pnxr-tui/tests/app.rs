@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use pnxr_app::AppContext;
 use pnxr_config::{Action, AppPaths, Key};
+use pnxr_frontend::masks::AiAnswer;
 use pnxr_ops::ConflictPolicy;
 use pnxr_panel::SideId;
 use pnxr_tui::{App, AppEvent, KeyPress, Overlay, draw};
@@ -263,79 +264,158 @@ async fn rename_in_place() {
 }
 
 #[tokio::test]
-async fn multi_rename_previews_then_renames() {
+async fn multi_rename_previews_then_renames_and_undoes() {
     let mut h = Harness::new().await;
     h.key("+");
     h.type_text("*.txt");
     h.key("Enter");
     h.key("Shift+F2");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("template dialog") };
-    assert_eq!(dialog.preview, ["  (no name changes)"]);
+    let screen = h.screen();
+    assert!(screen.contains("Multi-rename") && screen.contains("Template"), "{screen}");
+    assert!(screen.contains("0 change, 2 unchanged"), "{screen}");
+    save_screen("form-rename", &screen);
+    // A pasted template: its braces are text.
     h.key("Ctrl+U");
-    h.type_text("file[C][X]");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("template dialog") };
-    assert!(dialog.preview.iter().any(|l| l.contains("a.txt → file1.txt")), "{:?}", dialog.preview);
-    assert!(h.screen().contains("a.txt → file1.txt"), "the preview is drawn");
+    h.app.paste("file{counter}.{ext}");
+    let screen = h.screen();
+    assert!(
+        screen.contains("a.txt -> file1.txt") && screen.contains("notes.txt -> file2.txt"),
+        "{screen}"
+    );
+    assert!(screen.contains("2 change"), "{screen}");
+    save_screen("form-rename-preview", &screen);
     h.key("Enter");
     h.settle().await;
-    let Some(Overlay::Confirm(dialog)) = h.app.overlay() else { panic!("preview") };
-    assert!(dialog.lines.iter().any(|l| l.contains("a.txt → file1.txt")), "{:?}", dialog.lines);
-    h.key("Enter");
+    assert!(h.path("left/file1.txt").exists() && h.path("left/file2.txt").exists());
+    // Undo last rename takes it back; a second time there is nothing.
+    h.app.perform(Action::UndoRename);
     h.settle().await;
-    assert!(h.path("left/file1.txt").exists());
-    assert!(h.path("left/file2.txt").exists());
+    assert!(h.path("left/a.txt").exists() && h.path("left/notes.txt").exists());
+    assert!(!h.path("left/file1.txt").exists());
+    h.app.perform(Action::UndoRename);
+    assert!(h.status().contains("No Multi-rename to undo"), "{}", h.status());
 }
 
 #[tokio::test]
-async fn multi_rename_has_options_presets_and_help() {
+async fn multi_rename_insert_list_replace_prompt_and_help() {
     let mut h = Harness::new().await;
     h.key("+");
     h.type_text("*.txt");
     h.key("Enter");
     h.key("Shift+F2");
-    h.type_text("doc-[C][X] | width=3 | upper");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
-    assert!(dialog.hint().contains("Ctrl+O: ready-made    F1: help"), "{}", dialog.hint());
-    assert!(dialog.preview[0].contains("2 of 2 names change"), "{:?}", dialog.preview);
+    h.key("Ctrl+U");
+    // `{` opens the list, typing filters it, Enter inserts.
+    h.key("{");
+    let screen = h.screen();
     assert!(
-        dialog.preview.iter().any(|l| l.contains("a.txt → DOC-001.TXT")),
-        "{:?}",
-        dialog.preview
+        screen.contains("Insert in the template") && screen.contains("original name"),
+        "{screen}"
     );
-    h.type_text("[N] | bogus");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
-    assert!(dialog.preview[0].contains("Unknown option"), "{:?}", dialog.preview);
+    save_screen("form-rename-insert", &screen);
+    h.type_text("counter");
+    h.key("Enter");
+    assert!(h.screen().contains("{counter:3}"), "{}", h.screen());
+    // replace asks for the text and inserts the finished placeholder.
+    h.key("Ctrl+U");
+    h.key("{");
+    h.type_text("replace");
+    h.key("Enter");
+    assert!(h.screen().contains("Replace text"), "{}", h.screen());
+    h.type_text("a");
+    h.key("Tab");
+    h.type_text("b");
+    h.key("Enter");
+    let screen = h.screen();
+    assert!(screen.contains("{name replace a with b}"), "{screen}");
+    assert!(screen.contains("a.txt -> b"), "{screen}");
+    // Esc in the insert list changes nothing.
+    h.key("{");
+    h.key("Esc");
+    assert!(h.screen().contains("{name replace a with b}"));
+    // A mistake is shown under the field and nothing is renamed.
+    h.key("Ctrl+U");
+    h.app.paste("{nam}");
+    assert!(h.screen().contains("Unknown {nam}"), "{}", h.screen());
+    h.key("Enter");
+    assert!(h.path("left/a.txt").exists());
     h.key("F1");
     assert!(h.screen().contains("Rename many files"));
-    h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))), "help returns to the question");
-    h.key("Ctrl+O");
-    assert!(h.screen().contains("Ready-made rename rules"));
-    h.key("Down");
-    h.key("Down");
-    h.key("Enter");
-    let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("dialog") };
-    assert_eq!(dialog.field.text(), "[C][X] | width=3");
+    h.key("Esc");
+    assert!(h.screen().contains("Multi-rename") && h.screen().contains("Template"));
 }
 
 #[tokio::test]
-async fn multi_rename_shows_names_that_exist_and_renames_nothing() {
+async fn multi_rename_marks_conflicts_and_leaves_files_out() {
     let mut h = Harness::new().await;
-    h.focus("a.txt");
+    h.key("+");
+    h.type_text("*.txt");
+    h.key("Enter");
     h.key("Shift+F2");
     h.key("Ctrl+U");
-    // "docs" is a folder next to the file.
-    h.type_text("docs");
+    // "docs" is a folder next to the files, and both would get one name.
+    h.app.paste("docs");
+    let screen = h.screen();
+    assert!(screen.contains("2 conflict") && screen.contains("twice"), "{screen}");
+    save_screen("form-rename-conflict", &screen);
+    h.key("Enter");
+    assert!(h.path("left/a.txt").exists() && h.path("left/notes.txt").exists(), "nothing renamed");
+    // A name that is free: leave one file out with Space on its row.
+    h.key("Ctrl+U");
+    h.app.paste("x-{name}.{ext}");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Space");
+    let screen = h.screen();
+    assert!(screen.contains("(left out)") && screen.contains("1 change"), "{screen}");
     h.key("Enter");
     h.settle().await;
-    let Some(Overlay::Message(dialog)) = h.app.overlay() else { panic!("conflict preview") };
-    assert!(
-        dialog.lines.iter().any(|l| l.ends_with("→ docs  (already exists)")),
-        "{:?}",
-        dialog.lines
-    );
+    assert!(h.path("left/x-notes.txt").exists() && h.path("left/a.txt").exists());
+}
+
+#[tokio::test]
+async fn multi_rename_saved_templates_and_changed_only() {
+    let mut h = Harness::new().await;
+    h.key("+");
+    h.type_text("*.txt");
+    h.key("Enter");
+    h.key("Shift+F2");
+    h.key("Ctrl+U");
+    h.app.paste("{name upper}.{ext}");
+    h.key("Ctrl+S");
+    h.type_text("Shout");
+    h.key("Enter");
+    let screen = h.screen();
+    assert!(screen.contains("Saved templates") && screen.contains("Shout"), "{screen}");
+    save_screen("form-rename-saved", &screen);
+    assert_eq!(h.app.context().config.templates.len(), 1);
     h.key("Esc");
-    assert!(h.path("left/a.txt").exists(), "nothing renamed");
+    h.key("Ctrl+U");
+    h.app.paste("{name}.{ext}");
+    // Ready-made ones come first; the saved one is last.
+    h.key("Ctrl+O");
+    assert!(h.screen().contains("Numbered photos"), "{}", h.screen());
+    h.key("Down");
+    h.key("Down");
+    h.key("Down");
+    h.key("Down");
+    h.key("Down");
+    h.key("Down");
+    h.key("Enter");
+    assert!(h.screen().contains("{name upper}.{ext}"), "{}", h.screen());
+    // Changed only hides what stays as it is.
+    h.key("Ctrl+U");
+    h.app.paste("{name}.{ext}");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Space");
+    assert!(
+        h.screen().contains("[x] Changed only") && !h.screen().contains("(unchanged)"),
+        "{}",
+        h.screen()
+    );
 }
 
 #[tokio::test]
@@ -4453,14 +4533,20 @@ async fn ctrl_a_in_the_mask_form_opens_the_ai_helper_and_fills_the_form() {
     // Esc cancels; an answer arriving later is dropped.
     h.key("Esc");
     assert!(h.screen().contains("Select by mask") && !h.screen().contains("with AI"));
-    h.app.handle_event(AppEvent::AiMaskDone { token: 1, result: Ok(ai_answer("*.txt", "Select")) });
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 1,
+        result: Ok(AiAnswer::Mask(ai_answer("*.txt", "Select"))),
+    });
     assert!(!h.screen().contains("*.txt"), "{}", h.screen());
     // Ask again and let the answer come.
     h.key("Ctrl+A");
     h.key("Up");
     assert!(h.screen().contains("all the text files"), "{}", h.screen());
     h.key("Enter");
-    h.app.handle_event(AppEvent::AiMaskDone { token: 2, result: Ok(ai_answer("*.txt", "Select")) });
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 2,
+        result: Ok(AiAnswer::Mask(ai_answer("*.txt", "Select"))),
+    });
     let screen = h.screen();
     assert!(screen.contains("Select by mask") && !screen.contains("with AI"), "{screen}");
     assert!(screen.contains("*.txt") && screen.contains("2 of 2 match"), "{screen}");
@@ -4487,7 +4573,7 @@ async fn the_ai_helper_refines_a_filled_form_and_shows_errors() {
     h.key("Tab");
     h.type_text("the notes");
     h.key("Enter");
-    h.app.handle_event(AppEvent::AiMaskDone {
+    h.app.handle_event(AppEvent::AiHelperDone {
         token: 1,
         result: Err("the AI is not reachable".into()),
     });
@@ -4496,4 +4582,40 @@ async fn the_ai_helper_refines_a_filled_form_and_shows_errors() {
     save_screen("form-ai-helper-error", &screen);
     h.key("Esc");
     assert!(h.screen().contains("*.md"), "{}", h.screen());
+}
+
+#[tokio::test]
+async fn ctrl_a_in_multi_rename_asks_the_ai_for_the_template() {
+    let mut h = with_ai_key().await;
+    h.key("+");
+    h.type_text("*.txt");
+    h.key("Enter");
+    h.key("Shift+F2");
+    h.key("Ctrl+A");
+    let screen = h.screen();
+    assert!(screen.contains("Multi-rename with AI") && screen.contains("Ask"), "{screen}");
+    // The template is still the default: no Mode, only the request.
+    assert!(!screen.contains("Clean and generate"), "{screen}");
+    save_screen("form-rename-ai-helper", &screen);
+    h.type_text("number them like photos");
+    h.key("Enter");
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 1,
+        result: Ok(AiAnswer::Template(pnxr_frontend::masks::AiTemplate {
+            explanation: "Numbered photos.".into(),
+            template: "photo-{counter:3}.{ext lower}".into(),
+        })),
+    });
+    let screen = h.screen();
+    assert!(screen.contains("Template") && !screen.contains("with AI"), "{screen}");
+    assert!(screen.contains("a.txt -> photo-001.txt"), "{screen}");
+    assert!(screen.contains("Ctrl+U: undo AI"), "{screen}");
+    save_screen("form-rename-ai-filled", &screen);
+    h.key("Ctrl+U");
+    assert!(h.screen().contains("0 change") && !h.screen().contains("photo-001"), "{}", h.screen());
+    // With a template written, the helper offers Refine and Clean and generate.
+    h.key("Ctrl+U");
+    h.app.paste("{name upper}.{ext}");
+    h.key("Ctrl+A");
+    assert!(h.screen().contains("Refine"), "{}", h.screen());
 }

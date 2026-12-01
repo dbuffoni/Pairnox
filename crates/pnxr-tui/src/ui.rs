@@ -988,7 +988,7 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
             let fixed: usize =
                 group.iter().filter(|c| !stretches(c)).map(|c| control_width(c) + 2).sum();
             let stretchy = group.iter().filter(|c| stretches(c)).count().max(1);
-            let room = inner_width.saturating_sub(fixed + 1) / stretchy;
+            let room = inner_width.saturating_sub(fixed + 1 + 2 * stretchy) / stretchy;
             let mut spans: Vec<Span> = vec![Span::raw(" ")];
             let mut column = 1usize;
             let mut extra: Vec<Line> = Vec::new();
@@ -1006,6 +1006,32 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
                         format!("   ! {}", control.error),
                         Style::new().fg(Color::Red),
                     ));
+                }
+                if control.kind == "list" {
+                    if control.more_above > 0 {
+                        extra.push(Line::styled(
+                            format!("   … {} above", control.more_above),
+                            dim(),
+                        ));
+                    }
+                    for line in &control.lines {
+                        let style = match (line.tone, line.selected) {
+                            (_, true) => highlight(),
+                            (pnxr_frontend::form::Tone::Dim, _) => dim(),
+                            (pnxr_frontend::form::Tone::Bad, _) => Style::new().fg(Color::Red),
+                            _ => Style::new(),
+                        };
+                        extra.push(Line::styled(
+                            format!(" {}", fit(&line.text, inner_width.saturating_sub(2))),
+                            style,
+                        ));
+                    }
+                    if control.more_below > 0 {
+                        extra.push(Line::styled(
+                            format!("   … {} below", control.more_below),
+                            dim(),
+                        ));
+                    }
                 }
                 if control.kind == "multi" {
                     for (n, line) in control.text.split('\n').enumerate().skip(1) {
@@ -1039,7 +1065,8 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
 
 /// Whether a control takes the room that is left in its row.
 fn stretches(control: &ControlView) -> bool {
-    matches!(control.kind.as_str(), "text" | "password" | "multi" | "readonly")
+    control.width == 0
+        && matches!(control.kind.as_str(), "text" | "password" | "multi" | "readonly")
 }
 
 /// The columns a control needs in a row (a field needs 20 at least).
@@ -1052,6 +1079,8 @@ fn control_width(control: &ControlView) -> usize {
             label + 1 + widest + 4
         }
         "readonly" => control.text.chars().count().max(1),
+        "list" => 0,
+        _ if control.width > 0 => label + 1 + control.width,
         _ => label + 1 + 20,
     }
 }
@@ -1071,8 +1100,13 @@ fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Opti
             (vec![Span::raw(label), Span::styled(format!("< {} >", control.text), focus)], None)
         }
         "readonly" => (vec![Span::styled(control.text.clone(), dim())], None),
+        "list" => (Vec::new(), None),
         _ => {
-            let field_width = room.saturating_sub(label.chars().count()).max(8);
+            let field_width = if control.width > 0 {
+                control.width
+            } else {
+                room.saturating_sub(label.chars().count()).max(8)
+            };
             let chars: Vec<char> = control.text.chars().collect();
             let first = control.cursor.saturating_sub(field_width.saturating_sub(1));
             let shown: String = chars.iter().skip(first).take(field_width).collect();

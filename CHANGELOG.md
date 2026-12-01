@@ -1,6 +1,20 @@
 # Changelog
 
-## 0.8.0 (in progress)
+## 0.8.1 (in progress)
+
+- **Multi-rename is one form** (SC-257): a readable template for the whole new
+  name (`{name}`, `{counter:3}`, `{date}`, `{name replace IMG_ with photo-}`,
+  `{ext lower}`…), counter start and step, a Changed only box and a scrollable
+  preview of every file (Space leaves one out; conflicts in red). Typing `{`
+  opens the list of placeholders, Ctrl+O the saved templates (ready-made and
+  your own), Ctrl+S saves one. The old `[N]`/`[C]` syntax is gone.
+- **Ctrl+A in Multi-rename asks the AI** for the template (Refine or Clean and
+  generate, Ctrl+U undoes it). The command "Multi-rename with AI" is removed;
+  keys given to it open Multi-rename. New CLI: `pnxr ai template`.
+- **Undo last rename** is a command that takes back the last Multi-rename.
+- Pasting into a form field works (the braces of a template are text).
+
+## 0.8.0
 
 - **One footer rule per dialog family** (ADR 0065): rows are built by the
   builders of `hints.rs`, a short row drops the lowest-priority keys first,
