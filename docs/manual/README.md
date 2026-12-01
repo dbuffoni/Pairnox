@@ -822,9 +822,10 @@ with the name of an old one, drop the old numbers; entries unused for months go.
 (the file is deleted); *Forget what is remembered about servers* at the end of
 the settings screen empties it.
 
-The command **Generate random text files…** (Tools, F9) makes files of random
-words in the current folder, for trying transfers: name, how many (a counter is
-added to the name when there are several) and the size of each.
+To make test files, install the `random-file` plugin (`pnxr plugin install
+random-file`): its command **Create a file with random content** replaces the
+old built-in *Generate random text files*; a key given to the old command moves
+to the plugin's.
 
 Each job in the queue shows where it comes from and where it goes, with the
 system of each (`from Local: ~/docs  →  to nas: /backup`).

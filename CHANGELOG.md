@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.4
+
+- **Quick view of a folder** shows how many files and folders it holds (its own
+  entries, counted in the background).
+- **AI providers** is only a Settings option now, no longer also a command.
+  A key bound to it in an old settings file is ignored without a warning.
+- **Generate random text files** is gone from the program: the `random-file`
+  plugin does it. A key bound to the old command moves to the plugin's.
+
 ## 0.7.3
 
 Small fixes and the script library.

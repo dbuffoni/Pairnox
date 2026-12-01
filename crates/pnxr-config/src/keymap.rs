@@ -162,7 +162,6 @@ actions! {
     CompareFolders = "tools.compare-folders", Tools, false, "Compare folders",        "CmpDirs", [];
     CompareHash   = "tools.compare-hash",   Tools, false, "Compare folders by content…", "CmpHash", [];
     Sync          = "tools.sync",           Tools, false, "Synchronize folders…",     "Sync", ["Ctrl+F4"];
-    GenerateFiles = "tools.generate-files", Tools, false, "Generate random text files…", "Generate", [];
     Duplicates    = "tools.duplicates",     Tools, false, "Find duplicate files",     "Dupes", ["Ctrl+F5"];
     DiskUsage     = "tools.disk-usage",     Tools, false, "Disk usage of this folder", "DiskUse", ["Ctrl+F7"];
     Git           = "tools.git",            Tools, false, "Git actions…",             "Git", ["Ctrl+F11", "Ctrl+Shift+G"];
@@ -181,7 +180,6 @@ actions! {
     Choose        = "app.choose",           App, false, "Choose and exit (pnxr pick)", "Choose", ["Ctrl+F10"];
     InstallServe  = "tools.install-serve",  App, false, "Install pnxr serve on a server…", "Install", [];
     InstallCommand = "app.install-command", App, false, "Install the pnxr command…", "InstCmd", [];
-    AiProviders   = "app.ai-providers",     App, false, "AI providers…",              "AIProv", [];
     MessageLog    = "app.messages",         App, false, "Messages…",                  "Messages", [];
     About         = "app.about",            App, false, "About Pairnox", "About", [];
     QuitKeepFolder = "app.quit-keep-folder", App, false, "Quit without changing the shell's folder", "QuitHere", [];
@@ -402,9 +400,6 @@ impl Action {
             Action::QuitKeepFolder => {
                 "Quits the terminal interface and leaves the shell in the folder it was in before, even if the shell function of `pnxr shell-init` is set up to follow the active panel."
             }
-            Action::AiProviders => {
-                "Chooses which AI service writes scripts and rename rules: Anthropic, OpenRouter, OpenAI, a local model or any server that speaks the OpenAI API, each with its address, model and key."
-            }
             Action::MessageLog => {
                 "Lists the messages shown on the status line since Pairnox started, errors included, newest first. c copies the highlighted one, a copies them all."
             }
@@ -413,9 +408,6 @@ impl Action {
             }
             Action::About => {
                 "Shows the logo, the version and the commit this build was made from, the licence and where the source is."
-            }
-            Action::GenerateFiles => {
-                "Makes text files of random words in this folder, for trying transfers and speeds: asks the name, how many (a counter is added to the name when there are several) and the size of each (10k, 2.5M, 1G)."
             }
             Action::Quit => "Closes the application.",
         }
@@ -661,12 +653,14 @@ impl Default for Keymap {
 
 /// Commands that were removed: a settings file that still binds a key to
 /// one is not a mistake, so no warning is made.
-const RETIRED: &[&str] = &["view.folder-sizes"];
+const RETIRED: &[&str] = &["view.folder-sizes", "app.ai-providers"];
 
 /// Commands that moved to a plugin: a key given to the old id is given to the
 /// plugin's command, and works once the plugin is installed (ADR 0060).
-pub const MOVED_TO_PLUGIN: &[(&str, &str)] =
-    &[("tools.similar-images", "plugin.image-duplicates.find")];
+pub const MOVED_TO_PLUGIN: &[(&str, &str)] = &[
+    ("tools.similar-images", "plugin.image-duplicates.find"),
+    ("tools.generate-files", "plugin.random-file.create"),
+];
 
 /// The id a command has now (`id` itself unless it moved to a plugin).
 pub fn current_id(id: &str) -> &str {
@@ -1438,6 +1432,9 @@ mod tests {
         assert_eq!(current_id("tools.similar-images"), "plugin.image-duplicates.find");
         assert_eq!(current_id("files.copy"), "files.copy");
         assert!(Action::from_id("tools.similar-images").is_none());
+        assert_eq!(current_id("tools.generate-files"), "plugin.random-file.create");
+        assert!(Action::from_id("tools.generate-files").is_none());
+        assert!(Action::from_id("app.ai-providers").is_none());
     }
 
     #[test]
