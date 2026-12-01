@@ -21,6 +21,10 @@
   the form already filled the dialog offers Refine or Clean and generate;
   Up/Down bring back earlier requests; Ctrl+U in the form undoes the AI fill.
   New CLI: `pnxr ai mask` (SC-253).
+- **Analysis scripts** in `scripts/` (SC-301): five TypeScript scripts that read
+  the source and write reports to `scripts/output/` (dialog catalogue, footer
+  catalogue, key conflicts, footer vs handlers, shared-component usage). Run
+  `npm run all` in `scripts/`; see its README. Not part of the shipped app.
 
 ## 0.7.4
 

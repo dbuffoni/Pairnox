@@ -1,0 +1,14 @@
+{
+  "name": "pairnox-analysis",
+  "private": true,
+  "type": "module",
+  "description": "Code-analysis scripts for Pairnox (SC-301). Not part of the shipped app.",
+  "scripts": {
+    "dialogs": "node --experimental-strip-types dialogs-catalogue.ts",
+    "footers": "node --experimental-strip-types footer-catalogue.ts",
+    "conflicts": "node --experimental-strip-types key-conflicts.ts",
+    "handlers": "node --experimental-strip-types footer-vs-handlers.ts",
+    "components": "node --experimental-strip-types shared-components.ts",
+    "all": "node --experimental-strip-types all.ts"
+  }
+}
