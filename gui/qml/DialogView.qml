@@ -343,7 +343,7 @@ Item {
             hintColor: dialogs.view.recording ? dialogs.theme.accent : dialogs.theme.dim
             id: commandsBox
             width: Math.min(dialogs.theme.width * 0.9, 1000)
-            fixedHeight: Math.min(dialogs.height * 0.9, 26 * dialogs.theme.rowHeight + 60)
+            fixedHeight: Math.min(dialogs.theme.height * 0.9 - dialogs.theme.keyBarSpace, 26 * dialogs.theme.rowHeight + 60)
             // Shortcuts and function key are two columns, each as wide as
             // its widest text in the rows shown.
             FontMetrics { id: commandMetrics; font: dialogs.theme.fixedFont }

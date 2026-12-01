@@ -96,6 +96,9 @@ ApplicationWindow {
     // `window` (the file names, drawn with `text`, are white): follow `text`.
     readonly property color dim: Qt.rgba(ink.r, ink.g, ink.b, onWindows ? 0.78 : 0.6)
 
+    // The room the key bar and the status line take at the bottom.
+    readonly property real keyBarSpace: keyBarRow.height + 24
+
     FontMetrics {
         id: fixedMetrics
         font: window.fixedFont
@@ -339,6 +342,7 @@ ApplicationWindow {
                 return shown
             }
             RowLayout {
+                id: keyBarRow
                 Layout.fillWidth: true
                 spacing: 2
                 Repeater {
