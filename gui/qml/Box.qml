@@ -25,8 +25,11 @@ Rectangle {
     // centers it.
     readonly property real maxWidth: theme.width * 0.9
     property real fixedHeight: 0
+    // The height the dialog may use: the area it is drawn in (the panels,
+    // without the key bar), else the window.
+    readonly property real room: parent && parent.height > 0 ? parent.height : theme.height
     width: Math.min(maxWidth, Math.max(theme.width * 0.6, 560))
-    height: Math.min(theme.height * 0.9, fixedHeight > 0 ? fixedHeight
+    height: Math.min(room * 0.9, fixedHeight > 0 ? fixedHeight
             : header.height + column.implicitHeight + footer.implicitHeight + 44)
     color: palette.window
     border.color: palette.highlight
