@@ -187,3 +187,21 @@ mod tests {
         }
     }
 }
+
+/// What `pnxr ai template --json` prints.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct AiTemplate {
+    /// One sentence on what it did.
+    pub explanation: String,
+    /// The rename template.
+    pub template: String,
+}
+
+/// An answer of the AI helper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiAnswer {
+    /// For the Select by mask form.
+    Mask(AiMask),
+    /// For the Multi-rename form.
+    Template(AiTemplate),
+}

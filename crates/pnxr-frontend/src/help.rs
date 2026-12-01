@@ -115,11 +115,11 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 "Ctrl+S saves what the form holds under a name; F2 renames and Delete removes a mask of yours.",
             ],
         ),
-        ChoosePurpose::RenamePresets(_) => one(
-            "Ready-made rename rules",
+        ChoosePurpose::InsertPlaceholder { .. } => one(
+            "Insert in the template",
             &[
-                "Each row is a rule for the multi-rename question. Enter puts it there,",
-                "with the preview, so you can edit it before renaming.",
+                "Each row is a placeholder for the new name. Enter puts it in the template,",
+                "at the cursor. Type to filter the list. replace, remove and regex ask for the text first.",
             ],
         ),
         ChoosePurpose::Checksums { verify, .. } => match (verify, cursor) {

@@ -25,6 +25,7 @@ pub mod link;
 pub mod plan;
 pub mod rename;
 pub mod sync;
+pub mod template;
 
 pub use attributes::{AttributeChange, apply_change, parse_change};
 pub use conflict::{
@@ -45,3 +46,4 @@ pub use rename::{
     CaseChange, RenameError, RenameRule, apply_renames, preview_renames, rename_conflicts, renamed,
 };
 pub use sync::{SyncAction, SyncItem, SyncMode, SyncPlan, Tree, list_tree, plan_sync};
+pub use template::{Counter, Item, NameTemplate, TemplateError};

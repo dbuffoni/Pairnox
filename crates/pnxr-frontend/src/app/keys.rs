@@ -88,15 +88,24 @@ impl App {
             Some(Overlay::Input(_)) => true,
             Some(Overlay::Choose(dialog)) => dialog.query.is_some(),
             Some(Overlay::Commands(palette)) => !palette.recording,
+            // A field of a form takes it; a list or a button does not.
+            Some(Overlay::Form(dialog)) => {
+                dialog.form.controls.get(dialog.form.focus).is_some_and(|c| {
+                    matches!(c.kind, crate::form::Kind::Text | crate::form::Kind::Password)
+                })
+            }
             _ => false,
         };
         if !accepts || !self.conflicts.is_empty() {
             return;
         }
         let line = text.lines().next().unwrap_or_default();
+        // Pasted braces are text, not the key that opens the insert list.
+        self.pasting = true;
         for c in line.chars().filter(|c| !c.is_control()) {
             self.handle_key(KeyPress::char(c));
         }
+        self.pasting = false;
     }
 
     /// Which of Ctrl, Alt and Shift are held. Front ends call it when one is
@@ -254,26 +263,6 @@ impl App {
                     self.ask_pack_format(paths.clone(), dialog.field.text());
                     return None;
                 }
-                if let InputPurpose::MultiRename(paths) = &dialog.purpose {
-                    if press.chord.ctrl && press.chord.key == Key::Char('o') {
-                        let rows = crate::renames::PRESETS
-                            .iter()
-                            .map(|(name, rule)| format!("{name:<36} {rule}"))
-                            .collect();
-                        return Some(Overlay::Choose(ChooseDialog::new(
-                            "Ready-made rename rules",
-                            rows,
-                            ChoosePurpose::RenamePresets(paths.clone()),
-                        )));
-                    }
-                    if key == Some(Key::F(1)) {
-                        let mut help =
-                            MessageDialog::new("Multi-rename", crate::renames::help_lines());
-                        help.then = Some(dialog);
-                        help.back = true;
-                        return Some(Overlay::Message(help));
-                    }
-                }
                 if key == Some(Key::F(1))
                     && let Some((title, text)) = crate::help::input_help(&dialog.purpose)
                 {
@@ -310,10 +299,6 @@ impl App {
                         }
                         InputPurpose::QuickFilter => {
                             self.workspace.active_mut().set_filter(dialog.field.text())
-                        }
-                        // The new names follow the template as it is typed.
-                        InputPurpose::MultiRename(paths) => {
-                            dialog.preview = template_preview(paths, dialog.field.text())
                         }
                         _ => {}
                     }
@@ -364,11 +349,14 @@ impl App {
                         if let Some(cancel) = self.search_cancel.take() {
                             cancel.cancel();
                         }
-                        if let ChoosePurpose::SavedMasks { form, .. } = dialog.purpose {
-                            return Some(Overlay::Form(crate::dialogs::FormDialog {
-                                form: *form,
-                                purpose: crate::dialogs::FormPurpose::Mask,
-                            }));
+                        if let ChoosePurpose::InsertPlaceholder { form, paths, .. } = dialog.purpose
+                        {
+                            self.show_rename_form(*form, paths);
+                            return self.overlay.take();
+                        }
+                        if let ChoosePurpose::SavedMasks { form, back, .. } = dialog.purpose {
+                            self.show_form_for(*form, *back);
+                            return self.overlay.take();
                         }
                         if let ChoosePurpose::Font { screen, .. }
                         | ChoosePurpose::Editor { screen, .. } = dialog.purpose
@@ -521,6 +509,12 @@ impl App {
             Overlay::Settings(screen) => self.settings_key(screen, press),
             Overlay::Form(dialog) => match dialog.purpose.clone() {
                 crate::dialogs::FormPurpose::Mask => self.mask_form_key(dialog, press),
+                crate::dialogs::FormPurpose::Rename(paths) => {
+                    self.rename_form_key(dialog, paths, press)
+                }
+                crate::dialogs::FormPurpose::TemplateText(ask) => {
+                    self.template_text_key(dialog, *ask, press)
+                }
                 crate::dialogs::FormPurpose::AiHelper(helper) => {
                     self.ai_helper_key(dialog, *helper, press)
                 }

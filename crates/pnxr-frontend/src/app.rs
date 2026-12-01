@@ -18,8 +18,8 @@ use pnxr_archive::{ArchiveFormat, PackOptions, archive_root};
 use pnxr_config::{Action, Bookmark, ExportBundle, ImportMode, Key, Keymap};
 use pnxr_index::{SearchCriteria, SearchHit, SortKey, SortSpec};
 use pnxr_ops::{
-    Conflict, ConflictAction, ConflictResolver, DeleteOptions, RenameRule, Resolution,
-    apply_renames, delete_paths, preview_renames, rename_conflicts, renamed,
+    Conflict, ConflictAction, ConflictResolver, DeleteOptions, Resolution, apply_renames,
+    delete_paths, rename_conflicts, renamed,
 };
 use pnxr_panel::{Listing, LoadRequest, Panel, SideId, Workspace};
 use pnxr_transfer::{JobEvent, JobId, JobInfo, JobKind, JobSpec, JobState, TransferManager};
@@ -54,6 +54,7 @@ mod plugin_views;
 mod plugins;
 mod pointer;
 mod properties;
+mod rename_form;
 mod saved_masks;
 mod settings_screen;
 mod terminal;
@@ -141,19 +142,12 @@ pub enum AppEvent {
         /// The picture and its PNG file (windows only), or an error.
         result: Result<(Arc<image::RgbaImage>, Option<PathBuf>), String>,
     },
-    /// Claude wrote a multi-rename rule for these items (or failed).
-    AiRenameDone {
-        /// The items to rename.
-        paths: Vec<VfsPath>,
-        /// The rule and Claude's explanation, or why there is none.
-        result: Result<(RenameRule, String), String>,
-    },
     /// The AI answered a request of the mask form (or failed).
-    AiMaskDone {
+    AiHelperDone {
         /// The number of the request.
         token: u64,
         /// The filled form, or why there is none.
-        result: Result<crate::masks::AiMask, String>,
+        result: Result<crate::masks::AiAnswer, String>,
     },
     /// A synchronization deleted what it had to; these copies are next.
     SyncCopies {
@@ -222,8 +216,7 @@ impl AppEvent {
                 | AppEvent::ScriptDone { .. }
                 | AppEvent::PluginStore { .. }
                 | AppEvent::PluginRepoChecked { .. }
-                | AppEvent::AiRenameDone { .. }
-                | AppEvent::AiMaskDone { .. }
+                | AppEvent::AiHelperDone { .. }
                 | AppEvent::SyncCopies { .. }
                 | AppEvent::Compared { .. }
         )
@@ -440,6 +433,8 @@ pub struct App {
     ai_history: Vec<String>,
     /// The number of the last request to the AI.
     ai_token: u64,
+    /// Text is being pasted (a `{` is then a character, not a key).
+    pasting: bool,
     /// Items for the commands to act on instead of the panel's selection
     /// (the basket's).
     target_override: Option<Vec<VfsPath>>,
@@ -491,6 +486,9 @@ pub struct PickMode {
 pub enum UndoStep {
     /// Items renamed.
     Renamed(Vec<(VfsPath, VfsPath)>),
+    /// Items renamed by a Multi-rename (the command Undo last rename takes
+    /// back only this kind).
+    MultiRenamed(Vec<(VfsPath, VfsPath)>),
     /// A folder created.
     Created(VfsPath),
     /// Items moved by a finished job.
@@ -609,7 +607,7 @@ impl App {
         };
         let registry = self.context.registry.clone();
         match step {
-            UndoStep::Renamed(pairs) => {
+            UndoStep::Renamed(pairs) | UndoStep::MultiRenamed(pairs) => {
                 let (now, before): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
                 let names: Vec<String> =
                     before.iter().map(|p| p.file_name().unwrap_or_default().to_owned()).collect();
@@ -778,6 +776,7 @@ impl App {
             last_mask: crate::masks::MaskMemory::default(),
             ai_history: Vec::new(),
             ai_token: 0,
+            pasting: false,
             target_override: None,
             compare_marks: false,
             held: (false, false, false),
@@ -1002,18 +1001,6 @@ impl App {
     /// The question of Select, Unselect and Keep only: the last mask (or
     /// `text`) in the field, and a live count of the files that match.
     /// The multi-rename question, with `text` in the field.
-    fn ask_multi_rename(&mut self, targets: Vec<VfsPath>, text: &str) {
-        let preview = template_preview(&targets, text);
-        let mut dialog = InputDialog::new(
-            "Multi-rename",
-            "Template: [N] name, [E] extension, [C] counter, [P] folder; options after | (F1 explains, Ctrl+O: ready-made):",
-            text,
-            InputPurpose::MultiRename(targets),
-        );
-        dialog.preview = preview;
-        self.overlay = Some(Overlay::Input(dialog));
-    }
-
     fn ask(&mut self, title: &str, prompt: &str, initial: &str, purpose: InputPurpose) {
         self.overlay = Some(Overlay::Input(InputDialog::new(title, prompt, initial, purpose)));
     }
@@ -1122,9 +1109,8 @@ impl App {
                 self.overlay = Some(Overlay::Input(dialog));
             }
             Action::MultiRename if nothing => self.set_error("Nothing to rename"),
-            Action::MultiRename => self.ask_multi_rename(targets, "[N][X]"),
-            Action::AiRename if nothing => self.set_error("Nothing to rename"),
-            Action::AiRename => self.ask_ai_rename(targets),
+            Action::MultiRename => self.ask_multi_rename(targets),
+            Action::UndoRename => self.undo_multi_rename(),
             Action::MakeDir => self.ask("New folder", "Name:", "", InputPurpose::MakeDir),
             Action::Delete | Action::DeleteForever if nothing => {
                 self.set_error("Nothing to delete")
@@ -1485,11 +1471,6 @@ impl App {
                 });
             }
             InputPurpose::GitCommit(dir) => self.git_commit(dir, text),
-            InputPurpose::MultiRename(paths) => match crate::renames::parse_rule(&text) {
-                Ok(rule) => self.confirm_renames(paths, &rule, None),
-                Err(e) => self.set_error(e),
-            },
-            InputPurpose::AiRename(paths) => self.write_rename_with_ai(paths, text),
             InputPurpose::AddPluginRepo => self.plugin_repo_typed(&text),
             InputPurpose::FunctionKeyName(id) => self.function_key_name_typed(&id, &text),
             InputPurpose::NewConnection => match crate::connections::check(&text) {
@@ -1604,8 +1585,10 @@ impl App {
             | InputPurpose::ArchivePassword(_)) => {
                 self.submit_archive_input(purpose, dialog.field.text())
             }
-            InputPurpose::SaveMask(form) => self.save_mask_named(*form, &text),
-            InputPurpose::RenameMask(index, form) => self.rename_mask(index, *form, &text),
+            InputPurpose::SaveMask(form, back) => self.save_mask_named(*form, *back, &text),
+            InputPurpose::RenameMask(index, form, back) => {
+                self.rename_mask(index, *form, *back, &text)
+            }
             InputPurpose::SearchName => {
                 let mask = if text.is_empty() { "*".to_owned() } else { text };
                 self.ask(
@@ -1674,32 +1657,6 @@ impl App {
         }
     }
 
-    /// Shows the new names `rule` gives `paths` and asks to rename them;
-    /// `explanation` (from Claude) and the rule are shown first. When a new
-    /// name belongs to another file, the preview marks it and nothing can
-    /// be renamed.
-    fn confirm_renames(
-        &mut self,
-        paths: Vec<VfsPath>,
-        rule: &RenameRule,
-        explanation: Option<String>,
-    ) {
-        let names = match preview_renames(&paths, rule) {
-            Ok(names) => names,
-            Err(e) => return self.set_error(e.to_string()),
-        };
-        let mut lines = Vec::new();
-        if let Some(explanation) = explanation {
-            lines.push(explanation);
-            lines.push(format!("Template: {}", rule.template));
-            if !rule.find.is_empty() {
-                let kind = if rule.regex { "Regex" } else { "Find" };
-                lines.push(format!("{kind}: {}  →  {}", rule.find, rule.replace));
-            }
-        }
-        self.confirm_new_names(paths, names, lines);
-    }
-
     /// Shows what renaming `paths` to `names` would do and asks to go ahead
     /// (or says which names are taken). `lines` come first.
     pub(super) fn confirm_new_names(
@@ -1759,7 +1716,7 @@ impl App {
                 }
                 self.open_bookmarks();
             }
-            Forget::Mask(index, form) => self.forget_mask(index, *form),
+            Forget::Mask(index, form, back) => self.forget_mask(index, *form, *back),
             Forget::Search(index) => {
                 if index < self.context.config.searches.len() {
                     self.context.config.searches.remove(index);
@@ -1824,21 +1781,7 @@ impl App {
                 dialog.preview = crate::install::hints(&host, &*self.context.remotes);
                 self.overlay = Some(Overlay::Input(dialog));
             }
-            ConfirmPurpose::MultiRename { paths, names } => {
-                self.workspace.active_mut().clear_selection();
-                self.spawn_task(async move {
-                    let count = paths.len();
-                    let result = apply_renames(&registry, &paths, &names).await;
-                    let pairs = paths
-                        .iter()
-                        .zip(&names)
-                        .map(|(path, name)| (renamed(path, name), path.clone()))
-                        .filter(|(now, before)| now != before)
-                        .collect();
-                    let step = UndoStep::Renamed(pairs);
-                    undoable(step, done(result.map(|()| format!("Renamed {count} items")), None))
-                });
-            }
+            ConfirmPurpose::MultiRename { paths, names } => self.run_renames(paths, names),
         }
     }
 
@@ -1924,13 +1867,11 @@ impl App {
             ChoosePurpose::GitBranches { dir, names } => {
                 self.git_branch_chosen(dir, &names, cursor)
             }
-            ChoosePurpose::RenamePresets(paths) => {
-                if let Some((_, text)) = crate::renames::PRESETS.get(cursor) {
-                    self.ask_multi_rename(paths, text);
-                }
+            ChoosePurpose::InsertPlaceholder { form, paths, rows } => {
+                self.insert_chosen(*form, paths, rows.get(cursor).copied());
             }
-            ChoosePurpose::SavedMasks { form, rows } => {
-                self.saved_mask_chosen(*form, rows.get(cursor).copied());
+            ChoosePurpose::SavedMasks { form, back, rows } => {
+                self.saved_mask_chosen(*form, *back, rows.get(cursor).copied());
             }
             ChoosePurpose::Checksums { base, sources, verify } => {
                 self.checksum_chosen(base, sources, verify, cursor);
@@ -2578,28 +2519,6 @@ fn rename_lines(
         lines.push(format!("  … and {more} more"));
     }
     lines
-}
-
-/// The live preview of the Ctrl+M dialog: the first new names `template`
-/// gives `paths`, or why it cannot be used.
-fn template_preview(paths: &[VfsPath], template: &str) -> Vec<String> {
-    let rule = match crate::renames::parse_rule(template) {
-        Ok(rule) => rule,
-        Err(e) => return vec![format!("  {e}")],
-    };
-    match preview_renames(paths, &rule) {
-        Ok(names) => {
-            let changed =
-                paths.iter().zip(&names).filter(|(p, n)| p.file_name() != Some(n.as_str())).count();
-            if changed == 0 {
-                return vec!["  (no name changes)".into()];
-            }
-            let mut lines = vec![format!("{changed} of {} names change:", paths.len())];
-            lines.extend(rename_lines(paths, &names, &[], 5));
-            lines
-        }
-        Err(e) => vec![format!("  Cannot rename: {e}")],
-    }
 }
 
 /// Marks the result of a task as something Ctrl+Z can take back.

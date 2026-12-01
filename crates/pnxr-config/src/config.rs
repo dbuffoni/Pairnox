@@ -381,6 +381,16 @@ pub struct SavedMask {
     pub folders: bool,
 }
 
+/// A multi-rename template kept under a name (the rename form's saved items).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedTemplate {
+    /// Display name.
+    pub name: String,
+    /// The template as typed (`photo-{counter:3}.{ext lower}`).
+    pub template: String,
+}
+
 fn yes() -> bool {
     true
 }
@@ -461,6 +471,8 @@ pub struct Config {
     pub searches: Vec<SavedSearch>,
     /// Saved masks of Select by mask, in list order.
     pub masks: Vec<SavedMask>,
+    /// Saved templates of Multi-rename, in list order.
+    pub templates: Vec<SavedTemplate>,
 }
 
 impl Config {

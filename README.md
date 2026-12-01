@@ -62,8 +62,8 @@ If you prefer no service on the server, copy the agent there and open
 - A built-in viewer for text, hex, Markdown, Word, spreadsheets, slides, PDF,
   3D models and pictures, also as a quick view beside the files.
 - Background transfers with a queue, verification and resume after crashes.
-- Multi-rename with templates and a preview of the new names, or with
-  rules written by Claude (`pnxr ai rename`).
+- Multi-rename with one readable template and a preview of every new name,
+  written by Claude on request (Ctrl+A; `pnxr ai template`).
 - A small static agent for Linux servers (`pnxr agent` over SSH, `pnxr serve`
   over mutual TLS) for fast remote work and server-to-server copies.
 - Plugins and scripts in TypeScript, in a sandbox, tested with `pnxr test`

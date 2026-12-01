@@ -398,60 +398,6 @@ impl App {
     }
 }
 
-impl App {
-    /// Files, "Multi-rename with AI…": asks how to rename `targets`.
-    pub(super) fn ask_ai_rename(&mut self, targets: Vec<VfsPath>) {
-        if !cfg!(feature = "scripting") {
-            self.set_error("AI is not part of this build");
-            return;
-        }
-        if !self.ai_ready(AiThen::Rename(targets.clone())) {
-            return;
-        }
-        self.ask(
-            "Multi-rename with AI",
-            "How should the names change? (Claude writes the rule)",
-            "",
-            InputPurpose::AiRename(targets),
-        );
-    }
-
-    /// Runs `pnxr ai rename` for `paths`; its rule is shown with the new
-    /// names before anything is renamed.
-    pub(super) fn write_rename_with_ai(&mut self, paths: Vec<VfsPath>, description: String) {
-        if description.trim().is_empty() {
-            return;
-        }
-        let config = self.context.paths.clone();
-        self.set_status("Claude is writing the rename rule…");
-        self.spawn_task(async move {
-            let printed = Arc::new(Mutex::new(String::new()));
-            let sink = printed.clone();
-            let output: Arc<dyn Fn(&str) + Send + Sync> =
-                Arc::new(move |line| sink.lock().unwrap_or_else(|e| e.into_inner()).push_str(line));
-            let mut args = vec!["ai".into(), "rename".into(), "--json".into(), description];
-            args.extend(paths.iter().map(VfsPath::to_string));
-            let result = run_pnxr(args, &config, None, output).await.and_then(|()| {
-                let text = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                rename_answer(&text)
-            });
-            AppEvent::AiRenameDone { paths, result }
-        });
-    }
-}
-
-/// The rule and explanation in the JSON `pnxr ai rename --json` prints.
-fn rename_answer(text: &str) -> Result<(pnxr_ops::RenameRule, String), String> {
-    #[derive(serde::Deserialize)]
-    struct Answer {
-        explanation: String,
-        rule: pnxr_ops::RenameRule,
-    }
-    let answer: Answer =
-        serde_json::from_str(text).map_err(|e| format!("unexpected answer from pnxr: {e}"))?;
-    Ok((answer.rule, answer.explanation))
-}
-
 /// The short name of a plugin command, for the bottom bar and the command
 /// list (derived from its title when the manifest has none).
 #[cfg(feature = "scripting")]
@@ -804,22 +750,6 @@ mod tests {
             pnxr_arguments(&command, &panel, &other, &selection)[..5],
             ["plugin", "run", "rename-all", "go", "file:///work/a.txt"]
         );
-    }
-}
-
-#[cfg(test)]
-mod rename_tests {
-    #[test]
-    fn the_rule_is_read_from_pnxr() {
-        let text = r#"{"explanation":"Date first.","names":["b"],"rule":{"template":"[N][X]",
-            "find":"(\\d+)","replace":"x$1","regex":true,"case":"Lower","counter_start":1,
-            "counter_step":1,"counter_width":1}}"#;
-        let (rule, explanation) = super::rename_answer(text).unwrap();
-        assert_eq!(explanation, "Date first.");
-        assert!(rule.regex);
-        assert_eq!(rule.find, "(\\d+)");
-        assert_eq!(rule.case, pnxr_ops::CaseChange::Lower);
-        assert!(super::rename_answer("oops").is_err());
     }
 }
 
