@@ -428,6 +428,10 @@ impl App {
                 }
                 Some(Overlay::Choose(dialog))
             }
+            Overlay::Message(dialog) if dialog.back_stash => match key {
+                Some(Key::Enter | Key::Esc) => self.stash.take(),
+                _ => Some(Overlay::Message(dialog)),
+            },
             Overlay::Message(dialog) if dialog.back_to_settings.is_some() => match key {
                 Some(Key::Enter | Key::Esc) => {
                     dialog.back_to_settings.map(|s| Overlay::Settings(*s))
@@ -471,6 +475,12 @@ impl App {
                     self.run_sync(*run);
                     return None;
                 }
+                if key == Some(Key::F(1)) {
+                    let mut help = MessageDialog::new("Viewer", crate::help::viewer_lines());
+                    help.back_stash = true;
+                    self.stash = Some(Overlay::Viewer(viewer));
+                    return Some(Overlay::Message(help));
+                }
                 match (key, press.text) {
                     (Some(Key::Esc | Key::F(3) | Key::F(10)), _) | (_, Some('q')) => return None,
                     (Some(Key::Up), _) => viewer.scroll_by(-1, page),
@@ -490,6 +500,12 @@ impl App {
             Overlay::Jobs(mut view) => {
                 if is_esc || self.context.keymap.action_for(&press.chord) == Some(Action::Jobs) {
                     return None;
+                }
+                if key == Some(Key::F(1)) {
+                    let mut help = MessageDialog::new("Transfer queue", crate::help::jobs_lines());
+                    help.back_stash = true;
+                    self.stash = Some(Overlay::Jobs(view));
+                    return Some(Overlay::Message(help));
                 }
                 let last = self.jobs.len().saturating_sub(1);
                 let selected = self.jobs.get(view.cursor).map(|j| j.id);

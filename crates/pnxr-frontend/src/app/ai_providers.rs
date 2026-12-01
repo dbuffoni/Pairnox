@@ -102,7 +102,7 @@ impl App {
         let names = providers.into_iter().map(|p| p.name).collect();
         let mut dialog =
             ChooseDialog::new("AI providers", items, ChoosePurpose::AiProviders(names));
-        dialog.footer = crate::hints::list("edit", &["F7: add", "Del: remove"], "close");
+        dialog.footer = crate::hints::list("edit", &["F7: add", "Delete: remove"], "close");
         dialog.cursor = cursor;
         self.overlay = Some(Overlay::Choose(dialog));
     }
@@ -153,7 +153,7 @@ impl App {
             .collect();
         let mut dialog =
             ChooseDialog::new("Add an AI provider", items, ChoosePurpose::AiPresets(presets));
-        dialog.footer = crate::hints::list("add", &[], "back");
+        dialog.footer = crate::hints::list("add", &[], "cancel");
         self.overlay = Some(Overlay::Choose(dialog));
     }
 
@@ -229,7 +229,7 @@ impl App {
             items,
             ChoosePurpose::AiProvider(provider.name.clone()),
         );
-        dialog.footer = crate::hints::list("change", &[], "back to the list");
+        dialog.footer = crate::hints::list("change", &[], "cancel");
         dialog.cursor = cursor.min(ROWS.len() - 1);
         self.overlay = Some(Overlay::Choose(dialog));
     }

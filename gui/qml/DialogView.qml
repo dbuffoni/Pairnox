@@ -400,6 +400,17 @@ Item {
                         anchors.leftMargin: 6
                         anchors.rightMargin: 6
                         spacing: 16
+                        // Narrow first column: the symbol of a plugin command.
+                        Label {
+                            Layout.preferredWidth: commandMetrics.advanceWidth("W") * sc
+                            Layout.rightMargin: -8
+                            horizontalAlignment: Text.AlignHCenter
+                            text: modelData.mark
+                            font.family: dialogs.theme.fixedFont.family
+                            font.preferShaping: false
+                            font.pointSize: dialogs.theme.fixedFont.pointSize * sc
+                            color: current ? palette.highlightedText : dialogs.theme.dim
+                        }
                         Label {
                             Layout.fillWidth: true
                             elide: Text.ElideRight

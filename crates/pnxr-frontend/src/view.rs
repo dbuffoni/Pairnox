@@ -347,6 +347,8 @@ pub struct CommandsView {
 pub struct CommandRow {
     /// Command id; empty when it cannot have shortcuts.
     pub id: String,
+    /// The symbol of a plugin command (first, narrow column), else empty.
+    pub mark: String,
     /// `Category/Command`.
     pub name: String,
     /// Its standard shortcuts (`Ctrl+K / Ctrl+E`), empty when none.
@@ -569,20 +571,15 @@ pub fn commands_view(app: &App, palette: &CommandPalette) -> CommandsView {
     let keymap = &app.context().keymap;
     let recording = palette.recording.then(|| palette.selected().map(|e| e.name())).flatten();
     let hint = if let Some(name) = &recording {
-        format!(
-            "Press the new shortcut for {name} (not a function key: use Ctrl+F){}Esc: cancel",
-            crate::hints::SEP
+        crate::hints::status(
+            &format!("Press the new shortcut for {name} (not a function key: use Ctrl+F)"),
+            "Esc: cancel",
         )
     } else {
-        [
-            "Enter: run",
-            "Ctrl+K: shortcut",
-            "Ctrl+F: function key",
-            "Delete: remove shortcut",
-            "F1: help",
-            "Esc: close",
-        ]
-        .join(crate::hints::SEP)
+        crate::hints::manager(
+            "run",
+            &["Ctrl+K: shortcut", "Ctrl+F: function key", "Delete: remove shortcut", "F1: help"],
+        )
     };
     CommandsView {
         categories: palette.categories.clone(),
@@ -593,6 +590,11 @@ pub fn commands_view(app: &App, palette: &CommandPalette) -> CommandsView {
             .into_iter()
             .map(|e| CommandRow {
                 id: e.id.clone(),
+                mark: if e.is_plugin_command() {
+                    crate::commands::PLUGIN_MARK.to_string()
+                } else {
+                    String::new()
+                },
                 name: e.name(),
                 keys: keymap
                     .shortcuts_for_id(&e.id)
@@ -989,12 +991,6 @@ pub fn settings_view(app: &App, screen: &SettingsScreen, rows: usize) -> Setting
             changed: false,
         },
     };
-    let (lead, esc) = if screen.filter.is_empty() {
-        (String::new(), "Esc: close")
-    } else {
-        (format!("Find: {}_{}", screen.filter, crate::hints::SEP), "Esc: clear")
-    };
-    let typing = if screen.filter.is_empty() { Some("F1: help, Type: find") } else { None };
     let mut parts: Vec<&str> = match screen.current() {
         Row::Option(field) => match field.kind() {
             FieldKind::Toggle | FieldKind::Choice => {
@@ -1008,9 +1004,14 @@ pub fn settings_view(app: &App, screen: &SettingsScreen, rows: usize) -> Setting
         },
         _ => vec!["Enter: run"],
     };
-    parts.extend(typing);
-    parts.push(esc);
-    let hint = format!("{lead}{}", parts.join(crate::hints::SEP));
+    // Esc empties the find; with nothing typed it closes.
+    let hint = if screen.filter.is_empty() {
+        parts.extend(["Type: find", "F1: help", "Esc: close"]);
+        parts.join(crate::hints::SEP)
+    } else {
+        parts.push("Esc: clear");
+        crate::hints::status(&format!("Find: {}_", screen.filter), &parts.join(crate::hints::SEP))
+    };
     SettingsView {
         rows: screen.rows.iter().skip(offset).take(rows).map(row_view).collect(),
         cursor: screen.cursor - offset,
@@ -1075,14 +1076,14 @@ fn file_url(path: &std::path::Path) -> String {
 /// The keys that matter in the viewer's current mode.
 pub fn viewer_keys(viewer: &Viewer) -> &'static str {
     if viewer.diff.is_some() {
-        return "n / p: next change    PgUp/PgDn: scroll    Esc: close";
+        return "n / p: next change    PgUp/PgDn: scroll    F1: help    Esc: close";
     }
     match viewer.mode() {
-        "pdf" => "PgUp/PgDn: page    +/-: zoom    0: fit    F4: hex    Esc: close",
-        "model" => "Arrows: turn    +/-: zoom    0: reset    F4: hex    Esc: close",
-        "image" => "Arrows: move    +/-: zoom    0: fit    F4: hex    Esc: close",
-        "document" => "PgUp/PgDn: scroll    F4: hex    Esc: close",
-        _ => "F2: wrap    F4: hex    Esc: close",
+        "pdf" => "PgUp/PgDn: page    +/-: zoom    0: fit    F4: hex    F1: help    Esc: close",
+        "model" => "Arrows: turn    +/-: zoom    0: reset    F4: hex    F1: help    Esc: close",
+        "image" => "Arrows: move    +/-: zoom    0: fit    F4: hex    F1: help    Esc: close",
+        "document" => "PgUp/PgDn: scroll    F4: hex    F1: help    Esc: close",
+        _ => "F2: wrap    F4: hex    F1: help    Esc: close",
     }
 }
 

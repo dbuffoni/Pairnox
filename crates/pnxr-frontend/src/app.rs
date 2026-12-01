@@ -360,6 +360,8 @@ pub struct App {
     pub overlay: Option<Overlay>,
     /// Copy conflicts waiting for an answer, oldest first.
     pub conflicts: VecDeque<PendingConflict>,
+    /// The window kept aside while its F1 help is shown.
+    pub(crate) stash: Option<Overlay>,
     /// Servers the install of `pnxr serve` was already offered for.
     install_offered: HashSet<String>,
     /// The computer's terminals, Git and disks (a fake in tests).
@@ -768,6 +770,7 @@ impl App {
             manager,
             overlay: None,
             conflicts: VecDeque::new(),
+            stash: None,
             install_offered: HashSet::new(),
             host: Arc::new(crate::ports::SystemHost),
             history: Vec::new(),
@@ -971,6 +974,7 @@ impl App {
                 then_choose: choose,
                 back: false,
                 back_to_settings: None,
+                back_stash: false,
                 logo: false,
                 busy: false,
                 fixed: false,
@@ -1743,6 +1747,7 @@ impl App {
                     then_choose: None,
                     back: false,
                     back_to_settings: None,
+                    back_stash: false,
                     logo: false,
                     busy: false,
                     fixed: false,
@@ -1998,7 +2003,7 @@ impl App {
             Vec::new(),
             ChoosePurpose::SearchResults(Vec::new()),
         );
-        dialog.footer = format!("searching…{}{}", crate::hints::SEP, self.basket_hint());
+        dialog.footer = crate::hints::status("searching…", &self.search_row());
         self.overlay = Some(Overlay::Choose(dialog));
         let registry = self.context.registry.clone();
         let events = self.events.clone();

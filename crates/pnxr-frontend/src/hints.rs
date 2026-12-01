@@ -1,17 +1,30 @@
 //! The key rows under every dialog, in one place so the terminal and the
 //! window show the same text, in the same order.
 //!
-//! The convention: one row, parts apart by four spaces, each `Key: verb`
-//! (verbs in lower case; `OK` is the exception), in this order:
+//! The convention (ADR 0047, amended by ADR 0065): one row, parts apart by
+//! four spaces, each `Key: verb` (verbs in lower case; `OK` is the
+//! exception), in this priority order, highest first:
 //!
 //! 1. the main action (`Enter: OK`, `Enter: open`, `Enter: run`…),
-//! 2. the keys this dialog adds,
-//! 3. `Shift+Tab: back`, only when there is a previous question,
-//! 4. `F1: help`, when the dialog has help,
-//! 5. `Esc: cancel` (questions, confirms) or `Esc: close` (lists, messages,
-//!    viewers), always last.
+//! 2. the keys of the dialog's family (below) and the keys it adds,
+//! 3. the hint of the focused control (forms),
+//! 4. `Shift+Tab: back`, only when there is a previous question,
+//! 5. `F1: help`,
+//! 6. `Esc: cancel` (a question or a step) or `Esc: close` (a list or a
+//!    message), always last; `Esc: clear` only where Esc empties a filter.
+//!
+//! When the row is too long for the width, parts drop from the lowest
+//! priority up ([`fit`]): the main action and Esc never drop. Dropped keys
+//! still work and F1 lists them.
 //!
 //! A part may lead with a status (`11 found`, `Working…`), without a key.
+//!
+//! `Ctrl+O` means saved / ready-made only; the Pack question's `Ctrl+O: more
+//! options` goes away with the Pack form (SC-256).
+//!
+//! Every row is built here, by the builder of its family: [`prompt`] /
+//! [`question`], [`form`], [`confirm`] (decision), [`pick`], [`browse`],
+//! [`manager`], [`results`], [`message`]. [`status`] puts a status in front.
 
 /// Between two parts.
 pub const SEP: &str = "    ";
@@ -21,18 +34,107 @@ pub const HELP: &str = "F9: all commands    Esc: close";
 
 /// Ctrl+J: the transfer queue.
 pub const JOBS: &str = "p: pause    r: resume    c: cancel    +/-: priority    \
-    [/]: files at once    a: auto    x: remove finished    Esc: close";
+    [/]: files at once    a: auto    x: remove finished    F1: help    Esc: close";
 
 /// A copy conflict.
 pub const CONFLICT: &str = "o: overwrite    s: skip    r: keep both    \
     Shift+O / S / R: same for all    a: abort    Esc: cancel";
 
-/// The keys of a question (a text field): `extra` are the keys it adds.
-pub fn question(extra: &[&str]) -> String {
-    let mut parts = vec!["Enter: OK", "Ctrl+U: clear"];
-    parts.extend_from_slice(extra);
-    parts.push("Esc: cancel");
+/// Prompt family (one text field): `verb` is what Enter does, `extra` the
+/// keys it adds (`Ctrl+O: ready-made`, `Ctrl+T: test`, `F1: help`).
+pub fn prompt(verb: &str, extra: &[&str]) -> String {
+    let mut parts = vec![format!("Enter: {verb}"), "Ctrl+U: clear".to_owned()];
+    parts.extend(extra.iter().map(|part| (*part).to_owned()));
+    parts.push("Esc: cancel".to_owned());
     parts.join(SEP)
+}
+
+/// A question with the plain `Enter: OK`.
+pub fn question(extra: &[&str]) -> String {
+    prompt("OK", extra)
+}
+
+/// Form family (several controls): `extra` are the keys the form adds in
+/// priority order (`Ctrl+A: AI`, `Ctrl+T: test`, `Ctrl+O: saved`,
+/// `Ctrl+S: save`), `control` the hint of the focused control, if any.
+pub fn form(verb: &str, extra: &[&str], control: Option<&str>) -> String {
+    let mut parts = vec![format!("Enter: {verb}")];
+    parts.extend(extra.iter().map(|part| (*part).to_owned()));
+    parts.extend(control.map(str::to_owned));
+    parts.extend(["Tab: next".to_owned(), "F1: help".to_owned(), "Esc: cancel".to_owned()]);
+    parts.join(SEP)
+}
+
+/// Pick-list family: Enter chooses; `esc` is `cancel` for a step of a chain,
+/// `close` otherwise.
+pub fn pick(filterable: bool, esc: &str) -> String {
+    let extra: &[&str] = if filterable { &["Type: filter"] } else { &[] };
+    list("choose", extra, esc)
+}
+
+/// Browse-list family (jump to a place): `extra` are `Backspace: up`,
+/// `F2: rename`, `Delete: forget` where the list has them.
+pub fn browse(extra: &[&str]) -> String {
+    list("open", extra, "close")
+}
+
+/// Manager-list family: `verb` is the default row action, `extra` the
+/// others (`F7: add`, `F4: edit`, `Delete: remove`, row actions).
+pub fn manager(verb: &str, extra: &[&str]) -> String {
+    list(verb, extra, "close")
+}
+
+/// Results-list family: `verb` is what Enter does, when it does something;
+/// `extra` are `Space: mark`, sort, `Delete: trash` and plugin actions.
+pub fn results(verb: Option<&str>, extra: &[&str]) -> String {
+    let mut parts: Vec<String> = verb.map(|v| format!("Enter: {v}")).into_iter().collect();
+    parts.extend(extra.iter().map(|part| (*part).to_owned()));
+    parts.push("Esc: close".to_owned());
+    parts.join(SEP)
+}
+
+/// A row of keys without an Enter part (a list whose Enter does nothing
+/// special): `keys`, then `Esc: <esc>`.
+pub fn keys(keys: &[String], esc: &str) -> String {
+    let mut parts = keys.to_vec();
+    parts.push(format!("Esc: {esc}"));
+    parts.join(SEP)
+}
+
+/// Message / progress family: `main` is the Enter part when there is one.
+pub fn message(main: Option<&str>, extra: &[&str]) -> String {
+    let mut parts: Vec<String> = main.map(|m| format!("Enter: {m}")).into_iter().collect();
+    parts.extend(extra.iter().map(|part| (*part).to_owned()));
+    parts.push("Esc: close".to_owned());
+    parts.join(SEP)
+}
+
+/// `row` with a status in front of it (`11 found`, `Find: x_`, `Working…`).
+pub fn status(lead: &str, row: &str) -> String {
+    format!("{lead}{SEP}{row}")
+}
+
+/// `hint` shortened to `width` columns: parts drop from the lowest priority
+/// up (the one just before Esc first); the first part and Esc stay.
+pub fn fit(hint: &str, width: usize) -> String {
+    let items: Vec<&str> = hint.split(SEP).map(str::trim).filter(|item| !item.is_empty()).collect();
+    let join = |items: &[&str]| items.join(SEP);
+    if join(&items).chars().count() <= width || items.len() < 3 {
+        return join(&items);
+    }
+    let last = items[items.len() - 1];
+    let mut kept: Vec<&str> = vec![items[0]];
+    for item in &items[1..items.len() - 1] {
+        let mut trial = kept.clone();
+        trial.push(item);
+        trial.push(last);
+        if join(&trial).chars().count() > width {
+            break;
+        }
+        kept.push(item);
+    }
+    kept.push(last);
+    join(&kept)
 }
 
 /// A yes/no question. `default_no`: Enter says no (what cannot be undone).
@@ -100,9 +202,21 @@ pub fn check(hint: &str) -> Result<(), String> {
             }
         }
         let first = verb.chars().next().unwrap_or(' ');
-        if first.is_uppercase() && verb != "OK" && !verb.starts_with("OK") {
+        if first.is_uppercase() && !["OK", "AI"].iter().any(|w| verb.starts_with(w)) {
             return Err(format!("{hint:?}: verb {verb:?} is not lower case"));
         }
+    }
+    // The keys that scroll and clear sit right after the main action.
+    let main = usize::from(parts.first().is_some_and(|p| !p.starts_with("Esc: ")));
+    if let Some(at) = parts.iter().position(|p| p.starts_with("PgUp/PgDn: scroll"))
+        && at > main
+    {
+        return Err(format!("{hint:?}: scroll must follow the main action"));
+    }
+    if let Some(at) = parts.iter().position(|p| p.starts_with("Ctrl+U: clear"))
+        && at > main
+    {
+        return Err(format!("{hint:?}: clear must come first among the keys"));
     }
     // Back, help and Esc keep their places.
     let at = |prefix: &str| parts.iter().position(|p| p.starts_with(prefix));
@@ -143,7 +257,37 @@ mod tests {
     }
 
     #[test]
+    fn every_family_builds_a_row_that_passes() {
+        for hint in [
+            prompt("rename", &["F1: help"]),
+            form("search", &["Ctrl+A: AI", "Ctrl+O: saved"], Some("Space: flip")),
+            pick(true, "cancel"),
+            pick(false, "close"),
+            browse(&["Backspace: up", "Delete: forget"]),
+            manager("run", &["F7: add", "F4: edit", "Delete: remove"]),
+            results(None, &["Space: mark", "Delete: trash"]),
+            message(Some("next"), &["PgUp/PgDn: scroll"]),
+            message(None, &[]),
+            status("11 found", &results(Some("show"), &[])),
+        ] {
+            check(&hint).unwrap_or_else(|e| panic!("{e}"));
+        }
+    }
+
+    #[test]
+    fn a_short_row_drops_the_lowest_priority_parts_first() {
+        let row = form("search", &["Ctrl+A: AI", "Ctrl+O: saved"], Some("Space: flip"));
+        assert_eq!(fit(&row, 200), row);
+        let narrow = fit(&row, 50);
+        assert!(narrow.starts_with("Enter: search    Ctrl+A: AI"), "{narrow}");
+        assert!(narrow.ends_with("Esc: cancel") && !narrow.contains("F1"), "{narrow}");
+        assert_eq!(fit(&row, 10), "Enter: search    Esc: cancel");
+    }
+
+    #[test]
     fn odd_rows_are_refused() {
+        assert!(check("Enter: OK    Esc: back").is_err());
+        assert!(check("Enter: OK    F1: help    PgUp/PgDn: scroll    Esc: close").is_err());
         assert!(check("Enter: OK    Del: remove    Esc: close").is_err());
         assert!(check("Enter: OK  Esc: close").is_err());
         assert!(check("Enter: OK    Esc: cancel    Ctrl+U: clear").is_err());
