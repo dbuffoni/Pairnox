@@ -18,6 +18,10 @@ pub const SCRIPTS: &str = "Scripts";
 /// The first category button: no category filter.
 pub const ALL: &str = "All";
 
+/// The symbol in the narrow first column of the command list for the
+/// commands that come from a plugin (a glyph of the embedded icon font).
+pub const PLUGIN_MARK: char = '◈';
+
 /// What a command does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -52,6 +56,12 @@ impl CommandEntry {
             label: action.label().to_owned(),
             target: Target::Action(action),
         }
+    }
+
+    /// Whether this is a command of a plugin (not a built-in command, a
+    /// script or a saved search).
+    pub fn is_plugin_command(&self) -> bool {
+        matches!(&self.target, Target::Plugin(crate::app::PluginChoice::Command { .. }))
     }
 
     /// `Category/Command`, as the list shows it.

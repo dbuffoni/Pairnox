@@ -1324,7 +1324,7 @@ async fn checksums_and_properties() {
     h.key("Ctrl+E");
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("properties") };
     assert!(dialog.items.iter().any(|l| l.contains("6 bytes")));
-    assert!(dialog.footer.contains("e or F2: edit"), "opens read-only: {}", dialog.footer);
+    assert!(dialog.footer.contains("F2: edit"), "opens read-only: {}", dialog.footer);
     assert!(!dialog.footer.contains("Enter:"), "nothing to choose: {}", dialog.footer);
     h.key("F2");
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("properties") };
@@ -4261,4 +4261,58 @@ async fn quick_view_of_a_folder_counts_its_own_files_and_folders() {
     assert!(screen.contains("Files") && screen.contains("Folders"), "{screen}");
     assert!(row("Files").contains('3'), "{screen}");
     assert!(row("Folders").contains('2'), "{screen}");
+}
+
+/// F1 in the viewer and in the transfer queue shows their keys and Esc goes
+/// back to the window it came from.
+#[tokio::test]
+async fn f1_in_the_viewer_and_the_queue_shows_their_keys_and_returns() {
+    let mut h = Harness::new().await;
+    h.focus("a.txt");
+    h.key("F3");
+    h.settle().await;
+    h.key("F1");
+    let Some(Overlay::Message(help)) = h.app.overlay() else { panic!("viewer help") };
+    assert!(help.lines.iter().any(|l| l.contains("hex")), "{:?}", help.lines);
+    pnxr_frontend::hints::check(&help.hint()).unwrap();
+    h.key("Esc");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Viewer(_))), "back to the viewer");
+    h.key("Esc");
+    h.key("Ctrl+J");
+    h.key("F1");
+    let Some(Overlay::Message(help)) = h.app.overlay() else { panic!("queue help") };
+    assert!(help.lines.iter().any(|l| l.contains("priority")));
+    h.key("Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Jobs(_))), "back to the queue");
+    h.key("Esc");
+    assert!(h.app.overlay().is_none());
+}
+
+/// The viewer and queue rows offer F1 before Esc, and the list footers of
+/// the basket, the search progress and the properties follow the rule.
+#[tokio::test]
+async fn the_rows_built_outside_the_dialogs_follow_the_rule() {
+    use pnxr_frontend::hints;
+    for row in [
+        hints::JOBS.to_owned(),
+        hints::status(
+            "12 found, searching…",
+            &hints::results(Some("open"), &["Ctrl+B: add all to the basket"]),
+        ),
+        hints::keys(&["F5: copy".into(), "Delete: take out of the basket".into()], "close"),
+        hints::message(None, &["F2: edit"]),
+    ] {
+        hints::check(&row).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let mut h = Harness::new().await;
+    h.focus("a.txt");
+    h.key("F3");
+    h.settle().await;
+    let hint = dialog_hint(&mut h).unwrap();
+    hints::check(&hint).unwrap();
+    assert!(hint.ends_with("F1: help    Esc: close"), "{hint}");
+    h.key("Esc");
+    h.key("Ctrl+E");
+    let hint = dialog_hint(&mut h).unwrap();
+    hints::check(&hint).unwrap();
 }

@@ -179,6 +179,7 @@ pub fn dialog() -> MessageDialog {
         then_choose: None,
         back: false,
         back_to_settings: None,
+        back_stash: false,
         logo: true,
         busy: false,
         fixed: false,

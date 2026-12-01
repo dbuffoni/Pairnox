@@ -335,7 +335,7 @@ impl App {
                 self.set_status(format!("{message} (differences are selected, Esc clears)"));
             }
             AppEvent::SearchHit(hit) => {
-                let hint = self.basket_hint();
+                let hint = self.search_row();
                 if let Some(Overlay::Choose(dialog)) = &mut self.overlay
                     && let ChoosePurpose::SearchResults(paths) = &mut dialog.purpose
                 {
@@ -346,24 +346,21 @@ impl App {
                     dialog.items.push(row);
                     paths.push(hit.path);
                     dialog.footer =
-                        format!("{} found, searching…{}{hint}", paths.len(), crate::hints::SEP);
+                        crate::hints::status(&format!("{} found, searching…", paths.len()), &hint);
                 }
             }
             AppEvent::SearchDone(error) => {
                 self.search_cancel = None;
-                let hint = self.basket_hint();
+                let hint = self.search_row();
                 if let Some(Overlay::Choose(dialog)) = &mut self.overlay
                     && let ChoosePurpose::SearchResults(paths) = &dialog.purpose
                 {
                     dialog.footer = match &error {
-                        Some(e) => {
-                            format!(
-                                "{} found, stopped: {e}{}{hint}",
-                                paths.len(),
-                                crate::hints::SEP
-                            )
-                        }
-                        None => format!("{} found{}{hint}", paths.len(), crate::hints::SEP),
+                        Some(e) => crate::hints::status(
+                            &format!("{} found, stopped: {e}", paths.len()),
+                            &hint,
+                        ),
+                        None => crate::hints::status(&format!("{} found", paths.len()), &hint),
                     };
                 }
             }
@@ -400,6 +397,7 @@ impl App {
                             then_choose: None,
                             back: false,
                             back_to_settings: None,
+                            back_stash: false,
                             logo: false,
                             busy: false,
                             fixed: false,

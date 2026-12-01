@@ -225,7 +225,7 @@ impl App {
             ChoosePurpose::Editor { field, screen: Box::new(screen), commands: commands.clone() },
         );
         dialog.cursor = commands.iter().position(|c| *c == current).unwrap_or(0);
-        dialog.footer = crate::hints::list("choose", &[], "back");
+        dialog.footer = crate::hints::list("choose", &[], "cancel");
         Overlay::Choose(dialog)
     }
 
@@ -248,7 +248,7 @@ impl App {
             crate::hints::list("choose", &["Type: filter"], "close")
         } else {
             let keys = crate::hints::list("choose", &["Backspace: erase"], "close");
-            format!("Filter: {query}_{}{keys}", crate::hints::SEP)
+            crate::hints::status(&format!("Filter: {query}_"), &keys)
         };
         if let ChoosePurpose::Font { names: list, .. } = &mut dialog.purpose {
             *list = names;
@@ -497,6 +497,7 @@ impl App {
             then: Some(dialog),
             then_choose: None,
             back_to_settings: None,
+            back_stash: false,
             back: false,
             logo: false,
             busy: false,

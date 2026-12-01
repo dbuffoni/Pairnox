@@ -42,14 +42,10 @@ impl App {
         let editing = matches!(&dialog.purpose, ChoosePurpose::Properties(s) if s.edit);
         dialog.cursor = if editing && cursor == 0 { first.unwrap_or(0) } else { cursor };
         dialog.footer = if editing {
-            crate::hints::list(
-                "change",
-                &["Space: switch a permission", "Ctrl+S: apply"],
-                "back to reading",
-            )
+            crate::hints::list("change", &["Space: switch a permission", "Ctrl+S: apply"], "cancel")
         } else {
             // Enter has nothing to choose here.
-            ["e or F2: edit", "Esc: close"].join(crate::hints::SEP)
+            crate::hints::message(None, &["F2: edit"])
         };
         dialog
     }

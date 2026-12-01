@@ -352,7 +352,7 @@ impl App {
         keys.push(if query.is_empty() { "Type: filter" } else { "Backspace: erase" });
         dialog.footer = crate::hints::list("open", &keys, "close");
         if !query.is_empty() {
-            dialog.footer = format!("Filter: {query}_{}{}", crate::hints::SEP, dialog.footer);
+            dialog.footer = crate::hints::status(&format!("Filter: {query}_"), &dialog.footer);
         }
     }
 
@@ -457,8 +457,12 @@ impl App {
     // --------------------------------------------------------------- basket
 
     /// What the search results list says about the basket.
-    pub(super) fn basket_hint(&self) -> String {
-        format!("{}: add all to the basket", self.context.keymap.shortcut_text(Action::BasketAdd))
+    pub(super) fn search_row(&self) -> String {
+        let basket = format!(
+            "{}: add all to the basket",
+            self.context.keymap.shortcut_text(Action::BasketAdd)
+        );
+        crate::hints::results(Some("open"), &[&basket])
     }
 
     pub(super) fn basket_add(&mut self, paths: Vec<VfsPath>) -> usize {
@@ -505,17 +509,18 @@ impl App {
             self.basket.iter().map(display_location).collect(),
             ChoosePurpose::Basket(self.basket.clone()),
         );
-        dialog.footer = [
-            format!("{}: copy", key(Action::Copy)),
-            format!("{}: move", key(Action::Move)),
-            format!("{}: delete", key(Action::Delete)),
-            format!("{}: pack", key(Action::Pack)),
-            format!("{}: rename", key(Action::MultiRename)),
-            "Delete: take out of the basket".to_owned(),
-            "Shift+Delete: empty the basket".to_owned(),
-            "Esc: close".to_owned(),
-        ]
-        .join(crate::hints::SEP);
+        dialog.footer = crate::hints::keys(
+            &[
+                format!("{}: copy", key(Action::Copy)),
+                format!("{}: move", key(Action::Move)),
+                format!("{}: delete", key(Action::Delete)),
+                format!("{}: pack", key(Action::Pack)),
+                format!("{}: rename", key(Action::MultiRename)),
+                "Delete: take out of the basket".to_owned(),
+                "Shift+Delete: empty the basket".to_owned(),
+            ],
+            "close",
+        );
         dialog.cursor = cursor.min(self.basket.len().saturating_sub(1));
         dialog
     }

@@ -225,15 +225,11 @@ impl Results {
 
     /// The hint line under the list.
     pub fn hint(&self) -> String {
-        let mut parts = vec![
-            "Space: mark".to_owned(),
-            "a: extras".to_owned(),
-            "s/r: sort".to_owned(),
-            "Delete: trash".to_owned(),
-        ];
-        parts.extend(self.actions.iter().map(|a| format!("{}: {}", a.key, a.title)));
-        parts.push("Esc: close".to_owned());
-        parts.join(crate::hints::SEP)
+        let actions: Vec<String> =
+            self.actions.iter().map(|a| format!("{}: {}", a.key, a.title)).collect();
+        let mut extra: Vec<&str> = vec!["Space: mark", "a: extras", "s/r: sort", "Delete: trash"];
+        extra.extend(actions.iter().map(String::as_str));
+        crate::hints::results(None, &extra)
     }
 
     /// The action of the plugin bound to `key`.

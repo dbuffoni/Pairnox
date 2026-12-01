@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 (in progress)
+
+- **One footer rule per dialog family** (ADR 0065): rows are built by the
+  builders of `hints.rs`, a short row drops the lowest-priority keys first,
+  Esc says `cancel`, `close` or (in a find) `clear`, and the rows that were
+  written by hand (Settings find, Properties, results, basket, search
+  progress, message windows) now follow it.
+- **F1 in the viewer and in the transfer queue** shows their keys; Esc comes
+  back to where you were.
+- **Command list**: a narrow first column marks the commands of plugins.
+
 ## 0.7.4
 
 - **Quick view of a folder** shows how many files and folders it holds (its own

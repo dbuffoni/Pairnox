@@ -729,6 +729,9 @@ pub struct MessageDialog {
     pub back: bool,
     /// Enter or Esc goes back to the settings screen.
     pub back_to_settings: Option<Box<crate::settings::SettingsScreen>>,
+    /// Enter or Esc goes back to the window kept aside while this help is
+    /// shown (the viewer, the transfer queue).
+    pub back_stash: bool,
     /// The logo is shown above the text (About).
     pub logo: bool,
     /// The work behind it is still going: lines are added as it goes.
@@ -748,6 +751,7 @@ impl MessageDialog {
             then_choose: None,
             back: false,
             back_to_settings: None,
+            back_stash: false,
             logo: false,
             busy: false,
             fixed: false,
@@ -768,22 +772,23 @@ impl MessageDialog {
 
     /// The hint below the text: `Enter: <next dialog>   Esc: close`.
     pub fn hint(&self) -> String {
-        let copy = if self.can_copy() { "c: copy the log    " } else { "" };
+        let copy = self.can_copy().then_some("c: copy the log");
+        let extra: Vec<&str> = copy.into_iter().collect();
         if self.busy {
-            return format!("Working…    {copy}Esc: close");
+            return crate::hints::status("Working…", &crate::hints::message(None, &extra));
+        }
+        if self.back_stash {
+            return crate::hints::message(Some("back"), &[]);
         }
         if self.back {
-            return format!("Enter: back    {copy}Esc: close");
+            return crate::hints::message(Some("back"), &extra);
         }
-        match (&self.then, &self.then_choose) {
-            (Some(next), _) => {
-                format!("Enter: {}    {copy}Esc: close", next.title.to_lowercase())
-            }
-            (None, Some(next)) => {
-                format!("Enter: {}    {copy}Esc: close", next.title.to_lowercase())
-            }
-            (None, None) => format!("{copy}Esc: close"),
-        }
+        let next = match (&self.then, &self.then_choose) {
+            (Some(next), _) => Some(next.title.to_lowercase()),
+            (None, Some(next)) => Some(next.title.to_lowercase()),
+            (None, None) => None,
+        };
+        crate::hints::message(next.as_deref(), &extra)
     }
 
     /// Whether `c` copies this window's text to the clipboard: a log (an

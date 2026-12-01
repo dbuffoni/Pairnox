@@ -354,32 +354,10 @@ pub fn fit(text: &str, width: usize) -> String {
     cut
 }
 
-/// A line of key hints (`a: one    b: two    Esc: close`, items apart by two
-/// or more spaces) that fits `width` columns: when it is too long, items
-/// from the middle go, the first and the last (the way out) stay.
+/// A line of key hints that fits `width` columns: the lowest priority parts
+/// go first, the main action and Esc stay (`hints::fit`).
 pub fn shrink_hint(hint: &str, width: usize) -> String {
-    let items: Vec<&str> = hint
-        .split(pnxr_frontend::hints::SEP)
-        .map(str::trim)
-        .filter(|item| !item.is_empty())
-        .collect();
-    let join = |items: &[&str]| items.join(pnxr_frontend::hints::SEP);
-    if join(&items).chars().count() <= width || items.len() < 3 {
-        return join(&items);
-    }
-    let last = items[items.len() - 1];
-    let mut kept: Vec<&str> = vec![items[0]];
-    for item in &items[1..items.len() - 1] {
-        let mut trial = kept.clone();
-        trial.push(item);
-        trial.push(last);
-        if join(&trial).chars().count() > width {
-            break;
-        }
-        kept.push(item);
-    }
-    kept.push(last);
-    join(&kept)
+    pnxr_frontend::hints::fit(hint, width)
 }
 
 /// `text` padded to `width`, or cut at the start with `…` when longer (the
@@ -844,13 +822,14 @@ fn draw_commands(frame: &mut Frame, app: &App, palette: &CommandPalette) {
     }
     for (i, row) in view.rows.iter().enumerate().skip(skip).take(visible) {
         let keys_width = row.keys.chars().count() + FKEY_COLUMN + 1;
-        let name = fit(&row.name, width.saturating_sub(keys_width + 3));
-        let gap = width.saturating_sub(name.chars().count() + keys_width + 2);
+        let name = fit(&row.name, width.saturating_sub(keys_width + 5));
+        let gap = width.saturating_sub(name.chars().count() + keys_width + 4);
+        let mark = if row.mark.is_empty() { " " } else { row.mark.as_str() };
         let selected = i == view.item;
         let text_style = if selected { highlight() } else { Style::new() };
         let keys_style = if selected { highlight() } else { Style::new().fg(Color::Cyan) };
         lines.push(Line::from(vec![
-            Span::styled(format!(" {name}{}", " ".repeat(gap)), text_style),
+            Span::styled(format!(" {mark} {name}{}", " ".repeat(gap)), text_style),
             Span::styled(format!("{:<FKEY_COLUMN$} ", fit(&row.fkey, FKEY_COLUMN)), keys_style),
             Span::styled(format!("{} ", row.keys), keys_style),
         ]));
