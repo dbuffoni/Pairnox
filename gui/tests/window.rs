@@ -105,8 +105,8 @@ fn every_dialog_draws_cleanly() {
         ("Shift+F1", "choose"),
         ("Ctrl+N", "choose"),
         // Advanced pack: format, level, then the password as dots.
-        ("Down Shift+F5 Ctrl+O", "choose"),
-        ("Down Shift+F5 Ctrl+O Enter Enter", "input"),
+        ("Down Shift+F5 Ctrl+O", "form"),
+        ("F9 e x p o r t Enter", "form"),
         ("Down F3", "viewer"),
         ("Ctrl+J", "jobs"),
         ("Ctrl+,", "settings"),
@@ -264,11 +264,14 @@ fn settings_with_a_key_file_still_load_and_f4_edits_the_address() {
     let run = run(home.path(), "Shift+F1 End Up F4", None);
     assert_no_qml_warnings(&run);
     let overlay = &run.screen["overlay"];
-    // F4 edits the address (there is no key file to set any more).
-    assert_eq!(overlay["kind"], "input", "{overlay}");
+    // F4 opens the connection form (there is no key file to set any more).
+    assert_eq!(overlay["kind"], "form", "{overlay}");
     assert_eq!(overlay["title"], "Edit connection");
-    assert_eq!(overlay["text"], "sftp://me@nas.invalid/srv");
-    assert!(overlay["preview"][0].as_str().unwrap().starts_with("✓ SFTP over SSH"), "{overlay}");
+    let controls: Vec<&serde_json::Value> =
+        overlay["rows"].as_array().unwrap().iter().flat_map(|r| r.as_array().unwrap()).collect();
+    let text = |id: &str| controls.iter().find(|c| c["id"] == id).map(|c| c["text"].clone());
+    assert_eq!(text("address").unwrap(), "sftp://me@nas.invalid/srv", "{overlay}");
+    assert!(text("summary").unwrap().as_str().unwrap().starts_with("SFTP over SSH"), "{overlay}");
 }
 
 #[test]

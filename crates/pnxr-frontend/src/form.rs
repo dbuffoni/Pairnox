@@ -94,6 +94,8 @@ pub struct Control {
     pub selected: usize,
     /// Columns of a text field that does not stretch (0: it takes the room).
     pub width: usize,
+    /// Left out of the form for now (a setting that does not apply).
+    pub hidden: bool,
     /// What each row of a list stands for (its place among all the items).
     pub ids: Vec<usize>,
     /// The items of a list the user left out (by place among all the items).
@@ -116,6 +118,7 @@ impl Control {
             rows: Vec::new(),
             selected: 0,
             width: 0,
+            hidden: false,
             ids: Vec::new(),
             left_out: Vec::new(),
         }
@@ -356,6 +359,23 @@ impl Form {
         }
     }
 
+    /// Leaves the control `id` out of the form (or brings it back).
+    pub fn set_hidden(&mut self, id: &str, hidden: bool) {
+        if let Some(c) = self.control_mut(id) {
+            c.hidden = hidden;
+        }
+        self.settle();
+    }
+
+    /// Shows or hides what a password is made of: dots, or the text.
+    pub fn show_secret(&mut self, ids: &[&str], shown: bool) {
+        for id in ids {
+            if let Some(c) = self.control_mut(id) {
+                c.kind = if shown { Kind::Text } else { Kind::Password };
+            }
+        }
+    }
+
     /// Shows `error` next to `id` (`None` clears it).
     pub fn set_error(&mut self, id: &str, error: Option<String>) {
         if let Some(c) = self.control_mut(id) {
@@ -371,7 +391,7 @@ impl Form {
     /// Whether control `i` is shown: on the shown tab and its condition holds.
     pub fn visible(&self, i: usize) -> bool {
         let c = &self.controls[i];
-        if c.tab != self.tab {
+        if c.tab != self.tab || c.hidden {
             return false;
         }
         match &c.show_if {

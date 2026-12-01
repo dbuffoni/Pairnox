@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use pnxr_app::{InstallOptions, Remotes};
 
-use crate::dialogs::{InputDialog, InputPurpose, MessageDialog, Secret};
+use crate::dialogs::{InputDialog, InputPurpose, MessageDialog};
 
 /// The text above the field.
 pub fn prompt() -> &'static str {
@@ -292,7 +292,7 @@ pub fn finished(
                 "Save connection",
                 &format!("Name for {location} (it appears in the drive list):"),
                 &name,
-                InputPurpose::NameConnection { uri: location, secret: Secret::default() },
+                InputPurpose::NameConnection { uri: location },
             ));
             window
         }

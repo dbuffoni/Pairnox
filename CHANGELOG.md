@@ -2,6 +2,15 @@
 
 ## 0.8.1 (in progress)
 
+- **Pack (advanced), Connection, Export listing and Import settings are one
+  form each** (SC-256). Pack: archive, format and level on one row, password
+  and repeat on the next, a Show box, a mismatch next to the field, and the
+  extension follows the format. Connection (new and F4): address, name (follows
+  the host), login (ask each time, keyring or `~/.aws`, keep as it is), user and
+  password or S3 keys; Ctrl+T tests it and the result shows inside the form.
+  Export: format, destination, Selection only. Import: file, Replace or Merge.
+  Mistakes show next to the field and the form stays open.
+
 - **Multi-rename is one form** (SC-257): a readable template for the whole new
   name (`{name}`, `{counter:3}`, `{date}`, `{name replace IMG_ with photo-}`,
   `{ext lower}`…), counter start and step, a Changed only box and a scrollable

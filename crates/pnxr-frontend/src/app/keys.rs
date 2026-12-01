@@ -260,8 +260,8 @@ impl App {
                     && press.chord.key == Key::Char('o')
                 {
                     // The advanced options: the typed name picks the format.
-                    self.ask_pack_format(paths.clone(), dialog.field.text());
-                    return None;
+                    self.ask_pack_form(paths.clone(), dialog.field.text());
+                    return self.overlay.take();
                 }
                 if key == Some(Key::F(1))
                     && let Some((title, text)) = crate::help::input_help(&dialog.purpose)
@@ -270,13 +270,6 @@ impl App {
                     help.then = Some(dialog);
                     help.back = true;
                     return Some(Overlay::Message(help));
-                }
-                if dialog.purpose.testable()
-                    && press.chord.ctrl
-                    && press.chord.key == Key::Char('t')
-                {
-                    self.test_typed(dialog);
-                    return None;
                 }
                 if dialog.purpose == InputPurpose::InstallServe {
                     if press.chord.ctrl && press.chord.key == Key::Char('t') {
@@ -290,9 +283,6 @@ impl App {
                 }
                 if dialog.field.handle(&press) {
                     match &dialog.purpose {
-                        InputPurpose::NewConnection | InputPurpose::EditConnection { .. } => {
-                            dialog.preview = crate::connections::hints(dialog.field.text())
-                        }
                         InputPurpose::InstallServe => {
                             dialog.preview =
                                 crate::install::hints(dialog.field.text(), &*self.context.remotes)
@@ -515,6 +505,14 @@ impl App {
             Overlay::Form(dialog) => match dialog.purpose.clone() {
                 crate::dialogs::FormPurpose::Mask => self.mask_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Search => self.search_form_key(dialog, press),
+                crate::dialogs::FormPurpose::Pack(paths) => {
+                    self.pack_form_key(dialog, paths, press)
+                }
+                crate::dialogs::FormPurpose::Export => self.export_form_key(dialog, press),
+                crate::dialogs::FormPurpose::Import => self.import_form_key(dialog, press),
+                crate::dialogs::FormPurpose::Connection(state) => {
+                    self.connection_form_key(dialog, state, press)
+                }
                 crate::dialogs::FormPurpose::Rename(paths) => {
                     self.rename_form_key(dialog, paths, press)
                 }

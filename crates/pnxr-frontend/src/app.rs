@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::dialogs::{
     ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, Forget, InputDialog, InputPurpose,
-    JobsView, JumpRow, MessageDialog, Overlay, PendingConflict, Secret,
+    JobsView, JumpRow, MessageDialog, Overlay, PendingConflict,
 };
 use crate::input::KeyPress;
 use crate::viewer::{self, QUICK_VIEW_LIMIT, VIEW_LIMIT, Viewer};
@@ -38,6 +38,7 @@ mod ai_helper;
 mod ai_providers;
 mod archives;
 mod checksums;
+mod connection_form;
 mod diskwork;
 mod events;
 mod features;
@@ -48,6 +49,7 @@ mod keys;
 mod logins;
 mod mask_form;
 mod message_log;
+mod option_forms;
 mod palette;
 mod plugin_store;
 mod plugin_views;
@@ -143,6 +145,13 @@ pub enum AppEvent {
         /// The picture and its PNG file (windows only), or an error.
         result: Result<(Arc<image::RgbaImage>, Option<PathBuf>), String>,
     },
+    /// A test of the connection form finished (its lines).
+    ConnectionTested {
+        /// The test it answers.
+        token: u64,
+        /// What it found.
+        lines: Vec<String>,
+    },
     /// The AI answered a request of the mask form (or failed).
     AiHelperDone {
         /// The number of the request.
@@ -218,6 +227,7 @@ impl AppEvent {
                 | AppEvent::PluginStore { .. }
                 | AppEvent::PluginRepoChecked { .. }
                 | AppEvent::AiHelperDone { .. }
+                | AppEvent::ConnectionTested { .. }
                 | AppEvent::SyncCopies { .. }
                 | AppEvent::Compared { .. }
         )
@@ -1308,15 +1318,7 @@ impl App {
                     InputPurpose::ExportSettings,
                 );
             }
-            Action::ImportConfig => {
-                let suggestion = home_file("pairnox-settings.toml");
-                self.ask(
-                    "Import settings",
-                    "Read settings from:",
-                    &suggestion,
-                    InputPurpose::ImportSettings,
-                );
-            }
+            Action::ImportConfig => self.ask_import(),
             Action::FlatView => {
                 let request = self.workspace.active_mut().toggle_branch();
                 self.load(request);
@@ -1465,58 +1467,17 @@ impl App {
             InputPurpose::GitCommit(dir) => self.git_commit(dir, text),
             InputPurpose::AddPluginRepo => self.plugin_repo_typed(&text),
             InputPurpose::FunctionKeyName(id) => self.function_key_name_typed(&id, &text),
-            InputPurpose::NewConnection => match crate::connections::check(&text) {
-                Ok(checked) => self.ask_name(
-                    "New connection",
-                    "Name of this connection in the drive list (so you recognise it later):",
-                    &crate::drives::suggested_name(&checked.path),
-                    InputPurpose::NameConnection {
-                        uri: checked.path.to_string(),
-                        secret: Secret(checked.secret.unwrap_or_default()),
-                    },
-                ),
-                // Stay in the question, with the reason under the field.
-                Err(e) => self.ask_again(dialog, e),
-            },
-            InputPurpose::EditConnection { name, uri } => match crate::connections::check(&text) {
-                Err(e) => {
-                    let purpose = InputPurpose::EditConnection { name, uri };
-                    self.ask_again(InputDialog { purpose, ..dialog }, e)
-                }
-                Ok(checked) => self.ask_name(
-                    "Edit connection",
-                    "Name of this connection in the drive list:",
-                    &name.clone(),
-                    InputPurpose::EditConnectionName {
-                        name,
-                        uri,
-                        new_uri: checked.path.to_string(),
-                        secret: Secret(checked.secret.unwrap_or_default()),
-                    },
-                ),
-            },
-            InputPurpose::EditConnectionName { name, uri, new_uri, secret } => {
-                let new_name = text.trim().to_owned();
-                if new_name.is_empty() {
-                    return self.set_error("no name given".to_owned());
-                }
-                let taken = self.context.config.connections.iter().any(|c| c.name == new_name);
-                if taken && new_name != name {
-                    return self
-                        .set_error(format!("There is already a connection called {new_name}"));
-                }
-                self.finish_connection(new_name, new_uri, Some((name, uri)), secret);
-            }
-            InputPurpose::NameConnection { uri, secret } => {
+            InputPurpose::NameConnection { uri } => {
                 let name = text.trim().to_owned();
                 if name.is_empty() {
                     return self.set_error("no name given".to_owned());
                 }
-                self.finish_connection(name, uri, None, secret);
+                if self.context.config.connections.iter().any(|c| c.name == name) {
+                    return self.set_error(format!("There is already a connection called {name}"));
+                }
+                self.store_connection(name, uri, None, false);
             }
-            purpose @ (InputPurpose::ConnectionUser { .. }
-            | InputPurpose::ConnectionPassword { .. }
-            | InputPurpose::ConnectionOpen { .. }
+            purpose @ (InputPurpose::ConnectionOpen { .. }
             | InputPurpose::S3AccessKey { .. }
             | InputPurpose::S3Secret { .. }) => {
                 let dialog = InputDialog { purpose: InputPurpose::GoTo, ..dialog };
@@ -1571,18 +1532,12 @@ impl App {
                     done(result.map(|count| format!("Packed {count} entries into {name}")), None)
                 });
             }
-            purpose @ (InputPurpose::PackPassword { .. }
-            | InputPurpose::PackPasswordAgain { .. }
-            | InputPurpose::PackAdvanced { .. }
-            | InputPurpose::ArchivePassword(_)) => {
+            purpose @ InputPurpose::ArchivePassword(_) => {
                 self.submit_archive_input(purpose, dialog.field.text())
             }
             InputPurpose::SaveMask(form, back) => self.save_mask_named(*form, *back, &text),
             InputPurpose::RenameMask(index, form, back) => {
                 self.rename_mask(index, *form, *back, &text)
-            }
-            InputPurpose::ExportTo { format, selection_only } => {
-                self.export_listing(format, selection_only, &text)
             }
             InputPurpose::PropsEdit { .. } => {}
             InputPurpose::Attributes(paths) => {
@@ -1602,20 +1557,6 @@ impl App {
                     Err(e) => self.set_error(e.to_string()),
                 }
             }
-            InputPurpose::ImportSettings => match ExportBundle::read(&expand_home(&text)) {
-                Ok(bundle) => {
-                    let items = vec![
-                        "Replace all settings".to_owned(),
-                        "Merge: add bookmarks, connections and key overrides".to_owned(),
-                    ];
-                    self.overlay = Some(Overlay::Choose(ChooseDialog::new(
-                        "Import settings",
-                        items,
-                        ChoosePurpose::ImportMode(Box::new(bundle)),
-                    )));
-                }
-                Err(e) => self.set_error(e.to_string()),
-            },
             InputPurpose::SettingValue { field, .. } => self.setting_typed(field, &text),
             InputPurpose::SendSettings(_) => self.send_settings(&text),
             InputPurpose::FetchSettings(_) => self.fetch_settings(&text),
@@ -1775,7 +1716,7 @@ impl App {
                     Ok(path) => self.open_connection(&drive.location, path, false),
                     Err(e) => self.set_error(e),
                 },
-                None => self.ask_address("New connection", "", InputPurpose::NewConnection),
+                None => self.ask_connection(None),
             },
             ChoosePurpose::PluginResults { results, .. } => {
                 if let Some(row) = results.rows.get(cursor) {
@@ -1808,12 +1749,7 @@ impl App {
                     self.plugin_chosen(choices.swap_remove(cursor));
                 }
             }
-            purpose @ ChoosePurpose::ConnectionLogin { .. } => self.chosen_login(purpose, cursor),
-            purpose @ (ChoosePurpose::PackFormat { .. } | ChoosePurpose::PackLevel { .. }) => {
-                self.chosen_pack(purpose, cursor)
-            }
             purpose @ (ChoosePurpose::CopyPath(_)
-            | ChoosePurpose::ExportFormat { .. }
             | ChoosePurpose::LinkKind(_)
             | ChoosePurpose::Basket(_)
             | ChoosePurpose::SyncMode) => self.chosen_feature(purpose, cursor),

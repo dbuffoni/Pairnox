@@ -257,13 +257,6 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 "a saved connection.",
             ],
         ),
-        ChoosePurpose::PackFormat { .. } | ChoosePurpose::PackLevel { .. } => {
-            one("Pack", &["Choose the archive format, then how much to compress."])
-        }
-        ChoosePurpose::ExportFormat { .. } => one(
-            "Export the listing",
-            &["Writes the names, sizes and dates in the format of the row."],
-        ),
         ChoosePurpose::DiskUsage { .. } => {
             one("Disk usage", &["The biggest items first. Enter looks into a folder."])
         }
