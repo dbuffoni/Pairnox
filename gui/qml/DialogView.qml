@@ -589,6 +589,18 @@ Item {
             id: formBox
             title: dialogs.view.title
             hint: dialogs.view.hint
+            // The labels at the start of the rows share one column, so the
+            // fields start at the same place.
+            FontMetrics { id: labelMetrics; font: formBox.theme.font }
+            readonly property real labelColumn: {
+                var widest = 0 * labelMetrics.height, rows = dialogs.view.rows
+                for (var i = 0; i < rows.length; i++) {
+                    var first = rows[i].length > 0 ? rows[i][0] : null
+                    if (first && first.kind !== "check" && first.label !== "")
+                        widest = Math.max(widest, labelMetrics.advanceWidth(first.label))
+                }
+                return Math.ceil(widest)
+            }
             Flow {
                 visible: dialogs.view.tabs.length > 0
                 Layout.fillWidth: true
@@ -631,6 +643,8 @@ Item {
                                     visible: ctl.kind !== "check" && ctl.label !== ""
                                     text: ctl.label
                                     color: dialogs.theme.ink
+                                    // The first label of a row fills the shared column.
+                                    Layout.preferredWidth: index === 0 ? formBox.labelColumn : implicitWidth
                                 }
                                 // Checkbox.
                                 Rectangle {

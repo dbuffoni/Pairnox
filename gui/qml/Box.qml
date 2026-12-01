@@ -65,7 +65,7 @@ Rectangle {
         width: parent.width - 32
         // Each "Key: verb" part stays whole: a break falls between parts.
         text: box.hint.split("    ").map(function (part) {
-            return part.replace(/ /g, "\u00a0")
+            return part.replace(/ /g, "\u00a0").replace(/\//g, "/\u2060")
         }).join("    ")
         visible: text !== ""
         wrapMode: Text.Wrap
