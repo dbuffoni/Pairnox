@@ -179,6 +179,15 @@ jobs:
       - run: cargo build -p pnxr-cli
       # The window tests use Qt's offscreen platform: no display needed.
       - run: cargo test -p pnxr-gui
+      # Pictures of the window's screens (dark and light, normal and narrow),
+      # to look at before a release; a QML warning fails the step.
+      - run: PNXR_STRICT=1 scripts/qt-screenshots.sh "$RUNNER_TEMP/qt-screenshots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qt-screenshots
+          path: ${{ runner.temp }}/qt-screenshots/*.png
+          if-no-files-found: ignore
 
   gui-other:
     name: Desktop interface (${{ matrix.os }})

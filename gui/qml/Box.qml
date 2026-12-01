@@ -11,7 +11,7 @@ Rectangle {
     property string hint: ""
     // Set by a text that does not fit, for a key row that says so.
     property bool overflows: false
-    property color hintColor: theme.dim
+    property color hintColor: Qt.rgba(theme.ink.r, theme.ink.g, theme.ink.b, 0.85)
     default property alias content: column.data
     readonly property var theme: ApplicationWindow.window
 
@@ -67,12 +67,19 @@ Rectangle {
         anchors.bottomMargin: 8
         width: parent.width - 32
         // Each "Key: verb" part stays whole: a break falls between parts.
+        // The key is bold, so the eye finds it.
+        function escaped(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
         text: box.hint.split("    ").map(function (part) {
-            return part.replace(/ /g, "\u00a0").replace(/\//g, "/\u2060")
-        }).join("    ")
+            var colon = part.indexOf(": ")
+            var key = colon > 0 ? part.slice(0, colon + 1) : ""
+            var rest = colon > 0 ? part.slice(colon + 1) : part
+            var plain = function (t) { return escaped(t).replace(/ /g, "&nbsp;").replace(/\//g, "/\u2060") }
+            return (key ? "<b>" + plain(key) + "</b>" : "") + plain(rest)
+        }).join("&nbsp;&nbsp;&nbsp; ")
+        textFormat: Text.StyledText
         visible: text !== ""
         wrapMode: Text.Wrap
-        font.pointSize: box.theme.font.pointSize * 0.9
+        font.pointSize: box.theme.font.pointSize
         color: box.hintColor
     }
 }

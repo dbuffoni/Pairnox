@@ -79,14 +79,19 @@ Item {
         // The rows are as wide as the window; a longer row is cut in the
         // middle, where a path keeps its start and its end.
         property bool keepsSize: false
+        // The tallest the list has been: a list that keeps its size while it
+        // is filtered keeps that, not a share of the window, so a short
+        // list is not a tall empty frame.
+        property real peak: 0
+        onContentHeightChanged: peak = Math.max(peak, contentHeight)
         // Descriptions go on to the next line instead.
         property bool wraps: false
         Layout.fillWidth: true
         // Whole rows only: a row is never cut in half.
         Layout.preferredHeight: wraps
             ? Math.max(dialogs.theme.rowHeight, Math.min(contentHeight, dialogs.height * 0.6))
-            : Math.max(1, Math.floor((keepsSize ? dialogs.height * 0.6
-            : Math.min(contentHeight, dialogs.height * 0.6)) / dialogs.theme.rowHeight))
+            : Math.max(1, Math.floor(Math.min(keepsSize ? peak : contentHeight, dialogs.height * 0.6)
+            / dialogs.theme.rowHeight))
             * dialogs.theme.rowHeight
         implicitWidth: 480
         interactive: false
@@ -340,7 +345,7 @@ Item {
             readonly property real sc: Math.max(0.6, Math.min(1,
                 dialogs.height / (dialogs.theme.rowHeight * 20)))
             hint: dialogs.view.hint
-            hintColor: dialogs.view.recording ? dialogs.theme.accent : dialogs.theme.dim
+            hintColor: dialogs.view.recording ? dialogs.theme.accent : Qt.rgba(dialogs.theme.ink.r, dialogs.theme.ink.g, dialogs.theme.ink.b, 0.85)
             id: commandsBox
             width: Math.min(dialogs.theme.width * 0.9, 1000)
             fixedHeight: Math.min(dialogs.theme.height * 0.9 - dialogs.theme.keyBarSpace, 26 * dialogs.theme.rowHeight + 60)
@@ -1010,7 +1015,7 @@ Item {
         Box {
             title: "Settings    " + dialogs.view.percent + "%"
             hint: dialogs.view.hint
-            hintColor: dialogs.view.recording ? dialogs.theme.accent : dialogs.theme.dim
+            hintColor: dialogs.view.recording ? dialogs.theme.accent : Qt.rgba(dialogs.theme.ink.r, dialogs.theme.ink.g, dialogs.theme.ink.b, 0.85)
             width: Math.min(dialogs.theme.width * 0.9, 1000)
             Repeater {
                 model: dialogs.view.rows
