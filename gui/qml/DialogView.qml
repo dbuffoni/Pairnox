@@ -49,6 +49,31 @@ Item {
         id: list
         property int cursor: 0
         property var stateOf: (item) => ""
+        // The end of some rows (a flag) has a colour: {from, accent} per row.
+        property var marks: []
+        function escaped(text) {
+            return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                       .replace(/ /g, "&nbsp;")
+        }
+        function accentColor(accent) {
+            return accent === "info" ? dialogs.theme.linkColor
+                 : accent === "warn" ? dialogs.theme.warnColor
+                 : dialogs.theme.errorColor
+        }
+        // The row as styled text: the flag in its colour (the row under the
+        // cursor keeps the highlight's colour).
+        function flagged(text, index) {
+            const mark = marks && index < marks.length ? marks[index] : null
+            if (!mark || index === cursor)
+                return text
+            const chars = Array.from(text)
+            return escaped(chars.slice(0, mark.from).join(""))
+                + "<font color=\"" + accentColor(mark.accent) + "\">"
+                + escaped(chars.slice(mark.from).join("")) + "</font>"
+        }
+        function isFlagged(index) {
+            return !!marks && index < marks.length && !!marks[index] && index !== cursor
+        }
         // Rows laid out in columns (drives, bookmarks) need a fixed-width font.
         property bool fixed: false
         // The rows are as wide as the window; a longer row is cut in the
@@ -103,7 +128,10 @@ Item {
                                                  preferShaping: false,
                                                  pointSize: dialogs.theme.fixedFont.pointSize * list.shrink })
                                      : Qt.application.font
-                    text: typeof modelData === "string" ? modelData : modelData.text
+                    textFormat: list.isFlagged(index) ? Text.StyledText : Text.PlainText
+                    text: list.isFlagged(index)
+                          ? list.flagged(typeof modelData === "string" ? modelData : modelData.text, index)
+                          : (typeof modelData === "string" ? modelData : modelData.text)
                     color: index === list.cursor ? palette.highlightedText
                          : list.stateOf(modelData) === "failed" ? dialogs.theme.errorColor
                          : dialogs.theme.ink
@@ -787,6 +815,7 @@ Item {
                 fixed: true
                 keepsSize: dialogs.view.keeps_size
                 wraps: dialogs.view.wrap
+                marks: dialogs.view.marks || []
                 cursor: dialogs.view.cursor
                 model: dialogs.view.items
             }

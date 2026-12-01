@@ -122,6 +122,12 @@ pub struct Entry {
     /// it is listed but cannot be installed here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_newer: bool,
+    /// The titles of the commands it adds (shown by the details).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    /// What it asks to do, in words (`may run: git`, `read the selected files`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -169,6 +175,8 @@ pub fn scan(root: &Path, spec: &RepositorySpec) -> (Vec<Entry>, Vec<String>) {
         match Plugin::load(&dir) {
             Ok(plugin) => {
                 let m = plugin.manifest;
+                let commands = m.commands.iter().map(|c| c.title.clone()).collect();
+                let permissions = m.permissions.describe();
                 entries.push(Entry {
                     name: m.name,
                     version: m.version,
@@ -181,6 +189,8 @@ pub fn scan(root: &Path, spec: &RepositorySpec) -> (Vec<Entry>, Vec<String>) {
                     listed_in: spec.url.clone(),
                     official,
                     needs_newer: false,
+                    commands,
+                    permissions,
                 });
             }
             Err(PluginError::Manifest { .. }) if !dir.join(plugin::MANIFEST).exists() => {
@@ -224,6 +234,8 @@ pub fn scan(root: &Path, spec: &RepositorySpec) -> (Vec<Entry>, Vec<String>) {
                         listed_in: spec.url.clone(),
                         official,
                         needs_newer: false,
+                        commands: Vec::new(),
+                        permissions: Vec::new(),
                     });
                 }
             }
@@ -339,6 +351,8 @@ fn lenient_entry(
         listed_in: spec.url.clone(),
         official,
         needs_newer: true,
+        commands: Vec::new(),
+        permissions: Vec::new(),
     })
 }
 
@@ -479,6 +493,8 @@ mod tests {
             listed_in: repo.into(),
             official,
             needs_newer: false,
+            commands: Vec::new(),
+            permissions: Vec::new(),
         }
     }
 

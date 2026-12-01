@@ -65,7 +65,7 @@ mod terminal;
 pub use ai_providers::{AiField, AiThen};
 pub use checksums::ChecksumJob;
 pub use install_command::InstallRow;
-pub use plugin_store::{RepoRow, StoreRow};
+pub use plugin_store::{PluginStoreState, RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
 
@@ -179,10 +179,24 @@ pub enum AppEvent {
     },
     /// The plugin list was loaded.
     PluginStore {
-        /// The rows and their text.
-        rows: Vec<(String, StoreRow)>,
+        /// The rows.
+        rows: Vec<StoreRow>,
         /// What went wrong with some repositories.
         problems: Vec<String>,
+    },
+    /// A plugin was installed or updated from the dialog.
+    PluginInstalled {
+        /// Its name.
+        name: String,
+        /// What to tell, or why it failed.
+        result: Result<String, String>,
+    },
+    /// A plugin was uninstalled from the dialog.
+    PluginUninstalled {
+        /// Its name.
+        name: String,
+        /// Why it failed, if it did.
+        result: Result<(), String>,
     },
     /// A plugin repository to add was checked.
     PluginRepoChecked {
@@ -225,6 +239,8 @@ impl AppEvent {
                 | AppEvent::Rendered { .. }
                 | AppEvent::ScriptDone { .. }
                 | AppEvent::PluginStore { .. }
+                | AppEvent::PluginInstalled { .. }
+                | AppEvent::PluginUninstalled { .. }
                 | AppEvent::PluginRepoChecked { .. }
                 | AppEvent::AiHelperDone { .. }
                 | AppEvent::ConnectionTested { .. }
@@ -462,6 +478,8 @@ pub struct App {
     pub git: [Option<(VfsPath, Arc<crate::git::GitStatus>)>; 2],
     /// The plugin columns of the folder of each panel.
     pub column_cells: [ColumnCells; 2],
+    /// The plugins the Plugins dialog lists.
+    pub plugin_store: PluginStoreState,
     /// The text of `pnxr_folder.md` in the folder of each panel.
     pub folder_text: [Option<(VfsPath, FolderNote)>; 2],
     /// Rows the text of `pnxr_folder.md` takes in each panel, measured by the
@@ -814,6 +832,7 @@ impl App {
             git: [None, None],
             folder_text: [None, None],
             column_cells: [ColumnCells::default(), ColumnCells::default()],
+            plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
             connection_lost: [false, false],
             undo: Vec::new(),
@@ -1733,7 +1752,8 @@ impl App {
                     self.load_opt(request);
                 }
             }
-            ChoosePurpose::PluginStore(rows) => self.plugin_store_chosen(&rows, cursor),
+            // Enter works in the row, with the dialog open (plugin_store_key).
+            ChoosePurpose::PluginStore(_) => {}
             ChoosePurpose::InstallCommand(rows) => self.install_command_chosen(&rows, cursor),
             ChoosePurpose::AiProviders(names) => self.ai_provider_chosen(&names, cursor),
             ChoosePurpose::AiPresets(presets) => self.ai_preset_chosen(&presets, cursor),

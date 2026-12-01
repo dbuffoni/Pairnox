@@ -67,6 +67,7 @@ ApplicationWindow {
     readonly property color headingColor: dark ? "#e0b050" : "#8a5a00"
     readonly property color codeColor: dark ? "#8fd18f" : "#1d7a33"
     readonly property color linkColor: dark ? "#7fb2ff" : "#1f5fbf"
+    readonly property color warnColor: dark ? "#e5c07b" : "#9a5b00"
     // Source code: the colours of syntax highlighting.
     readonly property color keywordColor: dark ? "#d69bf0" : "#8a2ea8"
     readonly property color stringColor: dark ? "#8fd18f" : "#1d7a33"

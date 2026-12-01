@@ -26,6 +26,15 @@ installed and whether a newer version is available. The first time a plugin
 runs, you are asked to allow what its manifest requests; an update that asks
 for more asks again.
 
+In the terminal UI and the window, **Settings > Plugins…** (or Ctrl+X, then
+"Browse and install plugins…") is the same list: each row has its origin, name,
+catalogue version and a flag (`[installed]` in blue, `[installed, update 1.3.0]`,
+or `requires newer Pairnox`). Type to filter. **Enter** installs or updates the
+plugin under the cursor, **Delete** uninstalls it (after a question), **F3**
+shows its commands and permissions, **F5** reads the repositories again and
+**F7** lists them. The dialog stays open while a plugin installs; its row
+says `installing…`, then its new state, or `failed: the reason`.
+
 ### Repositories
 
 The official repository (the `plugins/` folder of the Pairnox
@@ -130,6 +139,68 @@ The arguments are a list and reach the program unchanged (spaces and quotes
 included). A program that is not in the list is refused; one that is not
 installed gives a clear error the script can show. The plugin's time limit
 applies, and `cwd` (a folder the plugin may read) can be given as an option.
+
+## Developing a plugin with AI
+
+Any AI assistant can write a plugin if it is given the right facts. Pairnox
+prints them for you: `pnxr run --types` is the scripting API as TypeScript
+declarations and `pnxr run --guide` is a guide for AI assistants (what a script
+may do, the limits, the mistakes to avoid). Paste both, the prompt below and
+what you want, into your assistant (Claude, ChatGPT, a local model, an editor
+agent). Pairnox itself does not write plugins and has no button for it: the
+Plugins dialog (F1) points here.
+
+Ready-to-paste prompt (replace the last line):
+
+```text
+You write a plugin for Pairnox, a dual-pane file manager. A plugin is a
+folder with two files: plugin.json (the manifest) and main.ts (a TypeScript
+script run in a sandbox with a global `pnxr` object).
+
+plugin.json fields: name (lowercase letters, digits, dashes), version,
+description, author, license, min_pnxr, main (default "main.ts"), commands
+(each: id, title, short of 1 to 8 characters, category), optional columns and
+previewers, permissions and limits. The script receives the command id in
+pnxr.context.command and the panels and selection in pnxr.context.
+
+Permissions start empty and are shown to the user, who allows them once:
+  read:  locations the plugin may read
+  write: locations it may read and change
+  all:   every file the user can reach (avoid)
+  run:   programs it may start with pnxr.run (names only, never a shell)
+Locations are paths or the placeholders $PANEL, $OTHER, $SELECTION, $HOME.
+Ask for the smallest permissions that work.
+
+The API is in the declarations I paste below (output of `pnxr run --types`)
+and the rules in the guide (output of `pnxr run --guide`). Use only what
+they define. Do not invent functions. Handle errors and report results with
+pnxr.print or pnxr.showResults. Keep to the time and memory limits.
+
+Give me: plugin.json, main.ts, and the command to test it:
+  pnxr test ./my-plugin --select FILE --json
+Then the steps to install it: pnxr plugin install ./my-plugin
+
+[paste the output of `pnxr run --types` and `pnxr run --guide` here]
+
+What I want the plugin to do: ...
+```
+
+Tips:
+
+- **Start from a template.** Give the assistant [`plugins/random-file`](../plugins/random-file)
+  too: it explains each part in comments.
+- **Test before installing.** `pnxr test ./my-plugin --select photo.JPG --json`
+  runs the plugin on sample files in a throwaway folder and reports what it
+  printed and which files it created, removed or changed. Paste the report
+  back to the assistant when something is wrong.
+- **Read the permissions.** The manifest is what you will be asked to allow:
+  if the assistant asked for `all` or a broad `write` for a small job, ask for
+  a narrower one (`$SELECTION`, `$PANEL`).
+- **Small steps.** One command first; columns, viewers and more commands once
+  it works.
+- **Share it.** Put the folder under `plugins/` of a Git repository (see
+  below) and add the repository in Settings > Plugins… (F7) or with
+  `pnxr plugin repo add`.
 
 ## Making a repository of plugins
 

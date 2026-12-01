@@ -1723,6 +1723,191 @@ async fn the_plugin_list_says_it_loads_and_why_it_failed() {
     assert!(screen.contains("nonexistent") && screen.contains("F5 tries again"), "{screen}");
 }
 
+/// A repository of plugins on disk, committed; returns its address.
+#[cfg(feature = "scripting")]
+fn plugin_repository(root: &std::path::Path, plugins: &[(&str, &str, &str)]) -> String {
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(root)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    fs::create_dir_all(root).unwrap();
+    git(&["init", "-q"]);
+    for (name, version, extra) in plugins {
+        let dir = root.join("plugins").join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            format!(
+                r#"{{"name":"{name}","version":"{version}","description":"{name} does things",
+                   "commands":[{{"id":"go","title":"Go {name}"}}],
+                   "permissions":{{"run":["bsdtar"]}}{extra}}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(dir.join("main.ts"), "pnxr.print('hi');").unwrap();
+    }
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "plugins"]);
+    format!("file://{}", root.display()).replace('\\', "/")
+}
+
+/// The rows of the open plugin dialog and its key row.
+#[cfg(feature = "scripting")]
+fn plugin_rows(h: &Harness) -> (Vec<String>, String) {
+    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("the plugin dialog") };
+    (dialog.items.clone(), dialog.footer.clone())
+}
+
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn the_plugin_dialog_works_in_the_row_and_stays_open() {
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let repo = TempDir::new().unwrap();
+    // gamma uses a field this version does not know: it needs a newer Pairnox.
+    let url = plugin_repository(
+        repo.path(),
+        &[
+            ("alpha", "1.0.0", ""),
+            ("beta", "1.0.0", ""),
+            ("gamma", "1.0.0", r#","holograms":true"#),
+        ],
+    );
+    let mut h = Harness::with_settings(|c| {
+        c.plugins.official = false;
+        c.plugins.repositories =
+            vec![pnxr_config::PluginRepository { url: url.clone(), reference: None }];
+    })
+    .await;
+    // Settings > Plugins… opens it (Ctrl+X, Browse is the other way in).
+    h.key("Ctrl+,");
+    settings_row(&mut h, "Plugins");
+    h.key("Enter");
+    h.settle_until(|app| {
+        matches!(app.overlay(), Some(Overlay::Choose(d)) if d.items[0].starts_with("Unofficial"))
+    })
+    .await;
+
+    // Rows: origin, name, version, flag; the keys follow the row.
+    let (rows, footer) = plugin_rows(&h);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(rows[0].starts_with("Unofficial alpha") && rows[0].ends_with("1.0.0"), "{rows:?}");
+    assert!(footer.contains("Enter: install") && footer.contains("F3: details"), "{footer}");
+    assert!(!footer.contains("Delete"), "nothing to uninstall: {footer}");
+    save_screen("plugins-dialog", &h.screen());
+
+    // Not compatible: flagged in the warning colour, Enter does nothing.
+    h.key("Down");
+    h.key("Down");
+    let (rows, footer) = plugin_rows(&h);
+    assert!(rows[2].ends_with("requires newer Pairnox"), "{rows:?}");
+    assert!(!footer.contains("Enter:") && !footer.contains("Delete"), "{footer}");
+    let Some(Overlay::Choose(d)) = h.app.overlay() else { panic!() };
+    assert_eq!(d.marks[2].map(|m| m.accent), Some(pnxr_frontend::Accent::Warn));
+    h.key("Enter");
+    h.key("Delete");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Choose(_))), "silently nothing");
+    assert_eq!(plugin_rows(&h).0[2], rows[2]);
+    save_screen("plugins-dialog-states", &h.screen());
+
+    // Install beta: the row says so at once, the dialog stays, the cursor too.
+    h.key("Up");
+    h.key("Enter");
+    let (rows, _) = plugin_rows(&h);
+    assert!(rows[1].ends_with("installing…"), "{rows:?}");
+    h.settle_until(|app| {
+        matches!(app.overlay(), Some(Overlay::Choose(d)) if d.items[1].ends_with("[installed]"))
+    })
+    .await;
+    let Some(Overlay::Choose(d)) = h.app.overlay() else { panic!("still the dialog") };
+    assert_eq!(d.cursor, 1, "the cursor stays on the plugin");
+    let mark = d.marks[1].expect("the flag has a colour");
+    assert_eq!(mark.accent, pnxr_frontend::Accent::Info);
+    assert!(d.items[1][mark.from..].starts_with("[installed]"), "{:?}", d.items);
+    assert_eq!(&d.items[1][mark.from..], "[installed]", "the flag has no version");
+    assert!(d.footer.contains("Delete: uninstall") && !d.footer.contains("Enter:"), "{}", d.footer);
+    assert!(h.app.context().paths.plugins_dir().join("beta").join("plugin.json").exists());
+    save_screen("plugins-dialog-installed", &h.screen());
+
+    // Details: commands and permissions; Esc comes back to the list.
+    h.key("F3");
+    let Some(Overlay::Message(m)) = h.app.overlay() else { panic!("the details") };
+    let text = m.lines.join("\n");
+    assert!(text.contains("Go beta") && text.contains("may run: bsdtar"), "{text}");
+    assert!(text.contains("Installed: 1.0.0"), "{text}");
+    save_screen("plugins-dialog-details", &h.screen());
+    h.key("Esc");
+    assert_eq!(plugin_rows(&h).0.len(), 3, "back in the list");
+
+    // Typing filters; Backspace undoes it.
+    h.type_text("alp");
+    assert_eq!(plugin_rows(&h).0.len(), 1);
+    assert!(plugin_rows(&h).1.contains("Filter: alp_"), "{}", plugin_rows(&h).1);
+    for _ in 0..3 {
+        h.key("Backspace");
+    }
+    assert_eq!(plugin_rows(&h).0.len(), 3);
+
+    // A new version: refresh shows the update, Enter updates.
+    plugin_repository_update(repo.path(), "beta", "1.1.0");
+    h.key("F5");
+    h.settle_until(|app| {
+        matches!(app.overlay(), Some(Overlay::Choose(d)) if d.items.len() == 3
+            && d.items[1].contains("update 1.1.0"))
+    })
+    .await;
+    h.key("Down");
+    let (rows, footer) = plugin_rows(&h);
+    assert!(rows[1].ends_with("[installed, update 1.1.0]"), "{rows:?}");
+    assert!(footer.contains("Enter: update") && footer.contains("Delete: uninstall"), "{footer}");
+    h.key("Enter");
+    h.settle_until(|app| {
+        matches!(app.overlay(), Some(Overlay::Choose(d)) if d.items[1].ends_with("[installed]"))
+    })
+    .await;
+    assert!(plugin_rows(&h).0[1].contains("1.1.0"));
+
+    // Uninstall asks; No leaves the list open, Yes works in the row.
+    h.key("Delete");
+    let Some(Overlay::Confirm(question)) = h.app.overlay() else { panic!("a question") };
+    assert!(question.lines[0].contains("beta"), "{:?}", question.lines);
+    h.key("Esc");
+    assert!(plugin_rows(&h).0[1].ends_with("[installed]"), "declined: still installed");
+    h.key("Delete");
+    h.key("y");
+    let Some(Overlay::Choose(d)) = h.app.overlay() else { panic!("the dialog stays open") };
+    assert!(d.items[1].ends_with("uninstalling…"), "{:?}", d.items);
+    h.settle_until(
+        |app| matches!(app.overlay(), Some(Overlay::Choose(d)) if !d.items[1].ends_with('…')),
+    )
+    .await;
+    assert!(!h.app.context().paths.plugins_dir().join("beta").exists());
+    assert!(plugin_rows(&h).1.contains("Enter: install"));
+    assert_eq!(h.status(), "Uninstalled beta");
+}
+
+#[cfg(feature = "scripting")]
+fn plugin_repository_update(root: &std::path::Path, name: &str, version: &str) {
+    let manifest = root.join("plugins").join(name).join("plugin.json");
+    let text = fs::read_to_string(&manifest).unwrap().replace("1.0.0", version);
+    fs::write(&manifest, text).unwrap();
+    for args in [vec!["add", "."], vec!["commit", "-q", "-m", "update"]] {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}
+
 /// A question too long for the screen scrolls with the keys and still
 /// takes its answer.
 #[tokio::test]

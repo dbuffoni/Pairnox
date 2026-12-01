@@ -1,20 +1,23 @@
-//! Browsing plugin repositories from the panels (Ctrl+X, "Browse and
-//! install plugins…"; ADR 0054). Shared by the terminal and the window.
+//! The Plugins dialog (Settings > Plugins…, Ctrl+X; ADR 0054). Shared by the
+//! terminal and the window.
 //!
-//! The list shows every plugin of the configured repositories with its
-//! origin (Official or Unofficial), whether it is installed and whether a
-//! newer version exists. Enter installs or updates, Delete uninstalls
-//! (after a question), F7 opens the list of repositories, where F7 adds one
-//! (after a question naming it) and Delete removes one. The official
-//! repository cannot be removed, only switched off with Enter.
+//! The list shows every plugin of the configured repositories: where it comes
+//! from, its name, its catalogue version and a flag (`[installed]`,
+//! `[installed, update 1.3.0]`, `requires newer Pairnox`). Typing filters.
+//! The keys follow the row: Enter installs or updates, Delete uninstalls
+//! (after a question), F3 shows the details, F5 refreshes, F7 opens the list
+//! of repositories. Installing and uninstalling happen in the row, with the
+//! dialog open. The official repository cannot be removed, only switched off.
 
 use pnxr_config::PluginRepository;
 
 use super::{App, AppEvent};
 use crate::dialogs::{
-    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, InputPurpose, Overlay,
+    Accent, ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, InputPurpose,
+    MessageDialog, Overlay, RowMark,
 };
 use crate::input::KeyPress;
+use crate::manager::{self, ManagerRow};
 use pnxr_config::Key;
 
 /// One row of the plugin list.
@@ -25,10 +28,78 @@ pub struct StoreRow {
     /// What finds it again in the catalogue (`name@official`, or the
     /// repository that lists it).
     pub selector: String,
+    /// `Official` or `Unofficial`.
+    pub origin: String,
+    /// The version the catalogue has.
+    pub version: String,
     /// The installed version, if it is installed.
     pub installed: Option<String>,
     /// A newer version is in the catalogue.
     pub update: bool,
+    /// It needs a newer Pairnox than this one.
+    pub newer: bool,
+    /// One line about it.
+    pub description: String,
+    /// The titles of its commands.
+    pub commands: Vec<String>,
+    /// What it asks to do, in words.
+    pub permissions: Vec<String>,
+    /// What is going on with it (`installing…`, `failed: …`).
+    pub busy: Option<String>,
+}
+
+impl StoreRow {
+    /// The flag at the end of the row.
+    pub fn flag(&self) -> String {
+        if let Some(busy) = &self.busy {
+            return busy.clone();
+        }
+        if self.newer {
+            return "requires newer Pairnox".into();
+        }
+        match (&self.installed, self.update) {
+            (Some(_), true) => format!("[installed, update {}]", self.version),
+            (Some(_), false) => "[installed]".into(),
+            (None, _) => String::new(),
+        }
+    }
+
+    /// What Enter does on this row: nothing when it is done, going on, or
+    /// cannot be installed here.
+    pub fn enter(&self) -> Option<&'static str> {
+        if self.busy.as_ref().is_some_and(|b| !b.starts_with("failed")) || self.newer {
+            return None;
+        }
+        match (&self.installed, self.update) {
+            (None, _) => Some("install"),
+            (Some(_), true) => Some("update"),
+            (Some(_), false) => None,
+        }
+    }
+
+    /// Whether Delete uninstalls it.
+    pub fn can_uninstall(&self) -> bool {
+        self.installed.is_some() && self.busy.as_ref().is_none_or(|b| b.starts_with("failed"))
+    }
+
+    fn accent(&self) -> Option<Accent> {
+        match &self.busy {
+            Some(b) if b.starts_with("failed") => Some(Accent::Bad),
+            Some(_) => None,
+            None if self.newer => Some(Accent::Warn),
+            None if self.installed.is_some() => Some(Accent::Info),
+            None => None,
+        }
+    }
+}
+
+/// What the plugin dialog shows and works on.
+#[derive(Debug, Clone, Default)]
+pub struct PluginStoreState {
+    /// Every plugin of the repositories.
+    pub rows: Vec<StoreRow>,
+    /// What went wrong with some repositories.
+    pub problems: Vec<String>,
 }
 
 /// One row of the list of repositories.
@@ -40,18 +111,51 @@ pub struct RepoRow {
     pub official: bool,
 }
 
-/// The text of the plugin list rows.
-pub fn store_lines(rows: &[(String, StoreRow)]) -> Vec<String> {
-    rows.iter().map(|(line, _)| line.clone()).collect()
+/// The text of the rows, the columns lined up, and the colour of each flag.
+fn store_lines(rows: &[&StoreRow]) -> (Vec<String>, Vec<Option<RowMark>>) {
+    let name = rows.iter().map(|r| r.name.chars().count()).max().unwrap_or(0);
+    let version = rows.iter().map(|r| r.version.chars().count()).max().unwrap_or(0);
+    let mut lines = Vec::new();
+    let mut marks = Vec::new();
+    for row in rows {
+        let head = format!("{:<10} {:<name$} {:<version$} ", row.origin, row.name, row.version);
+        let flag = row.flag();
+        marks.push(
+            row.accent()
+                .filter(|_| !flag.is_empty())
+                .map(|accent| RowMark { from: head.chars().count(), accent }),
+        );
+        lines.push(format!("{head}{flag}").trim_end().to_owned());
+    }
+    (lines, marks)
 }
 
-fn store_dialog(items: Vec<String>, rows: Vec<StoreRow>) -> ChooseDialog {
-    let mut dialog = ChooseDialog::new("Plugins", items, ChoosePurpose::PluginStore(rows));
-    dialog.footer = crate::hints::list(
-        "install or update",
-        &["Del: uninstall", "F5: refresh", "F7: repositories"],
-        "close",
-    );
+/// The key row for the focused row: what Enter does there, and the keys that
+/// apply to it.
+fn store_footer(row: Option<&StoreRow>, query: &str) -> String {
+    let mut extra: Vec<&str> = Vec::new();
+    if row.is_some() {
+        extra.push("F3: details");
+    }
+    if row.is_some_and(StoreRow::can_uninstall) {
+        extra.push("Delete: uninstall");
+    }
+    extra.extend(["F5: refresh", "F7: repositories"]);
+    extra.push(if query.is_empty() { "Type: filter" } else { "Backspace: erase" });
+    let keys = match row.and_then(StoreRow::enter) {
+        Some(verb) => crate::hints::manager(verb, &extra),
+        None => {
+            let mut keys: Vec<String> = extra.iter().map(|k| (*k).to_owned()).collect();
+            keys.push("F1: help".into());
+            crate::hints::keys(&keys, "close")
+        }
+    };
+    if query.is_empty() { keys } else { crate::hints::status(&format!("Filter: {query}_"), &keys) }
+}
+
+fn message_dialog(items: Vec<String>) -> ChooseDialog {
+    let mut dialog = ChooseDialog::new("Plugins", items, ChoosePurpose::PluginStore(Vec::new()));
+    dialog.footer = store_footer(None, "");
     dialog
 }
 
@@ -93,16 +197,6 @@ mod live {
         catalog::repositories(config.official, &extra)
     }
 
-    fn line(row: &Row) -> String {
-        let state = row.state();
-        let state = if state.is_empty() { String::new() } else { format!("  [{state}]") };
-        let origin = if row.entry.official { "Official" } else { "Unofficial" };
-        format!(
-            "{:<10} {} {}{state}  {}",
-            origin, row.entry.name, row.entry.version, row.entry.description
-        )
-    }
-
     fn to_row(row: &Row) -> StoreRow {
         let selector = if row.entry.official {
             format!("{}@official", row.entry.name)
@@ -112,8 +206,15 @@ mod live {
         StoreRow {
             name: row.entry.name.clone(),
             selector,
+            origin: if row.entry.official { "Official" } else { "Unofficial" }.into(),
+            version: row.entry.version.clone(),
             installed: row.installed.clone(),
             update: row.update,
+            newer: row.entry.needs_newer,
+            description: row.entry.description.clone(),
+            commands: row.entry.commands.clone(),
+            permissions: row.entry.permissions.clone(),
+            busy: None,
         }
     }
 
@@ -122,11 +223,11 @@ mod live {
         config: &pnxr_config::PluginSettings,
         paths: &AppPaths,
         refresh: bool,
-    ) -> (Vec<(String, StoreRow)>, Vec<String>) {
+    ) -> (Vec<StoreRow>, Vec<String>) {
         let (entries, problems) =
             catalog::available(&paths.plugin_catalog_dir(), &specs(config), refresh);
         let rows = catalog::rows(&entries, "", &paths.plugins_dir());
-        (rows.iter().map(|r| (line(r), to_row(r))).collect(), problems)
+        (rows.iter().map(to_row).collect(), problems)
     }
 
     pub(super) fn install(
@@ -197,7 +298,7 @@ mod live {
         _: &pnxr_config::PluginSettings,
         _: &AppPaths,
         _: bool,
-    ) -> (Vec<(String, StoreRow)>, Vec<String>) {
+    ) -> (Vec<StoreRow>, Vec<String>) {
         (Vec::new(), vec![OFF.into()])
     }
     pub(super) fn install(
@@ -219,11 +320,11 @@ mod live {
 }
 
 impl App {
-    /// Opens the plugin list, which says it is loading, and loads it (from
-    /// the cache unless `refresh`) in the background.
+    /// Opens the plugin dialog, which says it is loading, and loads the list
+    /// (from the cache unless `refresh`) in the background.
     pub(super) fn open_plugin_store(&mut self, refresh: bool) {
         let loading = vec!["Loading the plugin list…".to_owned()];
-        self.overlay = Some(Overlay::Choose(store_dialog(loading, Vec::new())));
+        self.overlay = Some(Overlay::Choose(message_dialog(loading)));
         let config = self.context.config.plugins.clone();
         let paths = self.context.paths.clone();
         self.spawn_task(async move {
@@ -236,56 +337,172 @@ impl App {
     }
 
     /// The list arrived; it is dropped when the user has left the window.
-    /// What went wrong is written in the list, where it can be read.
-    pub(super) fn show_plugin_store(
-        &mut self,
-        rows: Vec<(String, StoreRow)>,
-        problems: Vec<String>,
-    ) {
-        if !matches!(&self.overlay, Some(Overlay::Choose(d))
-            if matches!(d.purpose, ChoosePurpose::PluginStore(_)))
-        {
+    pub(super) fn show_plugin_store(&mut self, rows: Vec<StoreRow>, problems: Vec<String>) {
+        if !self.plugin_dialog_open() {
             return;
         }
-        let mut items = store_lines(&rows);
-        let empty = items.is_empty();
-        if empty && problems.is_empty() {
-            items.push("No plugin found".to_owned());
-        }
-        for problem in &problems {
-            items.extend(message_rows(&format!("! {problem}")));
-        }
-        if empty {
-            items.extend(message_rows("F7 shows the repositories, F5 tries again"));
-        }
-        let rows = rows.into_iter().map(|(_, r)| r).collect();
-        self.overlay = Some(Overlay::Choose(store_dialog(items, rows)));
+        self.plugin_store = PluginStoreState { rows, problems };
+        self.overlay = Some(Overlay::Choose(self.store_dialog("", None, 0)));
     }
 
-    /// Enter on a row of the plugin list.
-    pub(super) fn plugin_store_chosen(&mut self, rows: &[StoreRow], cursor: usize) {
-        let Some(row) = rows.get(cursor) else { return };
-        if row.installed.is_some() && !row.update {
-            return self.set_status(format!("{} is installed and up to date", row.name));
+    fn plugin_dialog_open(&self) -> bool {
+        matches!(&self.overlay, Some(Overlay::Choose(d))
+            if matches!(d.purpose, ChoosePurpose::PluginStore(_)))
+    }
+
+    /// The dialog for what is in `plugin_store`, filtered by `query`, the
+    /// cursor on the plugin `keep` (else on row `cursor`).
+    fn store_dialog(&self, query: &str, keep: Option<&str>, cursor: usize) -> ChooseDialog {
+        let state = &self.plugin_store;
+        let table: Vec<ManagerRow> = state
+            .rows
+            .iter()
+            .map(|r| ManagerRow {
+                name: r.name.clone(),
+                detail: format!("{} {}", r.origin, r.description),
+                fixed: false,
+            })
+            .collect();
+        let shown = manager::filter(&table, query);
+        let rows: Vec<&StoreRow> = shown.iter().map(|&i| &state.rows[i]).collect();
+        let (mut items, marks) = store_lines(&rows);
+        if items.is_empty() {
+            if state.rows.is_empty() && state.problems.is_empty() {
+                items.push("No plugin found".to_owned());
+            } else if !state.rows.is_empty() {
+                items.push("No plugin matches".to_owned());
+            }
+            for problem in &state.problems {
+                items.extend(message_rows(&format!("! {problem}")));
+            }
+            if state.rows.is_empty() {
+                items.extend(message_rows("F7 shows the repositories, F5 tries again"));
+            }
+        }
+        let cursor = keep
+            .and_then(|name| rows.iter().position(|r| r.name == name))
+            .unwrap_or(cursor)
+            .min(rows.len().saturating_sub(1));
+        let footer = store_footer(rows.get(cursor).copied(), query);
+        let mut dialog = ChooseDialog::new(
+            "Plugins",
+            items,
+            ChoosePurpose::PluginStore(rows.iter().map(|r| (*r).clone()).collect()),
+        );
+        dialog.footer = footer;
+        dialog.cursor = cursor;
+        dialog.query = Some(query.to_owned());
+        if !rows.is_empty() {
+            dialog.marks = marks;
+        }
+        dialog
+    }
+
+    /// Draws the dialog again from `plugin_store`, when it is the open one.
+    fn refresh_plugin_dialog(&mut self, keep: &str) {
+        let query = match &self.overlay {
+            Some(Overlay::Choose(d)) if matches!(d.purpose, ChoosePurpose::PluginStore(_)) => {
+                d.query.clone().unwrap_or_default()
+            }
+            _ => return,
+        };
+        self.overlay = Some(Overlay::Choose(self.store_dialog(&query, Some(keep), 0)));
+    }
+
+    fn store_row_mut(&mut self, name: &str) -> Option<&mut StoreRow> {
+        self.plugin_store.rows.iter_mut().find(|r| r.name == name)
+    }
+
+    /// Enter on a row: installs or updates it, in the row, without closing
+    /// the dialog.
+    fn plugin_install(&mut self, row: &StoreRow) {
+        let Some(verb) = row.enter() else { return };
+        let (name, selector) = (row.name.clone(), row.selector.clone());
+        if let Some(r) = self.store_row_mut(&name) {
+            r.busy = Some(if verb == "update" { "updating…" } else { "installing…" }.into());
         }
         let config = self.context.config.plugins.clone();
         let paths = self.context.paths.clone();
-        let selector = row.selector.clone();
-        self.set_status(format!("Installing {}…", row.name));
         self.spawn_task(async move {
             let result =
                 tokio::task::spawn_blocking(move || live::install(&config, &paths, &selector))
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
-            match result {
-                Ok(message) => {
-                    AppEvent::TaskDone { message, error: false, reload: false, focus: None }
-                }
-                Err(message) => {
-                    AppEvent::TaskDone { message, error: true, reload: false, focus: None }
-                }
-            }
+            AppEvent::PluginInstalled { name, result }
         });
+    }
+
+    /// An install or update ended: the row shows the new state, or why not.
+    pub(super) fn plugin_installed(&mut self, name: String, result: Result<String, String>) {
+        match result {
+            Ok(message) => {
+                if let Some(r) = self.store_row_mut(&name) {
+                    r.installed = Some(r.version.clone());
+                    r.update = false;
+                    r.busy = None;
+                }
+                self.set_status(message);
+            }
+            Err(error) => {
+                if let Some(r) = self.store_row_mut(&name) {
+                    r.busy = Some(format!("failed: {error}"));
+                }
+                self.set_error(format!("{name}: {error}"));
+            }
+        }
+        self.refresh_plugin_dialog(&name);
+    }
+
+    /// An uninstall ended.
+    pub(super) fn plugin_uninstalled(&mut self, name: String, result: Result<(), String>) {
+        match result {
+            Ok(()) => {
+                if let Some(r) = self.store_row_mut(&name) {
+                    r.installed = None;
+                    r.update = false;
+                    r.busy = None;
+                }
+                self.apply_key_overrides();
+                self.set_status(format!("Uninstalled {name}"));
+            }
+            Err(error) => {
+                if let Some(r) = self.store_row_mut(&name) {
+                    r.busy = Some(format!("failed: {error}"));
+                }
+                self.set_error(error);
+            }
+        }
+        self.refresh_plugin_dialog(&name);
+    }
+
+    /// F3: what the plugin is and what it asks for.
+    fn plugin_details(&mut self, row: &StoreRow) -> MessageDialog {
+        let mut lines = vec![
+            format!("{} {}", row.name, row.version),
+            row.description.clone(),
+            String::new(),
+            format!("From: {}", row.origin),
+        ];
+        if let Some(version) = &row.installed {
+            lines.push(format!("Installed: {version}"));
+        }
+        lines.push(String::new());
+        if row.commands.is_empty() && row.permissions.is_empty() {
+            lines.push(
+                "The catalogue has no list of its commands and permissions yet: F5 reads it again."
+                    .into(),
+            );
+        } else {
+            lines.push("Commands:".into());
+            lines.extend(row.commands.iter().map(|c| format!("  {c}")));
+            lines.push(String::new());
+            lines.push("It asks to:".into());
+            lines.extend(row.permissions.iter().map(|p| format!("  {p}")));
+            lines.push("You are asked again at its first use.".into());
+        }
+        let mut dialog = MessageDialog::new(&format!("Plugin {}", row.name), lines);
+        dialog.back_stash = true;
+        dialog
     }
 
     /// Keys of the plugin list and the repository list; `None` when the key
@@ -296,37 +513,81 @@ impl App {
         press: &KeyPress,
     ) -> Option<bool> {
         let key = press.plain();
-        match &mut dialog.purpose {
-            ChoosePurpose::PluginStore(rows) => match key {
-                Some(Key::F(5)) => {
-                    self.open_plugin_store(true);
-                    Some(false)
-                }
-                Some(Key::F(7)) => {
-                    self.open_plugin_repos();
-                    Some(false)
-                }
-                Some(Key::Delete) => {
-                    match rows.get(dialog.cursor).filter(|r| r.installed.is_some()) {
-                        Some(row) => {
+        match &dialog.purpose {
+            ChoosePurpose::PluginStore(rows) => {
+                let rows = rows.clone();
+                let row = rows.get(dialog.cursor).cloned();
+                let mut query = dialog.query.clone().unwrap_or_default();
+                match (key, press.text) {
+                    (Some(Key::Enter), _) => {
+                        if let Some(row) = row {
+                            self.plugin_install(&row);
+                            // The row says what is going on.
+                            *dialog = self.store_dialog(&query, Some(&row.name), 0);
+                        }
+                        return Some(true);
+                    }
+                    (Some(Key::F(5)), _) => {
+                        self.open_plugin_store(true);
+                        return Some(false);
+                    }
+                    (Some(Key::F(7)), _) => {
+                        self.open_plugin_repos();
+                        return Some(false);
+                    }
+                    (Some(Key::F(3)), _) => {
+                        let Some(row) = row else { return Some(true) };
+                        let details = self.plugin_details(&row);
+                        self.stash = Some(Overlay::Choose(dialog.clone()));
+                        self.overlay = Some(Overlay::Message(details));
+                        return Some(false);
+                    }
+                    (Some(Key::Delete), _) => {
+                        if let Some(row) = row.filter(StoreRow::can_uninstall) {
+                            self.stash = Some(Overlay::Choose(dialog.clone()));
                             self.overlay = Some(Overlay::Confirm(ConfirmDialog {
                                 title: "Uninstall plugin".into(),
                                 lines: vec![
                                     format!("Uninstall {}?", row.name),
                                     "Its permissions are forgotten.".into(),
                                 ],
-                                purpose: ConfirmPurpose::UninstallPlugin(row.name.clone()),
+                                purpose: ConfirmPurpose::UninstallPlugin(row.name),
                             }));
-                            Some(false)
+                            return Some(false);
                         }
-                        None => {
-                            self.set_error("Only an installed plugin can be uninstalled");
-                            Some(true)
-                        }
+                        return Some(true);
                     }
+                    (Some(movement @ (Key::Up | Key::Down | Key::PageUp | Key::PageDown)), _) => {
+                        let page = self.page.max(1) as isize;
+                        dialog.move_cursor(match movement {
+                            Key::Up => -1,
+                            Key::Down => 1,
+                            Key::PageUp => -page,
+                            _ => page,
+                        });
+                        // The key row follows the row under the cursor.
+                        *dialog = self.store_dialog(&query, None, dialog.cursor);
+                        return Some(true);
+                    }
+                    (Some(Key::Home), _) => {
+                        *dialog = self.store_dialog(&query, None, 0);
+                        return Some(true);
+                    }
+                    (Some(Key::End), _) => {
+                        *dialog = self.store_dialog(&query, None, usize::MAX);
+                        return Some(true);
+                    }
+                    (Some(Key::Backspace), _) => {
+                        query.pop();
+                    }
+                    (_, Some(c)) if !press.chord.ctrl && !press.chord.alt && !c.is_control() => {
+                        query.push(c);
+                    }
+                    _ => return None,
                 }
-                _ => None,
-            },
+                *dialog = self.store_dialog(&query, None, 0);
+                Some(true)
+            }
             ChoosePurpose::PluginRepos(rows) => match key {
                 Some(Key::F(7) | Key::Insert) => {
                     self.ask(
@@ -454,15 +715,102 @@ impl App {
         }
     }
 
-    /// The uninstall question was answered yes.
+    /// The uninstall question was answered yes: the dialog is back with the
+    /// row saying `uninstalling…`.
     pub(super) fn uninstall_plugin(&mut self, name: &str) {
-        match live::uninstall(&self.context.paths, name) {
-            Ok(()) => {
-                self.apply_key_overrides();
-                self.set_status(format!("Uninstalled {name}"));
-                self.open_plugin_store(false);
-            }
-            Err(error) => self.set_error(error),
+        if let Some(r) = self.store_row_mut(name) {
+            r.busy = Some("uninstalling…".into());
         }
+        let query = match self.stash.take() {
+            Some(Overlay::Choose(d)) => d.query.unwrap_or_default(),
+            _ => String::new(),
+        };
+        self.overlay = Some(Overlay::Choose(self.store_dialog(&query, Some(name), 0)));
+        let paths = self.context.paths.clone();
+        let name = name.to_owned();
+        self.spawn_task(async move {
+            let again = name.clone();
+            let result = tokio::task::spawn_blocking(move || live::uninstall(&paths, &again))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+            AppEvent::PluginUninstalled { name, result }
+        });
+    }
+
+    /// The uninstall question was answered no: back to the list.
+    pub(super) fn plugin_uninstall_declined(&mut self) {
+        if let Some(back) = self.stash.take() {
+            self.overlay = Some(back);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(installed: Option<&str>, update: bool, newer: bool) -> StoreRow {
+        StoreRow {
+            name: "tidy".into(),
+            selector: "tidy@official".into(),
+            origin: "Official".into(),
+            version: "1.3.0".into(),
+            installed: installed.map(str::to_owned),
+            update,
+            newer,
+            description: String::new(),
+            commands: Vec::new(),
+            permissions: Vec::new(),
+            busy: None,
+        }
+    }
+
+    #[test]
+    fn the_flag_has_no_version_unless_there_is_an_update() {
+        assert_eq!(row(None, false, false).flag(), "");
+        assert_eq!(row(Some("1.3.0"), false, false).flag(), "[installed]");
+        assert_eq!(row(Some("1.0.0"), true, false).flag(), "[installed, update 1.3.0]");
+        assert_eq!(row(None, false, true).flag(), "requires newer Pairnox");
+    }
+
+    #[test]
+    fn the_actions_follow_the_row() {
+        let free = row(None, false, false);
+        assert_eq!((free.enter(), free.can_uninstall()), (Some("install"), false));
+        let done = row(Some("1.3.0"), false, false);
+        assert_eq!((done.enter(), done.can_uninstall()), (None, true));
+        let old = row(Some("1.0.0"), true, false);
+        assert_eq!((old.enter(), old.can_uninstall()), (Some("update"), true));
+        let newer = row(None, false, true);
+        assert_eq!((newer.enter(), newer.can_uninstall()), (None, false));
+        let mut busy = row(Some("1.0.0"), true, false);
+        busy.busy = Some("updating…".into());
+        assert_eq!((busy.enter(), busy.can_uninstall()), (None, false));
+        busy.busy = Some("failed: no network".into());
+        assert_eq!((busy.enter(), busy.can_uninstall()), (Some("update"), true), "try again");
+    }
+
+    #[test]
+    fn the_key_row_follows_the_focused_row() {
+        let old = row(Some("1.0.0"), true, false);
+        let footer = store_footer(Some(&old), "");
+        assert!(footer.contains("Enter: update") && footer.contains("Delete: uninstall"));
+        let free = row(None, false, false);
+        let footer = store_footer(Some(&free), "");
+        assert!(footer.contains("Enter: install") && !footer.contains("Delete"), "{footer}");
+        let newer = row(None, false, true);
+        let footer = store_footer(Some(&newer), "ti");
+        assert!(!footer.contains("Enter:") && footer.starts_with("Filter: ti_"), "{footer}");
+    }
+
+    #[test]
+    fn the_flag_is_coloured_from_where_it_starts() {
+        let rows = [row(Some("1.3.0"), false, false), row(None, false, false)];
+        let refs: Vec<&StoreRow> = rows.iter().collect();
+        let (lines, marks) = store_lines(&refs);
+        let mark = marks[0].unwrap();
+        assert_eq!(&lines[0][mark.from..], "[installed]");
+        assert_eq!(mark.accent, Accent::Info);
+        assert!(marks[1].is_none());
     }
 }

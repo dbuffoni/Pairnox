@@ -976,6 +976,20 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   no question, since you put it there.
 - **Ctrl+X** in either interface lists the plugin commands, and offers to run
   the script under the cursor, after a confirmation.
+- **Settings > Plugins…** (also Ctrl+X, "Browse and install plugins…") is the
+  list of plugins to install. A plugin adds more than a script: several
+  commands, panel columns, viewers, a version, a repository to update from and
+  its own permissions. Each row shows where it comes from (Official or
+  Unofficial), its name, the catalogue version and a flag: `[installed]` in
+  blue, `[installed, update 1.3.0]`, or `requires newer Pairnox` in the
+  warning colour. Type to filter. The keys follow the row: **Enter** installs
+  or updates, **Delete** uninstalls (after a question), **F3** shows the
+  commands and permissions, **F5** reads the repositories again, **F7** lists
+  them and **F1** explains. Installing and uninstalling do not close the list:
+  the row says `installing…` or `uninstalling…`, then shows the new state, or
+  `failed:` and the reason. To write a plugin with an AI assistant, see
+  [Developing a plugin with AI](../plugins.md#developing-a-plugin-with-ai), with
+  a prompt to paste.
 - The window has no script engine of its own: it runs scripts and plugins
   with the `pnxr` program installed next to it (the AppImage has both), so
   they behave exactly as from the command line.

@@ -58,8 +58,9 @@ pub use app::{
     resolve_location, side_index,
 };
 pub use dialogs::{
-    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, FormDialog, FormPurpose,
-    InputDialog, InputPurpose, JobsView, MessageDialog, Overlay, PendingConflict, menu_actions,
+    Accent, ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, FormDialog, FormPurpose,
+    InputDialog, InputPurpose, JobsView, MessageDialog, Overlay, PendingConflict, RowMark,
+    menu_actions,
 };
 pub use input::{KeyPress, TextField};
 pub use pnxr_panel::SideId;

@@ -93,6 +93,10 @@ impl App {
     fn settings_command(&mut self, command: Command, screen: SettingsScreen) -> Option<Overlay> {
         let screen = Box::new(screen);
         let (title, prompt, purpose) = match command {
+            Command::Plugins => {
+                self.open_plugin_store(false);
+                return self.overlay.take();
+            }
             Command::AiProviders => {
                 self.open_ai_providers();
                 return self.overlay.take();
