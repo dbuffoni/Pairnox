@@ -96,7 +96,7 @@ impl App {
         let items = rows.iter().map(|(text, _)| text.clone()).collect();
         let purpose = ChoosePurpose::InstallCommand(rows.into_iter().map(|(_, r)| r).collect());
         let mut dialog = ChooseDialog::new("The pnxr command", items, purpose);
-        dialog.footer = crate::hints::list("do it", &[], "close");
+        dialog.footer = crate::hints::pick(false, "close");
         self.overlay = Some(Overlay::Choose(dialog));
     }
 

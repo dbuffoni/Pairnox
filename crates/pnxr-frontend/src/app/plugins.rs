@@ -19,12 +19,9 @@ use pnxr_vfs::VfsPath;
 
 use pnxr_config::{Action, Category};
 
-use super::ai_providers::AiThen;
 use super::{App, AppEvent};
 use crate::commands::{CommandEntry, SCRIPTS, Target, plugin_category};
-use crate::dialogs::{
-    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, InputPurpose, Overlay,
-};
+use crate::dialogs::{ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, Overlay};
 use crate::input::KeyPress;
 use pnxr_config::Key;
 
@@ -57,21 +54,6 @@ fn is_script(path: &VfsPath) -> bool {
     local && SCRIPT_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
 }
 
-/// The scripts in `dir`, sorted by name.
-fn user_scripts(dir: &Path) -> Vec<PathBuf> {
-    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut scripts: Vec<PathBuf> = read
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| path.is_file())
-        .filter(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            SCRIPT_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
-        })
-        .collect();
-    scripts.sort();
-    scripts
-}
-
 impl App {
     /// Every command for the command list (F9): the built-in ones, the
     /// commands of the installed plugins, the user's scripts and the script
@@ -93,13 +75,19 @@ impl App {
                 });
             }
         }
-        for script in user_scripts(&self.context.paths.scripts_dir()) {
-            let name = script.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        for script in crate::scripts::list(&self.context.paths.scripts_dir()) {
+            // A built-in category of the header places the command there;
+            // anything else is a script. The id survives a rename of the file.
+            let category = Category::ALL
+                .iter()
+                .map(|c| c.title())
+                .find(|title| title.eq_ignore_ascii_case(script.meta.category.trim()))
+                .unwrap_or(SCRIPTS);
             entries.push(CommandEntry {
-                id: format!("script.{name}"),
-                category: SCRIPTS.to_owned(),
-                label: name,
-                target: Target::Plugin(PluginChoice::UserScript(script)),
+                id: format!("script.{}", script.id()),
+                category: category.to_owned(),
+                label: script.title().to_owned(),
+                target: Target::Plugin(PluginChoice::UserScript(script.file.clone())),
             });
         }
         if let Some(current) = self.workspace.active().current_path().filter(is_script) {
@@ -179,7 +167,7 @@ impl App {
         let dialog =
             ChooseDialog::new("Plugins and scripts", items, ChoosePurpose::Plugin(choices));
         let mut dialog = dialog;
-        dialog.footer = crate::hints::list("run", &[], "close");
+        dialog.footer = crate::hints::pick(false, "close");
         self.overlay = Some(Overlay::Choose(dialog));
     }
 
@@ -343,49 +331,6 @@ impl App {
         let (results, plugin) = (results.clone(), plugin.clone());
         *dialog = Self::results_dialog(*results, plugin, keep_cursor);
         Some(true)
-    }
-
-    /// Tools, "Write a script with AI…": asks what the script should do.
-    pub(super) fn ask_ai_script(&mut self) {
-        if !cfg!(feature = "scripting") {
-            self.set_error("Plugins and scripts are not part of this build");
-            return;
-        }
-        if !self.ai_ready(AiThen::Script) {
-            return;
-        }
-        self.ask(
-            "Write a script with AI",
-            "What should the script do? (Claude writes and tests it)",
-            "",
-            InputPurpose::AiScript,
-        );
-    }
-
-    /// Runs `pnxr ai new` with the typed description; the new script is in
-    /// the command list (Scripts) when it passes its test.
-    pub(super) fn write_script_with_ai(&mut self, description: String) {
-        if description.trim().is_empty() {
-            return;
-        }
-        let paths = self.context.paths.clone();
-        self.set_status("Claude is writing and testing the script…");
-        self.spawn_task(async move {
-            let printed = Arc::new(Mutex::new(Vec::<String>::new()));
-            let sink = printed.clone();
-            let output: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |line| {
-                sink.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_owned())
-            });
-            let args = vec!["ai".to_owned(), "new".to_owned(), description];
-            let result = run_pnxr(args, &paths, None, output).await;
-            let lines = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            AppEvent::ScriptDone {
-                title: "Write a script with AI".into(),
-                lines,
-                error: result.err(),
-                plugin: None,
-            }
-        });
     }
 }
 

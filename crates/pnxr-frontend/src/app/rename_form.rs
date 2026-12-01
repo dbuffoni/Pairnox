@@ -222,12 +222,9 @@ impl App {
             ChoosePurpose::InsertPlaceholder { form: Box::new(form), paths, rows: shown },
         );
         dialog.footer = if query.is_empty() {
-            crate::hints::list("insert", &["Type: filter"], "cancel")
+            crate::hints::pick(true, "cancel")
         } else {
-            crate::hints::status(
-                &format!("Filter: {query}_"),
-                &crate::hints::list("insert", &[], "cancel"),
-            )
+            crate::hints::status(&format!("Filter: {query}_"), &crate::hints::pick(false, "cancel"))
         };
         dialog.cursor = cursor.min(dialog.items.len().saturating_sub(1));
         dialog.query = Some(query);

@@ -96,18 +96,16 @@ async fn dialogs_are_described() {
     assert_eq!(json["panels"][0]["rows"][0]["size"], "UP");
 }
 
-/// Tools, "Write a script with AI…" asks what the script should do (the
-/// answer goes to `pnxr ai new`).
+/// Tools, "Scripts…" opens the list of the user's scripts (SC-258).
 #[tokio::test]
-async fn ai_scripts_start_with_a_question() {
+async fn the_scripts_command_opens_the_list() {
     let (mut app, _events, _dir) = app().await;
     assert!(app.run_command("tools.ai-script"));
     match Screen::of(&mut app, 10, 20).overlay {
-        Some(OverlayView::Input { title, .. }) if cfg!(feature = "scripting") => {
-            // Without a key the first question is for the key (0.7.1).
-            assert!(title == "Write a script with AI" || title == "AI key needed", "{title}")
+        Some(OverlayView::Choose { title, footer, .. }) => {
+            assert!(title.starts_with("Scripts"), "{title}");
+            assert!(footer.contains("Ctrl+A: AI"), "{footer}");
         }
-        None if !cfg!(feature = "scripting") => {}
         other => panic!("{other:?}"),
     }
 }

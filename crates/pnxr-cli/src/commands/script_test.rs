@@ -62,6 +62,16 @@ mod engine {
         notes: Vec<String>,
     }
 
+    impl Report {
+        /// Whether any run created, removed or changed a file.
+        #[cfg(feature = "ai")]
+        pub(crate) fn changed_anything(&self) -> bool {
+            self.runs
+                .iter()
+                .any(|r| !(r.created.is_empty() && r.removed.is_empty() && r.changed.is_empty()))
+        }
+    }
+
     #[derive(Serialize)]
     struct Check {
         name: &'static str,

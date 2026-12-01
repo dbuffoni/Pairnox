@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.2 (in progress)
+
+- **Scripts dialog** (Settings > Scripts…, F9 "Scripts"; replaces "Write a
+  script with AI"): the list of the scripts in your scripts folder with
+  title, description and category. Enter runs, F4 edits, Ctrl+N creates,
+  Ctrl+A creates with the AI, Delete removes (to `.removed`, where it can be
+  put back by hand). A script is described by header comments (`// title:`,
+  `// description:`, `// category:`, `// short:`, `// id:`); the edit form has
+  the tabs Code, Metadata and Sandbox test (Ctrl+T runs `pnxr test`). A
+  renamed script keeps its command id, so its shortcut, function key and
+  button stay. Ctrl+A in the form drafts the script through `pnxr ai new
+  --draft`; when the job is not a script's job the answer says so and what to
+  use instead.
+- **One footer rule everywhere** (ADR 0065): the key rows of the transfer
+  queue, copy conflict, command list, settings, viewer, help, prompts,
+  decisions, messages and every pick, browse, results and manager list are
+  built by `hints.rs`, in the order Enter, family keys, control hint,
+  `Shift+Tab: back`, `F1: help`, `Esc`. The queue and the command list drop
+  the rarely needed keys first when narrow. F1 on a copy conflict explains
+  the choices.
+- The Code field of a form is a block that scrolls to the cursor.
+
 ## 0.8.1 (in progress)
 
 - **The Plugins dialog** (SC-259, Settings > Plugins…, also Ctrl+X): one row

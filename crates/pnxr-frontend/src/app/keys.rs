@@ -2,12 +2,15 @@
 
 use super::*;
 
+/// The title of the help window of a copy conflict.
+const CONFLICT_HELP: &str = "Copy conflict";
+
 impl App {
     // ---------------------------------------------------------------- keys
 
     /// Handles one key press.
     pub fn handle_key(&mut self, press: KeyPress) {
-        if !self.conflicts.is_empty() {
+        if !self.conflicts.is_empty() && !self.conflict_help {
             self.conflict_key(press);
             return;
         }
@@ -46,6 +49,11 @@ impl App {
                 }
                 self.remember_step(before);
             }
+        }
+        if self.conflict_help
+            && !matches!(&self.overlay, Some(Overlay::Message(m)) if m.title == CONFLICT_HELP)
+        {
+            self.conflict_help = false;
         }
         self.update_quick_view();
     }
@@ -198,6 +206,15 @@ impl App {
     }
 
     pub(super) fn conflict_key(&mut self, press: KeyPress) {
+        if press.plain() == Some(Key::F(1)) {
+            // The question waits behind its help; what was open stays aside.
+            let mut help = MessageDialog::new(CONFLICT_HELP, crate::help::conflict_lines());
+            help.back_stash = true;
+            self.stash = self.overlay.take();
+            self.overlay = Some(Overlay::Message(help));
+            self.conflict_help = true;
+            return;
+        }
         let Some(c) = press.text.or(match press.plain() {
             Some(Key::Esc) => Some('a'),
             _ => None,
@@ -309,7 +326,14 @@ impl App {
                     if matches!(dialog.purpose, ConfirmPurpose::UninstallPlugin(_)) {
                         self.plugin_uninstall_declined();
                     }
-                    None
+                    match dialog.purpose {
+                        ConfirmPurpose::ReplaceScript(form, state) => {
+                            self.script_form_again(*form, *state)
+                        }
+                        ConfirmPurpose::Forget(Forget::Script(_)) => self.open_scripts(),
+                        _ => {}
+                    }
+                    self.overlay.take()
                 } else {
                     Some(Overlay::Confirm(dialog))
                 }
@@ -508,6 +532,9 @@ impl App {
             Overlay::Settings(screen) => self.settings_key(screen, press),
             Overlay::Form(dialog) => match dialog.purpose.clone() {
                 crate::dialogs::FormPurpose::Mask => self.mask_form_key(dialog, press),
+                crate::dialogs::FormPurpose::Script(state) => {
+                    self.script_form_key(dialog, state, press)
+                }
                 crate::dialogs::FormPurpose::Search => self.search_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Pack(paths) => {
                     self.pack_form_key(dialog, paths, press)

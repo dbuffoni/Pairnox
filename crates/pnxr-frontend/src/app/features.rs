@@ -333,7 +333,7 @@ impl App {
         let mut keys = vec!["Delete: remove bookmark"];
         keys.extend(add);
         keys.push(if query.is_empty() { "Type: filter" } else { "Backspace: erase" });
-        dialog.footer = crate::hints::list("open", &keys, "close");
+        dialog.footer = crate::hints::browse(&keys);
         if !query.is_empty() {
             dialog.footer = crate::hints::status(&format!("Filter: {query}_"), &dialog.footer);
         }
@@ -486,6 +486,9 @@ impl App {
             return Some(handled);
         }
         if let Some(handled) = self.results_key(dialog, press) {
+            return Some(handled);
+        }
+        if let Some(handled) = self.scripts_key(dialog, press) {
             return Some(handled);
         }
         if let Some(handled) = self.saved_masks_key(dialog, press) {

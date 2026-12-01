@@ -156,7 +156,7 @@ impl App {
 /// The keys shown under the slot list.
 pub fn function_key_hint() -> String {
     crate::hints::list(
-        "assign",
+        "choose",
         &["Ctrl+N: short name", "Delete: remove", "Ctrl+R: built-in"],
         "cancel",
     )

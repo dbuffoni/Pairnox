@@ -662,7 +662,7 @@ impl App {
         let mut dialog =
             ChooseDialog::new("Plugin repositories", items, ChoosePurpose::PluginRepos(rows));
         dialog.footer =
-            crate::hints::list("switch the official one", &["F7: add", "Delete: remove"], "close");
+            crate::hints::manager("switch the official one", &["F7: add", "Delete: remove"]);
         self.overlay = Some(Overlay::Choose(dialog));
     }
 

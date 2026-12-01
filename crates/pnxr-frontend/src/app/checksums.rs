@@ -61,7 +61,7 @@ impl App {
         };
         let mut dialog =
             ChooseDialog::new(&title, items, ChoosePurpose::Checksums { base, sources, verify });
-        dialog.footer = crate::hints::list("choose", &[], "close");
+        dialog.footer = crate::hints::pick(false, "close");
         dialog
     }
 

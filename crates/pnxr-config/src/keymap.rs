@@ -168,7 +168,7 @@ actions! {
     Disks         = "tools.disks",          Tools, false, "Disks and partitions…",    "Disks", ["Ctrl+F8"];
     Jobs          = "tools.jobs",           Tools, true,  "Transfer queue",           "Queue", ["Ctrl+J"];
     RunScript     = "tools.run-script",     Tools, false, "Plugins and scripts…",     "Plugins", ["Ctrl+F9", "Ctrl+X"];
-    AiScript      = "tools.ai-script",      Tools, false, "Write a script with AI…",  "AIScript", [];
+    AiScript      = "tools.ai-script",      Tools, false, "Scripts…",                "Scripts", [];
     // App
     Help          = "app.help",             App, true,  "Show main shortcuts",        "Help", ["F1"];
     Menu          = "app.commands",         App, true,  "Commands",                   "Commands", ["F9"];
@@ -369,7 +369,7 @@ impl Action {
                 "Lists the installed plugins and your scripts and runs the one you choose."
             }
             Action::AiScript => {
-                "Describe what you want in words; the AI writes a TypeScript script, tests it in a scratch copy and saves it. Needs an Anthropic key."
+                "Your scripts: run, edit, test and delete them, or describe one in words and let the AI write and test it (Ctrl+A). Shortcuts are given in the command list."
             }
             Action::InstallServe => {
                 "Installs `pnxr serve` on a server over SSH, with certificates, so that you can connect to it securely and copy straight between servers."

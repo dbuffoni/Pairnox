@@ -1,0 +1,599 @@
+//! The Scripts dialog (SC-258): the user's scripts as a manager list, one
+//! form to change a script (Code, Metadata, Sandbox test) and the AI helper
+//! to create or change one. Scripts are automations on the user's files,
+//! written by hand or by the AI with the built-in script library.
+//!
+//! Nothing is written before Save. Shortcuts and function keys are never
+//! given here, only in the command list (F9): a rename keeps them, because
+//! the command is known by the `id` of the script's header.
+
+use std::path::{Path, PathBuf};
+
+use super::*;
+use crate::dialogs::{AiTarget, FormDialog, FormPurpose, ScriptState};
+use crate::form::{Control, Form, FormEvent, FormKey, ListRow, Tone};
+use crate::hints;
+use crate::manager::{self, ManagerRow};
+use crate::masks::AiScript;
+use crate::scripts::{self, Meta, Script};
+
+/// The tabs of the script form.
+const TABS: [&str; 3] = ["Code", "Metadata", "Sandbox test"];
+const TAB_CODE: usize = 0;
+const TAB_TEST: usize = 2;
+
+impl App {
+    // ----------------------------------------------------------------- list
+
+    /// Settings > Scripts… (and Tools): the list of the user's scripts.
+    pub(super) fn open_scripts(&mut self) {
+        self.history.clear();
+        let dialog = self.scripts_dialog(String::new(), 0);
+        self.overlay = Some(Overlay::Choose(dialog));
+    }
+
+    fn scripts_dialog(&self, query: String, cursor: usize) -> ChooseDialog {
+        let all = scripts::list(&self.context.paths.scripts_dir());
+        let rows: Vec<ManagerRow> = all
+            .iter()
+            .map(|s| ManagerRow {
+                name: s.title().to_owned(),
+                detail: s.meta.description.clone(),
+                fixed: false,
+            })
+            .collect();
+        let shown = manager::filter(&rows, &query);
+        let files: Vec<PathBuf> = shown.iter().map(|&i| all[i].file.clone()).collect();
+        let mut items = manager::lines(&rows, &shown);
+        let footer = if all.is_empty() {
+            items.push("No scripts yet: Ctrl+N writes one, Ctrl+A has the AI write it.".into());
+            hints::manager("new", &["Ctrl+A: AI"])
+        } else if shown.is_empty() {
+            items.push("No script matches.".into());
+            hints::manager("new", &["Ctrl+A: AI", "Backspace: erase"])
+        } else {
+            hints::manager("run", &["F4: edit", "Ctrl+A: AI", "Ctrl+N: new", "Delete: remove"])
+        };
+        let footer = if query.is_empty() {
+            footer
+        } else {
+            hints::status(&format!("Filter: {query}_"), &footer)
+        };
+        let mut dialog = ChooseDialog::new(
+            "Scripts: automations on your files",
+            items,
+            ChoosePurpose::Scripts(files),
+        );
+        dialog.footer = footer;
+        dialog.cursor = cursor.min(dialog.items.len().saturating_sub(1));
+        dialog.query = Some(query);
+        dialog
+    }
+
+    fn refresh_scripts(&self, dialog: &mut ChooseDialog) {
+        let query = dialog.query.clone().unwrap_or_default();
+        *dialog = self.scripts_dialog(query, dialog.cursor);
+    }
+
+    /// Keys of the scripts list; `None`: not one of its keys.
+    pub(super) fn scripts_key(
+        &mut self,
+        dialog: &mut ChooseDialog,
+        press: &KeyPress,
+    ) -> Option<bool> {
+        let ChoosePurpose::Scripts(files) = &dialog.purpose else { return None };
+        let file = files.get(dialog.cursor).cloned();
+        let key = press.plain();
+        let mut query = dialog.query.clone().unwrap_or_default();
+        let ctrl = press.chord.ctrl && !press.chord.alt;
+        match (key, press.text) {
+            (Some(Key::F(4)), _) => {
+                match file.and_then(|f| self.script_named(&f)) {
+                    Some(script) => self.edit_script(&script),
+                    None => self.set_error("No script to edit"),
+                }
+                return Some(false);
+            }
+            (None, _) if ctrl && press.chord.key == Key::Char('n') => {
+                self.new_script(None);
+                return Some(false);
+            }
+            (None, _) if ctrl && press.chord.key == Key::Char('a') => {
+                self.create_script_with_ai();
+                return Some(false);
+            }
+            (Some(Key::Delete), _) => {
+                if let Some(script) = file.and_then(|f| self.script_named(&f)) {
+                    self.overlay = Some(super::forget_question(
+                        Forget::Script(script.file.clone()),
+                        format!(
+                            "Remove the script \"{}\"? It goes to the .removed folder of your \
+                             scripts, and its shortcut and button name are dropped.",
+                            script.title()
+                        ),
+                    ));
+                    return Some(false);
+                }
+                return Some(true);
+            }
+            (Some(Key::Backspace), _) => {
+                query.pop();
+            }
+            (_, Some(c)) if !ctrl && !press.chord.alt && !c.is_control() => query.push(c),
+            _ => return None,
+        }
+        dialog.query = Some(query);
+        dialog.cursor = 0;
+        self.refresh_scripts(dialog);
+        Some(true)
+    }
+
+    fn script_named(&self, file: &Path) -> Option<Script> {
+        scripts::list(&self.context.paths.scripts_dir()).into_iter().find(|s| s.file == file)
+    }
+
+    /// Enter on a row: run it on the active panel (on the empty list: new).
+    pub(super) fn script_chosen(&mut self, files: Vec<PathBuf>, cursor: usize) {
+        match files.get(cursor) {
+            Some(file) => self.plugin_chosen(super::PluginChoice::UserScript(file.clone())),
+            None => self.new_script(None),
+        }
+    }
+
+    /// A script was removed (the question was answered yes).
+    pub(super) fn forget_script(&mut self, file: &Path) {
+        if let Some(script) = self.script_named(file) {
+            let id = format!("script.{}", script.id());
+            match scripts::remove(file) {
+                Ok(_) => {
+                    crate::settings::clear_keys_of(&mut self.context.config, &id);
+                    self.context.config.labels.remove(&id);
+                    self.save_settings();
+                    self.apply_key_overrides();
+                    self.set_status(format!("Removed the script \"{}\"", script.title()));
+                }
+                Err(e) => self.set_error(format!("Cannot remove it: {e}")),
+            }
+        }
+        self.open_scripts();
+    }
+
+    // ----------------------------------------------------------------- form
+
+    /// The form for a new script: from the template, or holding `source`
+    /// (an answer of the AI).
+    pub(super) fn new_script(&mut self, source: Option<(String, String)>) {
+        let (name, source) = source.unwrap_or_else(|| {
+            let name = self.free_script_name("new-script.ts");
+            (name, scripts::template("New script"))
+        });
+        let state = ScriptState { file: None, id: String::new(), testing: None };
+        let form = Self::script_form(&name, &source, &state);
+        self.overlay =
+            Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) }));
+    }
+
+    fn free_script_name(&self, wanted: &str) -> String {
+        let dir = self.context.paths.scripts_dir();
+        if !dir.join(wanted).exists() {
+            return wanted.to_owned();
+        }
+        let stem = wanted.strip_suffix(".ts").unwrap_or(wanted);
+        (2..)
+            .map(|n| format!("{stem}-{n}.ts"))
+            .find(|name| !dir.join(name).exists())
+            .unwrap_or_else(|| wanted.to_owned())
+    }
+
+    fn edit_script(&mut self, script: &Script) {
+        let source = std::fs::read_to_string(&script.file).unwrap_or_default();
+        let state = ScriptState {
+            file: Some(script.file.clone()),
+            id: script.id().to_owned(),
+            testing: None,
+        };
+        let form = Self::script_form(&script.name, &source, &state);
+        self.overlay =
+            Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) }));
+    }
+
+    /// The form for `source` saved (or to be saved) as `name`.
+    fn script_form(name: &str, source: &str, _state: &ScriptState) -> Form {
+        let meta = scripts::parse(source);
+        let code = scripts::with_meta(source, &Meta::default());
+        let title = if source.is_empty() { "New script" } else { "Edit script" };
+        let controls = vec![
+            Control::multi("code", "", code.trim_start_matches('\n')).on_tab(TAB_CODE),
+            Control::text("name", "File name   ", name).on_tab(1),
+            Control::text("title", "Title       ", &meta.title).on_tab(1),
+            Control::text("description", "Description ", &meta.description).on_tab(1),
+            Control::text("category", "Category    ", &meta.category).on_tab(1),
+            Control::text("short", "Button name ", &meta.short).width(8).on_tab(1),
+            Control::read_only(
+                "note",
+                "",
+                "The title and description show in the list and in F9; keys are given in F9.",
+            )
+            .on_tab(1),
+            Control::read_only(
+                "testline",
+                "",
+                "Ctrl+T runs the script on sample files in a scratch folder.",
+            )
+            .on_tab(TAB_TEST),
+            Control::list("log", "").on_tab(TAB_TEST),
+        ];
+        let mut form = Form::new(title, "save", controls).with_tabs(&TABS).with_keys(&[
+            FormKey::Ai,
+            FormKey::Test,
+            FormKey::Save,
+        ]);
+        form.focus = 0;
+        form
+    }
+
+    /// The text the form would save: header from Metadata, then the code.
+    fn script_source(form: &Form, id: &str, name: &str) -> String {
+        let id = if id == name { String::new() } else { id.to_owned() };
+        let meta = Meta {
+            title: form.value("title").trim().to_owned(),
+            description: form.value("description").trim().to_owned(),
+            category: form.value("category").trim().to_owned(),
+            short: form.value("short").trim().to_owned(),
+            id,
+        };
+        let mut code = form.value("code");
+        if !code.ends_with('\n') {
+            code.push('\n');
+        }
+        scripts::with_meta(&code, &meta)
+    }
+
+    /// A key in the script form.
+    pub(super) fn script_form_key(
+        &mut self,
+        mut dialog: FormDialog,
+        mut state: Box<ScriptState>,
+        press: KeyPress,
+    ) -> Option<Overlay> {
+        match dialog.form.key(&press) {
+            FormEvent::Cancel => {
+                self.open_scripts();
+                return self.overlay.take();
+            }
+            FormEvent::Help => {
+                let mut help = MessageDialog::new("Edit a script", script_help_lines());
+                help.back_stash = true;
+                self.stash = Some(Overlay::Form(FormDialog {
+                    purpose: FormPurpose::Script(state),
+                    ..dialog
+                }));
+                return Some(Overlay::Message(help));
+            }
+            FormEvent::Key(FormKey::Test) => {
+                state.testing = self.test_script(&mut dialog.form, &state);
+            }
+            FormEvent::Key(FormKey::Ai) => {
+                if cfg!(feature = "scripting") && self.ai_ready_for_script() {
+                    self.open_ai(AiTarget::Script(Box::new(dialog.form.clone()), state.clone()));
+                    return self.overlay.take();
+                }
+            }
+            FormEvent::Key(FormKey::Save) | FormEvent::Submit => {
+                if self.save_script(&mut dialog.form, &state, false) {
+                    return None;
+                }
+                if let Some(Overlay::Confirm(_)) = &self.overlay {
+                    return self.overlay.take();
+                }
+            }
+            FormEvent::Changed | FormEvent::None | FormEvent::Key(_) => {}
+        }
+        Some(Overlay::Form(FormDialog { purpose: FormPurpose::Script(state), ..dialog }))
+    }
+
+    fn ai_ready_for_script(&mut self) -> bool {
+        self.ai_ready(AiThen::Nothing)
+    }
+
+    /// Checks the form and writes the script. `true` when it is saved (the
+    /// list is open again); `false` when something is wrong (shown next to
+    /// it) or the name is taken (a question is open).
+    fn save_script(&mut self, form: &mut Form, state: &ScriptState, replace: bool) -> bool {
+        for id in ["name", "title"] {
+            form.set_error(id, None);
+        }
+        let name = form.value("name").trim().to_owned();
+        if let Err(e) = scripts::check_name(&name) {
+            form.set_error("name", Some(e));
+            form.tab = 1;
+            return false;
+        }
+        if form.value("title").trim().is_empty() {
+            form.set_error("title", Some("Give it a title".into()));
+            form.tab = 1;
+            return false;
+        }
+        let dir = self.context.paths.scripts_dir();
+        let target = dir.join(&name);
+        let renamed = state.file.as_ref().is_some_and(|f| f != &target);
+        if target.exists() && (state.file.is_none() || renamed) && !replace {
+            self.overlay = Some(Overlay::Confirm(ConfirmDialog {
+                title: "Replace script".into(),
+                lines: vec![format!("A script named {name} exists. Replace it?")],
+                purpose: ConfirmPurpose::ReplaceScript(
+                    Box::new(form.clone()),
+                    Box::new(state.clone()),
+                ),
+            }));
+            return false;
+        }
+        // The command keeps its id (and so its keys) when the file is renamed.
+        let id = if state.id.is_empty() { name.clone() } else { state.id.clone() };
+        let source = Self::script_source(form, &id, &name);
+        let written = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&target, &source));
+        if let Err(e) = written {
+            form.set_error("name", Some(format!("Cannot save: {e}")));
+            return false;
+        }
+        if let Some(old) = state.file.as_ref().filter(|f| **f != target) {
+            let _ = std::fs::remove_file(old);
+        }
+        let title = form.value("title").trim().to_owned();
+        self.open_scripts();
+        self.set_status(format!(
+            "Saved as command \"{title}\" in Scripts (F9). You can assign a shortcut there."
+        ));
+        true
+    }
+
+    /// The question "replace the script?" was answered yes.
+    pub(super) fn replace_script(&mut self, mut form: Form, state: ScriptState) {
+        if !self.save_script(&mut form, &state, true) {
+            self.overlay = Some(Overlay::Form(FormDialog {
+                form,
+                purpose: FormPurpose::Script(Box::new(state)),
+            }));
+        }
+    }
+
+    /// The question was answered no: back to the form.
+    pub(super) fn script_form_again(&mut self, form: Form, state: ScriptState) {
+        self.overlay =
+            Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) }));
+    }
+
+    // -------------------------------------------------------------- sandbox
+
+    /// Ctrl+T: runs the script of the form with `pnxr test`, in a scratch
+    /// folder with sample files; the report lands in the Sandbox test tab.
+    fn test_script(&mut self, form: &mut Form, state: &ScriptState) -> Option<u64> {
+        if !cfg!(feature = "scripting") {
+            form.set_line("testline", "Scripts are not part of this build");
+            form.tab = TAB_TEST;
+            return None;
+        }
+        let name = form.value("name");
+        let source = Self::script_source(form, &state.id, &name);
+        let scratch = match tempfile::Builder::new().prefix("pnxr-script-").tempdir() {
+            Ok(dir) => dir,
+            Err(e) => {
+                form.set_line("testline", &format!("Cannot prepare the test: {e}"));
+                return None;
+            }
+        };
+        let file = scratch.path().join(if name.is_empty() { "script.ts" } else { &name });
+        if let Err(e) = std::fs::write(&file, source) {
+            form.set_line("testline", &format!("Cannot prepare the test: {e}"));
+            return None;
+        }
+        self.ai_token += 1;
+        let token = self.ai_token;
+        form.tab = TAB_TEST;
+        form.set_line("testline", "Running… (Esc leaves the form; the test goes on without it)");
+        form.set_rows("log", Vec::new(), Vec::new(), 0);
+        let paths = self.context.paths.clone();
+        self.spawn_task(async move {
+            let printed = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+            let sink = printed.clone();
+            let output: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |line| {
+                sink.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_owned())
+            });
+            let args = vec!["test".to_owned(), file.display().to_string()];
+            let result = super::plugins::run_pnxr(args, &paths, None, output).await;
+            let mut lines = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Err(e) = &result
+                && lines.is_empty()
+            {
+                lines.push(e.clone());
+            }
+            drop(scratch);
+            AppEvent::ScriptTested { token, passed: result.is_ok(), lines }
+        });
+        Some(token)
+    }
+
+    /// The test ended: its structured log goes into the Sandbox test tab.
+    pub(super) fn script_tested(&mut self, token: u64, lines: Vec<String>, passed: bool) {
+        let Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(state) })) =
+            &mut self.overlay
+        else {
+            return;
+        };
+        if state.testing != Some(token) {
+            return;
+        }
+        state.testing = None;
+        fill_log(form, &lines, passed);
+    }
+
+    // ------------------------------------------------------------------- AI
+
+    /// Ctrl+A in the list: a new script, written by the AI.
+    pub(super) fn create_script_with_ai(&mut self) {
+        if !cfg!(feature = "scripting") {
+            self.set_error("Plugins and scripts are not part of this build");
+            return;
+        }
+        let name = self.free_script_name("new-script.ts");
+        let state = ScriptState { file: None, id: String::new(), testing: None };
+        let form = Self::script_form(&name, "", &state);
+        self.open_ai(AiTarget::Script(Box::new(form), Box::new(state)));
+    }
+
+    /// The text of the form as the AI should see it (to change it), written
+    /// to a file the CLI reads.
+    pub(super) fn script_for_ai(form: &Form, state: &ScriptState) -> (String, Vec<String>) {
+        let name = form.value("name");
+        let source = Self::script_source(form, &state.id, &name);
+        (source, Vec::new())
+    }
+
+    /// The AI answered with a script: it opens in the form (nothing is saved
+    /// before Save), with the test's report in the Sandbox test tab.
+    pub(super) fn fill_script_from_ai(
+        &mut self,
+        mut form: Form,
+        state: ScriptState,
+        answer: &AiScript,
+    ) {
+        if !answer.unsupported.trim().is_empty() {
+            return self.script_unsupported(form, state, answer);
+        }
+        let had_code = !form.value("code").trim().is_empty() && state.file.is_some();
+        let meta = scripts::parse(&answer.code);
+        form.remember_for_undo();
+        form.set_text(
+            "code",
+            scripts::with_meta(&answer.code, &Meta::default()).trim_start_matches('\n'),
+        );
+        form.set_text("title", &meta.title);
+        form.set_text("description", &meta.description);
+        form.set_text("category", &meta.category);
+        form.set_text("short", &meta.short);
+        if state.file.is_none() && !answer.name.is_empty() {
+            let name = self.free_script_name(&answer.name);
+            form.set_text("name", &name);
+        }
+        form.title = "Edit script".into();
+        form.focus = 0;
+        form.tab = TAB_CODE;
+        fill_log(&mut form, &answer.report, answer.passed);
+        if let Some(warning) = answer.warning.as_deref().filter(|w| !w.is_empty()) {
+            form.set_line("testline", warning);
+        }
+        let summary = answer.summary.trim();
+        self.set_status(match (answer.passed, had_code) {
+            (true, _) => format!("AI: {summary} It passed the sandbox test: read it, then Save."),
+            (false, _) => "AI: the test did not pass; Ctrl+A asks the AI to fix it.".into(),
+        });
+        self.overlay =
+            Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) }));
+    }
+
+    /// The request is not a script's job: say why, and what to do.
+    fn script_unsupported(&mut self, form: Form, state: ScriptState, answer: &AiScript) {
+        let mut lines = vec![answer.unsupported.trim().to_owned(), String::new()];
+        if !answer.alternative.trim().is_empty() {
+            lines.push(format!("The closest a script can do: {}", answer.alternative.trim()));
+            lines.push(String::new());
+        }
+        lines.push(
+            "This needs a plugin: docs/plugins.md, \"Developing a plugin with AI\"; Settings, \
+             Plugins… lists the ones you have."
+                .to_owned(),
+        );
+        lines.push("Ctrl+A again to rephrase, or Esc to leave it.".to_owned());
+        let mut message = MessageDialog::new("Not a script's job", lines);
+        message.back_stash = true;
+        self.stash = Some(self.script_back(form, state));
+        self.overlay = Some(Overlay::Message(message));
+    }
+
+    /// Where Esc goes after an AI helper or a message about a script: the
+    /// form when it holds something, else the list.
+    pub(super) fn script_back(&mut self, form: Form, state: ScriptState) -> Overlay {
+        if state.file.is_none() && form.value("code").trim().is_empty() {
+            return Overlay::Choose(self.scripts_dialog(String::new(), 0));
+        }
+        Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) })
+    }
+}
+
+/// The report of a test, one row per line, the failed ones marked.
+fn fill_log(form: &mut Form, lines: &[String], passed: bool) {
+    let mut rows: Vec<ListRow> = lines
+        .iter()
+        .map(|line| {
+            let tone = if line.contains("FAILED") || line.contains("error:") {
+                Tone::Bad
+            } else if line.contains("skipped") {
+                Tone::Dim
+            } else {
+                Tone::Normal
+            };
+            ListRow { text: line.clone(), tone }
+        })
+        .collect();
+    if lines.iter().any(|l| l.contains("skipped") && l.contains("tsc"))
+        || lines.iter().any(|l| l.contains("tsc not found"))
+    {
+        rows.push(ListRow {
+            text: "tsc not found: install TypeScript (npm i -g typescript) for the type check."
+                .into(),
+            tone: Tone::Dim,
+        });
+    }
+    let total = rows.len();
+    form.set_rows("log", rows, Vec::new(), 0);
+    let _ = total;
+    form.set_line(
+        "testline",
+        if passed {
+            "The test passed on sample files; read the script before using it on files that matter."
+        } else {
+            "The test did not pass: see below."
+        },
+    );
+}
+
+fn script_help_lines() -> Vec<String> {
+    [
+        "A script is an automation on your files, written in TypeScript with the script library:",
+        "panel, other, selection(), file() and dir(). It cannot open windows or reach the network.",
+        "",
+        "  Code            the script; every step is commented",
+        "  Metadata        title and description (shown in the list and in F9), category,",
+        "                  the name of its bottom bar button and the file name",
+        "  Sandbox test    Ctrl+T runs it on sample files in a scratch folder and reports",
+        "                  syntax, types, run time, output and the files it read or changed",
+        "",
+        "  Ctrl+PgUp/PgDn  change tab        Ctrl+S  save        Ctrl+A  change it with the AI",
+        "  Nothing is written before Save. Shortcuts and function keys are given in F9.",
+        "  A request a script cannot do (a new command, a window) needs a plugin:",
+        "  docs/plugins.md, \"Developing a plugin with AI\".",
+    ]
+    .iter()
+    .map(|l| (*l).to_owned())
+    .collect()
+}
+
+/// F1 in the scripts list.
+pub fn scripts_help_lines() -> Vec<String> {
+    [
+        "Scripts are automations on your files: they work on the files of the panels through the",
+        "script library, with the permissions of the active folder. Write one by hand (Ctrl+N), or",
+        "describe it to the AI (Ctrl+A), which writes it, tests it in a scratch folder and shows",
+        "the result in the edit form; nothing is saved until you press Save there.",
+        "",
+        "  Enter   run on the active panel        F4      edit (Code, Metadata, Sandbox test)",
+        "  Ctrl+N  new, from a template           Ctrl+A  create with AI",
+        "  Delete  remove (kept in .removed, its shortcut is dropped)",
+        "  Type    filter the list",
+        "",
+        "Shortcuts and function keys are given in the command list (F9), under Scripts.",
+    ]
+    .iter()
+    .map(|l| (*l).to_owned())
+    .collect()
+}

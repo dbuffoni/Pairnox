@@ -23,7 +23,18 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
     match args.action {
         AiAction::Key { provider } => engine::save_key(context, provider.as_deref()),
         AiAction::Providers => engine::providers(context),
-        AiAction::New { description, plugin, out, fixture, tries, model, provider, force } => {
+        AiAction::New {
+            description,
+            plugin,
+            out,
+            fixture,
+            tries,
+            model,
+            provider,
+            force,
+            draft,
+            current,
+        } => {
             let request = engine::Request {
                 description: description.join(" "),
                 plugin,
@@ -33,6 +44,8 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
                 model,
                 provider,
                 force,
+                draft,
+                current,
             };
             engine::new(context, request).await
         }
@@ -88,13 +101,24 @@ mod engine {
         pub model: Option<String>,
         pub provider: Option<String>,
         pub force: bool,
+        /// Print the result as JSON and save nothing.
+        pub draft: bool,
+        /// A script to change (draft only).
+        pub current: Option<String>,
     }
 
     /// What Claude answers each time (structured output).
     #[derive(Deserialize)]
     struct Answer {
         summary: String,
+        #[serde(default)]
         files: Vec<AnswerFile>,
+        /// Not empty: what is asked is not a script's job, and why.
+        #[serde(default)]
+        unsupported: String,
+        /// The closest thing a script can do instead.
+        #[serde(default)]
+        alternative: String,
     }
 
     #[derive(Deserialize)]
@@ -190,15 +214,47 @@ mod engine {
         Client::new(&provider, key, model)
     }
 
-    /// `pnxr ai new`: ask, test, fix, save.
+    /// `pnxr ai new`: ask, test, fix, save (or, with `--draft`, print the
+    /// result as JSON and save nothing).
     pub async fn new(context: &AppContext, request: Request) -> CmdResult {
         let client = connect(context, request.provider.as_deref(), request.model.clone())?;
         let draft = tempfile::Builder::new().prefix("pnxr-ai-").tempdir()?;
-        let mut messages = vec![json!({ "role": "user", "content": first_message(&request) })];
+        let current = match (&request.current, request.draft) {
+            (Some(file), true) => {
+                Some(fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?)
+            }
+            _ => None,
+        };
+        let mut messages =
+            vec![json!({ "role": "user", "content": first_message(&request, current.as_deref()) })];
+        let mut last: Option<(String, String, Vec<String>)> = None;
         for attempt in 1..=request.tries {
-            crate::out!("asking {} (try {attempt} of {})…", client.model, request.tries);
+            if !request.draft {
+                crate::out!("asking {} (try {attempt} of {})…", client.model, request.tries);
+            }
             let content = client.ask(&system_prompt(), &messages, answer_schema()).await?;
             let answer: Answer = parse_answer(&content)?;
+            if request.draft && !answer.unsupported.trim().is_empty() {
+                // Not a script's job: no test loop.
+                crate::out!(
+                    "{}",
+                    json!({
+                        "unsupported": answer.unsupported.trim(),
+                        "alternative": answer.alternative.trim(),
+                        "hint": "this needs a plugin (docs/plugins.md, \"Developing a plugin with AI\")",
+                    })
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            if !answer.unsupported.trim().is_empty() && !request.plugin {
+                return Err(format!(
+                    "this is not a script's job: {} (closest: {}). A plugin can do more: \
+                     docs/plugins.md, \"Developing a plugin with AI\"",
+                    answer.unsupported.trim(),
+                    answer.alternative.trim()
+                )
+                .into());
+            }
             // The assistant turn goes back unchanged (thinking included).
             messages.push(json!({ "role": "assistant", "content": content }));
             let folder = draft.path().join(format!("try-{attempt}"));
@@ -220,7 +276,25 @@ mod engine {
                 keep: false,
             };
             let report = script_test::report(context, &test).await?;
-            if report.passed {
+            if request.draft {
+                let name = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let code = fs::read_to_string(&target).unwrap_or_default();
+                let lines = script_test::summary(&report);
+                if report.passed {
+                    let warning = (!report.changed_anything()).then_some(
+                        "The test passed but changed nothing: check that it does what you asked.",
+                    );
+                    crate::out!(
+                        "{}",
+                        json!({
+                            "name": name, "code": code, "summary": answer.summary.trim(),
+                            "passed": true, "report": lines, "warning": warning,
+                        })
+                    );
+                    return Ok(ExitCode::SUCCESS);
+                }
+                last = Some((name, code, lines));
+            } else if report.passed {
                 let saved = save(context, &request, &target)?;
                 crate::out!("{}", answer.summary.trim());
                 for line in script_test::summary(&report) {
@@ -232,7 +306,9 @@ mod engine {
                 );
                 return Ok(ExitCode::SUCCESS);
             }
-            crate::out!("the test failed; asking for a fix");
+            if !request.draft {
+                crate::out!("the test failed; asking for a fix");
+            }
             messages.push(json!({
                 "role": "user",
                 "content": format!(
@@ -240,6 +316,16 @@ mod engine {
                     serde_json::to_string_pretty(&report)?
                 ),
             }));
+        }
+        if let Some((name, code, lines)) = last {
+            // The last version and its report: the dialog shows them.
+            crate::out!(
+                "{}",
+                json!({
+                    "name": name, "code": code, "summary": "", "passed": false, "report": lines,
+                })
+            );
+            return Ok(ExitCode::SUCCESS);
         }
         let kept = draft.keep();
         Err(format!(
@@ -250,7 +336,15 @@ mod engine {
         .into())
     }
 
-    fn first_message(request: &Request) -> String {
+    fn first_message(request: &Request, current: Option<&str>) -> String {
+        if let Some(code) = current {
+            return format!(
+                "Change this script as asked, keeping its header comment lines \
+                 (`// title:` and the like) up to date. The script:\n\n```ts\n{code}\n```\n\n\
+                 What to change:\n\n{}",
+                request.description
+            );
+        }
         let kind = if request.plugin { "a plugin" } else { "a script" };
         format!("Write {kind} that does this:\n\n{}", request.description)
     }
@@ -271,6 +365,14 @@ mod engine {
              - for a plugin: `plugin.json` and its script (`main.ts`); ask in the manifest \
              only for `$PANEL`, `$OTHER` or `$SELECTION`, and give every command a \
              \"short\" name of at most 8 characters for the bottom bar.\n\
+             A script starts with a header of comment lines: `// title:` (what the command \
+             list shows), `// description:` (one line), and optionally `// category:` and \
+             `// short:` (at most 8 characters). Comment every step: a header comment and one \
+             line before each step. A script can only work on files and folders through the \
+             library; if what is asked needs something else (a window, the network, a new \
+             command, a column in the panels, watching for changes), do not write code: answer \
+             with `unsupported` (why) and `alternative` (the closest a script can do) and no \
+             files.\n\
              Paths are relative, without folders other than the plugin's own. Use only the \
              library and `pnxr` API below and standard JavaScript. Print a short line about what was done.\n\n\
              <guide>\n{}\n</guide>\n\n<api file=\"pnxr.d.ts\">\n{}\n</api>",
@@ -284,6 +386,8 @@ mod engine {
             "type": "object",
             "properties": {
                 "summary": { "type": "string" },
+                "unsupported": { "type": "string" },
+                "alternative": { "type": "string" },
                 "files": {
                     "type": "array",
                     "items": {
@@ -1086,6 +1190,8 @@ mod engine {
         fn answer(files: &[(&str, &str)]) -> Answer {
             Answer {
                 summary: String::new(),
+                unsupported: String::new(),
+                alternative: String::new(),
                 files: files
                     .iter()
                     .map(|(p, c)| AnswerFile { path: (*p).into(), content: (*c).into() })
