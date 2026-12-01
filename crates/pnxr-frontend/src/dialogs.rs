@@ -62,6 +62,26 @@ pub struct FormDialog {
 pub enum FormPurpose {
     /// Select, Unselect and Keep only by mask (SC-255).
     Mask,
+    /// The AI helper dialog (SC-253), for a target form.
+    AiHelper(Box<AiHelper>),
+}
+
+/// What the AI helper fills.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiTarget {
+    /// The Select by mask form.
+    Mask(Box<crate::form::Form>),
+}
+
+/// The state of the AI helper dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiHelper {
+    /// The form the answer goes to (and Esc goes back to).
+    pub target: AiTarget,
+    /// The request in progress, by its number.
+    pub asking: Option<u64>,
+    /// Which earlier request is shown (Up and Down).
+    pub history: Option<usize>,
 }
 
 /// A password carried along while a dialog asks the next question. It never

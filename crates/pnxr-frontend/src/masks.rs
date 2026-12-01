@@ -68,6 +68,25 @@ impl Default for MaskMemory {
     }
 }
 
+/// What `pnxr ai mask --json` answers: the form, filled.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct AiMask {
+    /// One sentence on what it did.
+    pub explanation: String,
+    /// `Select`, `Unselect` or `Keep only`.
+    pub action: String,
+    /// The mask.
+    pub mask: String,
+    /// The Regex box.
+    pub regex: bool,
+    /// The Case box.
+    pub case: bool,
+    /// The Files box.
+    pub files: bool,
+    /// The Folders box.
+    pub folders: bool,
+}
+
 /// The mask as the parser reads it: with Regex ticked the text is a regular
 /// expression (`re:` in front, unless it already says what it is).
 pub fn source(text: &str, regex: bool) -> String {

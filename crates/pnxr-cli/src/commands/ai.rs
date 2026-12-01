@@ -39,6 +39,9 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
         AiAction::Rename { description, paths, model, provider, json } => {
             engine::rename(context, &description, &paths, model, provider, json).await
         }
+        AiAction::Mask { description, paths, current, model, provider, json } => {
+            engine::mask(context, &description, &paths, current, model, provider, json).await
+        }
     }
 }
 
@@ -510,6 +513,108 @@ mod engine {
         }
         Err("Claude found no working rule; try describing it differently".into())
     }
+
+    /// What Claude answers for the Select by mask form.
+    #[derive(Deserialize)]
+    struct MaskAnswer {
+        explanation: String,
+        action: String,
+        mask: String,
+        regex: bool,
+        case: bool,
+        files: bool,
+        folders: bool,
+    }
+
+    fn mask_schema() -> Value {
+        let text = json!({ "type": "string" });
+        let flag = json!({ "type": "boolean" });
+        json!({
+            "type": "object",
+            "properties": {
+                "explanation": text, "mask": text,
+                "action": { "type": "string", "enum": ["Select", "Unselect", "Keep only"] },
+                "regex": flag, "case": flag, "files": flag, "folders": flag
+            },
+            "required": ["explanation", "action", "mask", "regex", "case", "files", "folders"],
+            "additionalProperties": false
+        })
+    }
+
+    /// `pnxr ai mask`: Claude fills the Select by mask form for the
+    /// description; the mask is checked (it must parse) and counted on the
+    /// given names. Prints the form as JSON; selects nothing.
+    pub async fn mask(
+        context: &AppContext,
+        description: &str,
+        paths: &[String],
+        current: Option<String>,
+        model: Option<String>,
+        provider: Option<String>,
+        as_json: bool,
+    ) -> CmdResult {
+        let client = connect(context, provider.as_deref(), model)?;
+        let names: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let shown = names.iter().take(RENAME_SAMPLES * 5).copied().collect::<Vec<_>>().join("\n");
+        let more = names.len().saturating_sub(RENAME_SAMPLES * 5);
+        let before = current
+            .map(|c| format!("\n\nThe form now holds (change it as asked): {c}"))
+            .unwrap_or_default();
+        let mut messages = vec![json!({
+            "role": "user",
+            "content": format!(
+                "{description}{before}\n\n<names>\n{shown}\n</names>{}",
+                if more > 0 { format!("\n(and {more} more like them)") } else { String::new() }
+            ),
+        })];
+        for _ in 0..3 {
+            let content = client.ask(MASK_PROMPT, &messages, mask_schema()).await?;
+            let answer: MaskAnswer = parse_answer(&content)?;
+            messages.push(json!({ "role": "assistant", "content": content }));
+            let source = if answer.regex && !answer.mask.trim_start().starts_with("re:") {
+                format!("re:{}", answer.mask)
+            } else {
+                answer.mask.clone()
+            };
+            match pnxr_index::Mask::parse_with(&source, answer.case) {
+                Ok(mask) => {
+                    let matches = names.iter().filter(|name| mask.matches(name)).count();
+                    if as_json {
+                        let report = json!({
+                            "explanation": answer.explanation,
+                            "action": answer.action,
+                            "mask": answer.mask,
+                            "regex": answer.regex,
+                            "case": answer.case,
+                            "files": answer.files,
+                            "folders": answer.folders,
+                            "matches": matches,
+                            "total": names.len(),
+                        });
+                        crate::out!("{report}");
+                    } else {
+                        crate::out!("{}", answer.explanation.trim());
+                        crate::out!("{}: {source} ({matches} of {})", answer.action, names.len());
+                    }
+                    return Ok(ExitCode::SUCCESS);
+                }
+                Err(error) => messages.push(json!({
+                    "role": "user",
+                    "content": format!("This mask is not valid: {}. Fix it.", error.reason),
+                })),
+            }
+        }
+        Err("Claude found no valid mask; try describing it differently".into())
+    }
+
+    const MASK_PROMPT: &str = "You fill the Select by mask form of Pairnox, a file manager. \
+        `action`: Select, Unselect or Keep only. `mask`: wildcard patterns separated by ; or , \
+        (`*` any run, `?` one character, `[ab]` a class, `!` in front leaves out what matches: \
+        `*.log;!old*`), or `has:text` for names containing text; with `regex` true it is a \
+        Rust regular expression found anywhere in the name (anchor with ^ and $). `case` true: \
+        letters must match in case (usually false). `files` and `folders`: what the mask looks \
+        at (usually files only). Match the real names you are shown. `explanation`: one \
+        short sentence, in the language of the request.";
 
     /// The `pnxr rename` options of `rule`, to see (and reuse) it.
     fn rename_command(rule: &pnxr_ops::RenameRule) -> String {

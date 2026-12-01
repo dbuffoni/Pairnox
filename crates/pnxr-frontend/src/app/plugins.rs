@@ -660,7 +660,7 @@ pub(super) async fn run_choice(
 /// program's settings folders: what it prints goes to `output`, what it
 /// reports on failure is the error.
 #[cfg(feature = "scripting")]
-async fn run_pnxr(
+pub(super) async fn run_pnxr(
     args: Vec<String>,
     paths: &AppPaths,
     folder: Option<PathBuf>,
@@ -702,7 +702,7 @@ async fn run_pnxr(
 }
 
 #[cfg(not(feature = "scripting"))]
-async fn run_pnxr(
+pub(super) async fn run_pnxr(
     _args: Vec<String>,
     _paths: &AppPaths,
     _folder: Option<PathBuf>,

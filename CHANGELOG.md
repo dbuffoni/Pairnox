@@ -16,6 +16,11 @@
   Delete removes, typing filters) and Ctrl+S in the form saves it directly.
   The form and the list are shared components (SC-252, SC-295).
 - **Command list**: a narrow first column marks the commands of plugins.
+- **Ctrl+A in Select by mask asks the AI** in a small dialog of its own: write
+  what you want ("the pictures from the holidays") and it fills the form. With
+  the form already filled the dialog offers Refine or Clean and generate;
+  Up/Down bring back earlier requests; Ctrl+U in the form undoes the AI fill.
+  New CLI: `pnxr ai mask` (SC-253).
 
 ## 0.7.4
 
