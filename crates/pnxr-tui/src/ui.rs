@@ -14,6 +14,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 use pnxr_frontend::about;
 use pnxr_frontend::commands::CommandPalette;
 use pnxr_frontend::drives::drive_label;
+use pnxr_frontend::form::{ControlView, FormView};
 use pnxr_frontend::icons::icon_for;
 use pnxr_frontend::preview::Zoom;
 use pnxr_frontend::view::{
@@ -127,6 +128,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             }
             Overlay::Jobs(view) => draw_jobs(frame, app, view.cursor),
             Overlay::Settings(screen) => draw_settings(frame, app, screen),
+            Overlay::Form(dialog) => draw_form(frame, &dialog.form.view()),
         }
     }
     if let Some(conflict) = app.pending_conflict() {
@@ -954,6 +956,134 @@ fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut 
         x: inner.x + 1 + column as u16,
         y: inner.y + prompt.len() as u16,
     });
+}
+
+/// A form: its rows of controls, side by side when they fit (one under the
+/// other when they do not), the error under the control it belongs to, the
+/// keys below.
+fn draw_form(frame: &mut Frame, view: &FormView) {
+    let screen = frame.area();
+    let width = box_width(screen);
+    let inner_width = width.saturating_sub(2) as usize;
+    let mut lines: Vec<Line> = Vec::new();
+    let mut cursor: Option<(usize, usize)> = None;
+    if !view.tabs.is_empty() {
+        let mut spans = Vec::new();
+        for (i, tab) in view.tabs.iter().enumerate() {
+            let text = format!(" {tab} ");
+            spans.push(if i == view.tab {
+                Span::styled(text, highlight())
+            } else {
+                Span::raw(text)
+            });
+            spans.push(Span::raw(" "));
+        }
+        lines.push(Line::from(spans));
+    }
+    for row in &view.rows {
+        let natural: usize = row.iter().map(|c| control_width(c) + 2).sum();
+        let groups: Vec<&[ControlView]> =
+            if natural <= inner_width { vec![row.as_slice()] } else { row.chunks(1).collect() };
+        for group in groups {
+            let fixed: usize =
+                group.iter().filter(|c| !stretches(c)).map(|c| control_width(c) + 2).sum();
+            let stretchy = group.iter().filter(|c| stretches(c)).count().max(1);
+            let room = inner_width.saturating_sub(fixed + 1) / stretchy;
+            let mut spans: Vec<Span> = vec![Span::raw(" ")];
+            let mut column = 1usize;
+            let mut extra: Vec<Line> = Vec::new();
+            for control in group {
+                let (parts, at) = draw_control(control, room);
+                if let Some(at) = at {
+                    cursor = Some((column + at, lines.len()));
+                }
+                let used: usize = parts.iter().map(|s| s.content.chars().count()).sum();
+                spans.extend(parts);
+                spans.push(Span::raw("  "));
+                column += used + 2;
+                if !control.error.is_empty() {
+                    extra.push(Line::styled(
+                        format!("   ! {}", control.error),
+                        Style::new().fg(Color::Red),
+                    ));
+                }
+                if control.kind == "multi" {
+                    for (n, line) in control.text.split('\n').enumerate().skip(1) {
+                        let _ = n;
+                        extra.push(Line::styled(
+                            format!(" {line:<w$}", w = room.max(20)),
+                            Style::new().bg(Color::DarkGray),
+                        ));
+                    }
+                }
+            }
+            lines.push(Line::from(spans));
+            lines.extend(extra);
+        }
+    }
+    lines.push(Line::raw(""));
+    let hint = wrap_keys(&view.hint, inner_width);
+    let height =
+        (lines.len() + hint.len() + 2).min(screen.height.saturating_sub(2) as usize) as u16;
+    let area = centered(screen, width, height);
+    frame.render_widget(Clear, area);
+    let block = Block::bordered().title(Line::styled(format!(" {} ", view.title), bold()));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    lines.extend(hint.into_iter().map(|row| Line::styled(format!(" {row}"), dim())));
+    frame.render_widget(Paragraph::new(lines), inner);
+    if let Some((x, y)) = cursor {
+        frame.set_cursor_position(Position { x: inner.x + x as u16, y: inner.y + y as u16 });
+    }
+}
+
+/// Whether a control takes the room that is left in its row.
+fn stretches(control: &ControlView) -> bool {
+    matches!(control.kind.as_str(), "text" | "password" | "multi" | "readonly")
+}
+
+/// The columns a control needs in a row (a field needs 20 at least).
+fn control_width(control: &ControlView) -> usize {
+    let label = control.label.chars().count();
+    match control.kind.as_str() {
+        "check" => 4 + label,
+        "option" => {
+            let widest = control.options.iter().map(|o| o.chars().count()).max().unwrap_or(0);
+            label + 1 + widest + 4
+        }
+        "readonly" => control.text.chars().count().max(1),
+        _ => label + 1 + 20,
+    }
+}
+
+/// A control as spans, in `room` columns when it stretches, and where the
+/// cursor goes in it (columns from its start) when it has the focus.
+fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Option<usize>) {
+    let label =
+        if control.label.is_empty() { String::new() } else { format!("{} ", control.label) };
+    let focus = if control.focused { highlight() } else { Style::new() };
+    match control.kind.as_str() {
+        "check" => {
+            let mark = if control.checked { "[x]" } else { "[ ]" };
+            (vec![Span::styled(format!("{mark} {}", control.label), focus)], None)
+        }
+        "option" => {
+            (vec![Span::raw(label), Span::styled(format!("< {} >", control.text), focus)], None)
+        }
+        "readonly" => (vec![Span::styled(control.text.clone(), dim())], None),
+        _ => {
+            let field_width = room.saturating_sub(label.chars().count()).max(8);
+            let chars: Vec<char> = control.text.chars().collect();
+            let first = control.cursor.saturating_sub(field_width.saturating_sub(1));
+            let shown: String = chars.iter().skip(first).take(field_width).collect();
+            let at = label.chars().count() + control.cursor.saturating_sub(first);
+            let style = Style::new().bg(Color::DarkGray);
+            (
+                vec![Span::raw(label), Span::styled(format!("{shown:<field_width$}"), style)],
+                control.focused.then_some(at),
+            )
+        }
+    }
 }
 
 /// Cuts `text` into rows of at most `width` columns at spaces. The first

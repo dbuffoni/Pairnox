@@ -254,39 +254,6 @@ impl App {
                     self.ask_pack_format(paths.clone(), dialog.field.text());
                     return None;
                 }
-                if matches!(
-                    dialog.purpose,
-                    InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask
-                ) {
-                    if key == Some(Key::F(2)) {
-                        let next = match dialog.purpose {
-                            InputPurpose::SelectMask => InputPurpose::UnselectMask,
-                            InputPurpose::UnselectMask => InputPurpose::KeepMask,
-                            _ => InputPurpose::SelectMask,
-                        };
-                        let text = dialog.field.text().to_owned();
-                        self.ask_mask(next, Some(&text));
-                        return self.overlay.take();
-                    }
-                    if press.chord.ctrl && press.chord.key == Key::Char('o') {
-                        let rows = crate::masks::PRESETS
-                            .iter()
-                            .map(|(name, mask)| format!("{name:<28} {mask}"))
-                            .collect();
-                        return Some(Overlay::Choose(ChooseDialog::new(
-                            "Ready-made masks",
-                            rows,
-                            ChoosePurpose::MaskPresets(dialog.purpose.clone()),
-                        )));
-                    }
-                    if key == Some(Key::F(1)) {
-                        let mut help =
-                            MessageDialog::new("Select by mask", crate::masks::help_lines());
-                        help.then = Some(dialog);
-                        help.back = true;
-                        return Some(Overlay::Message(help));
-                    }
-                }
                 if let InputPurpose::MultiRename(paths) = &dialog.purpose {
                     if press.chord.ctrl && press.chord.key == Key::Char('o') {
                         let rows = crate::renames::PRESETS
@@ -344,14 +311,6 @@ impl App {
                         InputPurpose::QuickFilter => {
                             self.workspace.active_mut().set_filter(dialog.field.text())
                         }
-                        InputPurpose::SelectMask
-                        | InputPurpose::UnselectMask
-                        | InputPurpose::KeepMask => {
-                            dialog.preview = crate::masks::preview(
-                                self.workspace.active().entries(),
-                                dialog.field.text(),
-                            )
-                        }
                         // The new names follow the template as it is typed.
                         InputPurpose::MultiRename(paths) => {
                             dialog.preview = template_preview(paths, dialog.field.text())
@@ -404,6 +363,12 @@ impl App {
                     Some(Key::Esc) => {
                         if let Some(cancel) = self.search_cancel.take() {
                             cancel.cancel();
+                        }
+                        if let ChoosePurpose::SavedMasks { form, .. } = dialog.purpose {
+                            return Some(Overlay::Form(crate::dialogs::FormDialog {
+                                form: *form,
+                                purpose: crate::dialogs::FormPurpose::Mask,
+                            }));
                         }
                         if let ChoosePurpose::Font { screen, .. }
                         | ChoosePurpose::Editor { screen, .. } = dialog.purpose
@@ -554,6 +519,9 @@ impl App {
                 Some(Overlay::Jobs(view))
             }
             Overlay::Settings(screen) => self.settings_key(screen, press),
+            Overlay::Form(dialog) => match dialog.purpose {
+                crate::dialogs::FormPurpose::Mask => self.mask_form_key(dialog, press),
+            },
         }
     }
 }

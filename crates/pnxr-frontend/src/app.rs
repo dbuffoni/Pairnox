@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use pnxr_app::AppContext;
 use pnxr_archive::{ArchiveFormat, PackOptions, archive_root};
 use pnxr_config::{Action, Bookmark, ExportBundle, ImportMode, Key, Keymap};
-use pnxr_index::{Mask, SearchCriteria, SearchHit, SortKey, SortSpec};
+use pnxr_index::{SearchCriteria, SearchHit, SortKey, SortSpec};
 use pnxr_ops::{
     Conflict, ConflictAction, ConflictResolver, DeleteOptions, RenameRule, Resolution,
     apply_renames, delete_paths, preview_renames, rename_conflicts, renamed,
@@ -45,6 +45,7 @@ mod git_actions;
 mod install_command;
 mod keys;
 mod logins;
+mod mask_form;
 mod message_log;
 mod palette;
 mod plugin_store;
@@ -52,6 +53,7 @@ mod plugin_views;
 mod plugins;
 mod pointer;
 mod properties;
+mod saved_masks;
 mod settings_screen;
 mod terminal;
 
@@ -424,7 +426,7 @@ pub struct App {
     /// The last search, to save it.
     last_search: Option<pnxr_config::SavedSearch>,
     /// The mask of the last Select / Unselect, offered again.
-    last_mask: String,
+    last_mask: crate::masks::MaskMemory,
     /// Items for the commands to act on instead of the panel's selection
     /// (the basket's).
     target_override: Option<Vec<VfsPath>>,
@@ -760,7 +762,7 @@ impl App {
             fonts: Vec::new(),
             visited: [None, None],
             last_search: None,
-            last_mask: String::new(),
+            last_mask: crate::masks::MaskMemory::default(),
             target_override: None,
             compare_marks: false,
             held: (false, false, false),
@@ -997,23 +999,6 @@ impl App {
         self.overlay = Some(Overlay::Input(dialog));
     }
 
-    fn ask_mask(&mut self, purpose: InputPurpose, text: Option<&str>) {
-        let (title, verb) = match purpose {
-            InputPurpose::UnselectMask => ("Unselect", "Unselect files matching"),
-            InputPurpose::KeepMask => ("Keep only", "Keep selected only the files matching"),
-            _ => ("Select", "Select files matching"),
-        };
-        let initial = match text {
-            Some(text) => text.to_owned(),
-            None if self.last_mask.is_empty() => "*".to_owned(),
-            None => self.last_mask.clone(),
-        };
-        let prompt = format!("{verb} (*.jpg;*.png, has:text, re:REGEX; F1 explains):");
-        let mut dialog = InputDialog::new(title, &prompt, &initial, purpose);
-        dialog.preview = crate::masks::preview(self.workspace.active().entries(), &initial);
-        self.overlay = Some(Overlay::Input(dialog));
-    }
-
     fn ask(&mut self, title: &str, prompt: &str, initial: &str, purpose: InputPurpose) {
         self.overlay = Some(Overlay::Input(InputDialog::new(title, prompt, initial, purpose)));
     }
@@ -1177,8 +1162,8 @@ impl App {
                 self.ask("Save search", "Name for this search:", "", InputPurpose::NameSearch)
             }
             Action::ToggleSelect => self.workspace.active_mut().toggle_current(),
-            Action::SelectMask => self.ask_mask(InputPurpose::SelectMask, None),
-            Action::UnselectMask => self.ask_mask(InputPurpose::UnselectMask, None),
+            Action::SelectMask => self.ask_mask(0),
+            Action::UnselectMask => self.ask_mask(1),
             Action::InvertSelect => self.workspace.active_mut().invert_selection(),
             Action::SelectAll => self.workspace.active_mut().select_all(),
             Action::Open => {
@@ -1577,23 +1562,6 @@ impl App {
                 }
                 Err(e) => self.set_error(e),
             },
-            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => {
-                match Mask::parse(&text) {
-                    Ok(mask) => {
-                        self.last_mask = text.clone();
-                        let panel = self.workspace.active_mut();
-                        match dialog.purpose {
-                            InputPurpose::KeepMask => {
-                                panel.clear_selection();
-                                panel.select_mask(&mask, true, false);
-                            }
-                            InputPurpose::SelectMask => panel.select_mask(&mask, true, false),
-                            _ => panel.select_mask(&mask, false, false),
-                        }
-                    }
-                    Err(e) => self.set_error(e.to_string()),
-                }
-            }
             // Already applied while typing.
             InputPurpose::QuickFilter => {}
             InputPurpose::PackInto(paths) => {
@@ -1621,6 +1589,8 @@ impl App {
             | InputPurpose::ArchivePassword(_)) => {
                 self.submit_archive_input(purpose, dialog.field.text())
             }
+            InputPurpose::SaveMask(form) => self.save_mask_named(*form, &text),
+            InputPurpose::RenameMask(index, form) => self.rename_mask(index, *form, &text),
             InputPurpose::SearchName => {
                 let mask = if text.is_empty() { "*".to_owned() } else { text };
                 self.ask(
@@ -1774,6 +1744,7 @@ impl App {
                 }
                 self.open_bookmarks();
             }
+            Forget::Mask(index, form) => self.forget_mask(index, *form),
             Forget::Search(index) => {
                 if index < self.context.config.searches.len() {
                     self.context.config.searches.remove(index);
@@ -1943,10 +1914,8 @@ impl App {
                     self.ask_multi_rename(paths, text);
                 }
             }
-            ChoosePurpose::MaskPresets(purpose) => {
-                if let Some((_, mask)) = crate::masks::PRESETS.get(cursor) {
-                    self.ask_mask(purpose, Some(mask));
-                }
+            ChoosePurpose::SavedMasks { form, rows } => {
+                self.saved_mask_chosen(*form, rows.get(cursor).copied());
             }
             ChoosePurpose::Checksums { base, sources, verify } => {
                 self.checksum_chosen(base, sources, verify, cursor);

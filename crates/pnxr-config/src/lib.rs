@@ -19,7 +19,8 @@ mod paths;
 pub use ai::{AiKind, AiProvider, AiSettings};
 pub use config::{
     Bookmark, Config, ConfigError, Connection, GeneralSettings, PanelSettings, PluginRepository,
-    PluginSettings, SavedSearch, TerminalImages, TransferProfile, TransferSettings, ViewerSettings,
+    PluginSettings, SavedMask, SavedSearch, TerminalImages, TransferProfile, TransferSettings,
+    ViewerSettings,
 };
 pub use export::{ExportBundle, ImportMode};
 pub use keymap::{

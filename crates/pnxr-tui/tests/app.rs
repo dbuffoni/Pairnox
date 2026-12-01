@@ -359,29 +359,78 @@ async fn selection_by_mask_and_invert() {
 }
 
 #[tokio::test]
-async fn the_mask_dialog_shows_matches_cycles_actions_and_remembers() {
+async fn the_mask_form_shows_matches_has_options_and_remembers() {
     let mut h = Harness::new().await;
     h.key("+");
     h.type_text("*.txt");
     let screen = h.screen();
-    assert!(screen.contains("2 of 2 files match"), "{screen}");
-    // F2 turns the question into Unselect, then Keep only.
-    h.key("F2");
+    assert!(screen.contains("Select by mask") && screen.contains("[ ] Regex"), "{screen}");
+    assert!(screen.contains("2 of 2 match"), "{screen}");
+    save_screen("form-mask", &screen);
+    // Tab leaves the mask: the action option turns to Unselect and Keep only.
+    h.key("Shift+Tab");
+    h.key("Right");
     assert!(h.screen().contains("Unselect"));
-    h.key("F2");
+    h.key("Right");
     assert!(h.screen().contains("Keep only"));
-    h.key("F2");
-    assert!(h.screen().contains("Select"));
-    // Presets.
+    h.key("Right");
+    assert!(h.screen().contains("< Select >"));
+    // Regex is a box: with it ticked the mask is an expression.
+    h.key("Tab");
+    h.key("Ctrl+U");
+    h.type_text("^a");
+    assert!(h.screen().contains("0 of 2 match"), "{}", h.screen());
+    h.key("Tab");
+    h.key("Space");
+    assert!(h.screen().contains("[x] Regex"));
+    assert!(h.screen().contains("1 of 2 match"), "{}", h.screen());
+    // Ready-made masks.
     h.key("Ctrl+O");
-    assert!(h.screen().contains("Ready-made masks"));
+    assert!(h.screen().contains("Saved masks"));
     h.key("Esc");
-    h.key("Esc");
-    // The last mask is offered again.
+    // Back in the form, Enter does it and the settings are remembered.
     h.key("+");
-    assert!(h.screen().contains("*.txt") || h.screen().contains("*"));
+    h.key("Ctrl+U");
+    h.type_text("^a");
+    h.key("Tab");
+    h.key("Space");
     h.key("Enter");
-    assert_eq!(h.app.workspace().active().selection_summary().files, 2);
+    assert_eq!(h.app.workspace().active().selection_summary().files, 1);
+    h.key("+");
+    assert!(h.screen().contains("[x] Regex") && h.screen().contains("^a"), "{}", h.screen());
+}
+
+#[tokio::test]
+async fn the_mask_form_folders_case_unselect_and_keep_only() {
+    let mut h = Harness::new().await;
+    h.key("+");
+    h.key("Ctrl+U");
+    h.type_text("*");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Tab");
+    h.key("Space");
+    assert!(h.screen().contains("[x] Folders"), "{}", h.screen());
+    h.key("Enter");
+    let summary = h.app.workspace().active().selection_summary();
+    assert_eq!((summary.files, summary.dirs), (2, 1), "folders are selected too");
+    // Unselect the .txt files; Keep only keeps just them.
+    h.key("-");
+    h.key("Ctrl+U");
+    h.type_text("*.txt");
+    h.key("Enter");
+    assert_eq!(h.app.workspace().active().selection_summary().files, 0);
+    h.key("+");
+    h.key("Shift+Tab");
+    h.key("Right");
+    h.key("Right");
+    h.key("Tab");
+    h.key("Ctrl+U");
+    h.type_text("*.txt");
+    h.key("Enter");
+    let summary = h.app.workspace().active().selection_summary();
+    assert_eq!((summary.files, summary.dirs), (2, 0), "keep only the .txt files");
 }
 
 // Permission bits exist on Unix only.
@@ -3905,6 +3954,7 @@ fn dialog_hint(h: &mut Harness) -> Option<String> {
         OverlayView::Choose { footer, .. } => footer,
         OverlayView::Viewer(view) => view.keys,
         OverlayView::Settings(view) => view.hint,
+        OverlayView::Form(view) => view.hint,
     })
 }
 
@@ -4315,4 +4365,47 @@ async fn the_rows_built_outside_the_dialogs_follow_the_rule() {
     h.key("Ctrl+E");
     let hint = dialog_hint(&mut h).unwrap();
     hints::check(&hint).unwrap();
+}
+
+/// Saved masks: the list holds ready-made masks (they cannot be removed) and
+/// the user's own; Ctrl+S saves, F2 renames, Delete removes, typing filters.
+#[tokio::test]
+async fn saved_masks_are_a_manager_list_with_row_actions() {
+    let mut h = Harness::new().await;
+    h.key("+");
+    h.key("Ctrl+U");
+    h.type_text("notes*");
+    h.key("Ctrl+S");
+    assert!(h.screen().contains("Save mask"), "{}", h.screen());
+    h.key("Ctrl+U");
+    h.type_text("Notes");
+    h.key("Enter");
+    let screen = h.screen();
+    assert!(screen.contains("Saved masks") && screen.contains("Notes  "), "{screen}");
+    assert_eq!(h.app.context().config.masks.len(), 1);
+    // The footer follows the row: a ready-made row has no rename or remove.
+    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("list") };
+    assert!(!dialog.footer.contains("F2: rename"), "{}", dialog.footer);
+    pnxr_frontend::hints::check(&dialog.footer).unwrap();
+    h.type_text("notes");
+    let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("list") };
+    assert_eq!(dialog.items.len(), 1, "{:?}", dialog.items);
+    assert!(dialog.footer.contains("F2: rename    Delete: remove"), "{}", dialog.footer);
+    save_screen("form-saved-masks", &h.screen());
+    h.key("F2");
+    h.key("Ctrl+U");
+    h.type_text("My notes");
+    h.key("Enter");
+    assert_eq!(h.app.context().config.masks[0].name, "My notes");
+    h.type_text("notes");
+    h.key("Enter");
+    // The mask is in the form again.
+    assert!(h.screen().contains("Select by mask") && h.screen().contains("notes*"));
+    h.key("Ctrl+O");
+    h.type_text("notes");
+    h.key("Delete");
+    h.key("y");
+    assert!(h.app.context().config.masks.is_empty());
+    h.key("Esc");
+    assert!(h.screen().contains("Select by mask"), "Esc goes back to the form");
 }

@@ -38,6 +38,7 @@ Item {
             case "viewer": return viewer
             case "jobs": return jobs
             case "settings": return settings
+            case "form": return form
             default: return null
             }
         }
@@ -547,6 +548,145 @@ Item {
                     width: previewScroll.width
                     spacing: 0
                     Lines { model: dialogs.view.preview; room: previewScroll.width }
+                }
+            }
+        }
+    }
+
+    // A form: rows of controls (text, option, checkbox, password, read-only
+    // line, multi-line text), the focused one marked, errors in red.
+    Component {
+        id: form
+        Box {
+            id: formBox
+            title: dialogs.view.title
+            hint: dialogs.view.hint
+            Flow {
+                visible: dialogs.view.tabs.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: dialogs.view.tabs
+                    delegate: Rectangle {
+                        readonly property bool chosen: index === dialogs.view.tab
+                        implicitWidth: tabName.implicitWidth + 20
+                        implicitHeight: tabName.implicitHeight + 8
+                        radius: 3
+                        color: chosen ? palette.highlight : "transparent"
+                        border.color: chosen ? palette.highlight : dialogs.theme.lineColor
+                        Label {
+                            id: tabName
+                            anchors.centerIn: parent
+                            text: modelData
+                            color: chosen ? palette.highlightedText : dialogs.theme.ink
+                        }
+                    }
+                }
+            }
+            Repeater {
+                model: dialogs.view.rows
+                delegate: ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Repeater {
+                            model: modelData
+                            delegate: RowLayout {
+                                readonly property var ctl: modelData
+                                readonly property bool stretchy: ctl.kind === "text" || ctl.kind === "password"
+                                                                 || ctl.kind === "multi" || ctl.kind === "readonly"
+                                Layout.fillWidth: stretchy
+                                spacing: 6
+                                Label {
+                                    visible: ctl.kind !== "check" && ctl.label !== ""
+                                    text: ctl.label
+                                    color: dialogs.theme.ink
+                                }
+                                // Checkbox.
+                                Rectangle {
+                                    visible: ctl.kind === "check"
+                                    implicitWidth: box.implicitWidth + 12
+                                    implicitHeight: box.implicitHeight + 6
+                                    radius: 3
+                                    color: ctl.focused ? palette.highlight : "transparent"
+                                    Label {
+                                        id: box
+                                        anchors.centerIn: parent
+                                        text: (ctl.checked ? "\u2611 " : "\u2610 ") + ctl.label
+                                        color: ctl.focused ? palette.highlightedText : dialogs.theme.ink
+                                    }
+                                }
+                                // Option: Left and Right change it.
+                                Rectangle {
+                                    visible: ctl.kind === "option"
+                                    implicitWidth: choice.implicitWidth + 16
+                                    implicitHeight: choice.implicitHeight + 6
+                                    radius: 3
+                                    color: ctl.focused ? palette.highlight : "transparent"
+                                    border.color: dialogs.theme.lineColor
+                                    Label {
+                                        id: choice
+                                        anchors.centerIn: parent
+                                        text: "\u25C2 " + ctl.text + " \u25B8"
+                                        color: ctl.focused ? palette.highlightedText : dialogs.theme.ink
+                                    }
+                                }
+                                // Text, password and multi-line fields.
+                                Rectangle {
+                                    visible: ctl.kind === "text" || ctl.kind === "password" || ctl.kind === "multi"
+                                    Layout.fillWidth: true
+                                    implicitHeight: (ctl.kind === "multi" ? 6 : 1) * dialogs.theme.rowHeight + 6
+                                    color: palette.base
+                                    border.color: ctl.error !== "" ? "#d04040"
+                                                 : ctl.focused ? palette.highlight : dialogs.theme.lineColor
+                                    clip: true
+                                    Text {
+                                        id: fieldText
+                                        x: 4
+                                        y: 3
+                                        text: ctl.text
+                                        font: dialogs.theme.fixedFont
+                                        color: palette.text
+                                        textFormat: Text.PlainText
+                                    }
+                                    TextMetrics {
+                                        id: upToCursor
+                                        font: dialogs.theme.fixedFont
+                                        text: {
+                                            var before = Array.from(ctl.text).slice(0, ctl.cursor).join("")
+                                            return before.substring(before.lastIndexOf("\n") + 1)
+                                        }
+                                    }
+                                    Rectangle {
+                                        visible: ctl.focused
+                                        x: 4 + upToCursor.advanceWidth
+                                        y: 3 + (Array.from(ctl.text).slice(0, ctl.cursor).join("").split("\n").length - 1)
+                                               * dialogs.theme.rowHeight
+                                        width: 2
+                                        height: dialogs.theme.rowHeight
+                                        color: palette.text
+                                    }
+                                }
+                                // Read-only line.
+                                Label {
+                                    visible: ctl.kind === "readonly"
+                                    Layout.fillWidth: true
+                                    text: ctl.text
+                                    color: dialogs.theme.dim
+                                }
+                            }
+                        }
+                    }
+                    Repeater {
+                        model: modelData
+                        delegate: Label {
+                            visible: modelData.error !== ""
+                            text: "! " + modelData.error
+                            color: "#d04040"
+                        }
+                    }
                 }
             }
         }

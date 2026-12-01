@@ -280,6 +280,8 @@ pub enum OverlayView {
     },
     /// Ctrl+,: options and shortcuts.
     Settings(SettingsView),
+    /// Several controls at once.
+    Form(crate::form::FormView),
 }
 
 /// The settings screen, cut to the rows that fit.
@@ -955,6 +957,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
                 .collect(),
             cursor: view.cursor,
         },
+        Overlay::Form(dialog) => OverlayView::Form(dialog.form.view()),
         // The window's title and hint lines take some of the rows.
         Overlay::Settings(screen) => {
             OverlayView::Settings(settings_view(app, screen, viewer_rows.saturating_sub(7)))

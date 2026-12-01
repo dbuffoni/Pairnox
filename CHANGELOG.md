@@ -9,6 +9,12 @@
   progress, message windows) now follow it.
 - **F1 in the viewer and in the transfer queue** shows their keys; Esc comes
   back to where you were.
+- **Select by mask is one form** (`+`, `-`): action, mask with a Regex box,
+  Case, Files and Folders boxes, and a live count. Tab moves, Space flips a
+  box, Left/Right change the action, F1 explains. Ctrl+O opens the saved
+  masks (ready-made ones and your own: Ctrl+S saves the form, F2 renames,
+  Delete removes, typing filters) and Ctrl+S in the form saves it directly.
+  The form and the list are shared components (SC-252, SC-295).
 - **Command list**: a narrow first column marks the commands of plugins.
 
 ## 0.7.4

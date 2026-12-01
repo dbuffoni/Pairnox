@@ -48,9 +48,15 @@ impl Mask {
     /// assert!(!m.matches("notes.txt"));
     /// ```
     pub fn parse(source: &str) -> Result<Self, MaskError> {
+        Mask::parse_with(source, false)
+    }
+
+    /// Parses a mask; with `case_sensitive` the letters of the patterns must
+    /// match in case too (`has:` and `re:` as well).
+    pub fn parse_with(source: &str, case_sensitive: bool) -> Result<Self, MaskError> {
         if let Some(text) = source.trim_start().strip_prefix("has:") {
             let regex = regex::RegexBuilder::new(&regex::escape(text.trim()))
-                .case_insensitive(true)
+                .case_insensitive(!case_sensitive)
                 .build()
                 .map_err(|e| MaskError { mask: source.to_owned(), reason: e.to_string() })?;
             return Ok(Mask {
@@ -62,7 +68,7 @@ impl Mask {
         }
         if let Some(pattern) = source.trim_start().strip_prefix(REGEX_PREFIX) {
             let regex = regex::RegexBuilder::new(pattern)
-                .case_insensitive(true)
+                .case_insensitive(!case_sensitive)
                 .build()
                 .map_err(|e| MaskError { mask: source.to_owned(), reason: e.to_string() })?;
             return Ok(Mask {
@@ -81,7 +87,7 @@ impl Mask {
                 None => (raw, false),
             };
             let glob = GlobBuilder::new(pattern)
-                .case_insensitive(true)
+                .case_insensitive(!case_sensitive)
                 .literal_separator(true)
                 .backslash_escape(false)
                 .build()

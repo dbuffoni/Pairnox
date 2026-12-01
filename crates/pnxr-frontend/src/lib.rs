@@ -28,6 +28,7 @@ pub mod disks;
 pub mod drives;
 pub mod editors;
 pub mod export;
+pub mod form;
 pub mod frecency;
 pub mod fuzzy;
 pub mod git;
@@ -36,6 +37,7 @@ pub mod hints;
 pub mod icons;
 mod input;
 pub mod install;
+pub mod manager;
 pub mod masks;
 pub mod ports;
 pub mod preview;
@@ -56,8 +58,8 @@ pub use app::{
     resolve_location, side_index,
 };
 pub use dialogs::{
-    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, InputDialog, InputPurpose,
-    JobsView, MessageDialog, Overlay, PendingConflict, menu_actions,
+    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, FormDialog, FormPurpose,
+    InputDialog, InputPurpose, JobsView, MessageDialog, Overlay, PendingConflict, menu_actions,
 };
 pub use input::{KeyPress, TextField};
 pub use pnxr_panel::SideId;

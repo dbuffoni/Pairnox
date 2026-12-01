@@ -35,6 +35,33 @@ pub enum Overlay {
     Jobs(JobsView),
     /// Ctrl+,: options and shortcuts.
     Settings(SettingsScreen),
+    /// Several controls at once (SC-252).
+    Form(FormDialog),
+}
+
+/// A row of the saved masks list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskRow {
+    /// A ready-made mask, by its place in `masks::PRESETS`.
+    Ready(usize),
+    /// A mask of the user's, by its place in the settings.
+    Mine(usize),
+}
+
+/// A form and what it is for.
+#[derive(Debug, Clone)]
+pub struct FormDialog {
+    /// The controls and their state.
+    pub form: crate::form::Form,
+    /// What Enter does with it.
+    pub purpose: FormPurpose,
+}
+
+/// What a form is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormPurpose {
+    /// Select, Unselect and Keep only by mask (SC-255).
+    Mask,
 }
 
 /// A password carried along while a dialog asks the next question. It never
@@ -72,6 +99,10 @@ pub enum S3Next {
 /// What an [`InputDialog`] is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputPurpose {
+    /// The name to save the mask form's content under.
+    SaveMask(Box<crate::form::Form>),
+    /// The new name of a saved mask (its place in the settings).
+    RenameMask(usize, Box<crate::form::Form>),
     /// The address of a plugin repository to add.
     AddPluginRepo,
     /// The short name of the bottom bar button of the command with this id.
@@ -166,12 +197,6 @@ pub enum InputPurpose {
         /// Its location.
         uri: String,
     },
-    /// Select entries matching the typed mask.
-    SelectMask,
-    /// Unselect entries matching the typed mask.
-    UnselectMask,
-    /// Keep selected only the entries matching the typed mask.
-    KeepMask,
     /// The message of a Git commit in this folder.
     GitCommit(std::path::PathBuf),
     /// Filter the panel while typing.
@@ -315,7 +340,6 @@ impl InputPurpose {
             InputPurpose::AiKey { .. } => 11,
             purpose if purpose.is_address() => 8,
             InputPurpose::MultiRename(_) | InputPurpose::AiRename(_) => 8,
-            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => 6,
             _ => 1,
         }
     }
@@ -385,13 +409,6 @@ impl InputDialog {
     pub fn hint(&self) -> String {
         match &self.purpose {
             InputPurpose::PackInto(_) => crate::hints::question(&["Ctrl+O: more options"]),
-            InputPurpose::SelectMask | InputPurpose::UnselectMask | InputPurpose::KeepMask => {
-                crate::hints::question(&[
-                    "F2: select / unselect / keep only",
-                    "Ctrl+O: presets",
-                    "F1: help",
-                ])
-            }
             InputPurpose::MultiRename(_) => {
                 crate::hints::question(&["Ctrl+O: ready-made", "F1: help"])
             }
@@ -473,6 +490,8 @@ pub enum Forget {
     Connection(String, String),
     /// Every path in the basket.
     Basket,
+    /// A saved mask, by its place in the settings (and the form to go back to).
+    Mask(usize, Box<crate::form::Form>),
 }
 
 impl ConfirmDialog {
@@ -614,7 +633,12 @@ pub enum ChoosePurpose {
     },
     /// Ready-made masks; the choice opens the selection question for
     /// `purpose` with the mask in it.
-    MaskPresets(InputPurpose),
+    SavedMasks {
+        /// The mask form it came from, to go back to.
+        form: Box<crate::form::Form>,
+        /// What each shown row is.
+        rows: Vec<MaskRow>,
+    },
     /// The Git actions for the folder `dir` and the files `files` (names
     /// relative to `dir`).
     Git {
