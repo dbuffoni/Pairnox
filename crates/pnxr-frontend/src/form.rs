@@ -466,6 +466,8 @@ impl Form {
             Kind::Check => "Space: flip",
             Kind::Option(_) => "←/→: option",
             Kind::Multi => "Up/Down: line",
+            // Rows that stand for items can be left out; a report cannot.
+            Kind::List if self.controls[self.focus].ids.is_empty() => "Up/Down: scroll",
             Kind::List => "Space: leave out",
             _ => return None,
         })

@@ -246,7 +246,8 @@ mod tests {
         for good in ["date-prefix.ts", "a1.js", "x.mts"] {
             assert!(check_name(good).is_ok(), "{good}");
         }
-        for bad in ["Date.ts", "my script.ts", "-a.ts", "a--b.ts", "a-.ts", ".ts", "name", "a_b.ts"] {
+        for bad in ["Date.ts", "my script.ts", "-a.ts", "a--b.ts", "a-.ts", ".ts", "name", "a_b.ts"]
+        {
             assert!(check_name(bad).is_err(), "{bad}");
         }
         assert_eq!(name_from_title("Date prefix"), "date-prefix.ts");

@@ -354,3 +354,38 @@ fn searches_are_filled_and_checked() {
     assert!(seen[0].1["messages"][0]["content"].as_str().unwrap().contains("a.log"));
     assert!(seen[1].1["messages"][2]["content"].as_str().unwrap().contains("not a size"));
 }
+
+#[test]
+fn a_draft_prints_json_and_saves_nothing() {
+    let answer = json!({
+        "summary": "Prints the names.",
+        "files": [{ "path": "names.ts", "content": "pnxr.print('x');" }]
+    });
+    let (url, _) = fake_api(vec![answer]);
+    let dir = TempDir::new().unwrap();
+    let out = pnxr(&dir, &url).args(["ai", "new", "--draft", "print", "names"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let line = text.lines().rev().find(|l| l.trim_start().starts_with('{')).unwrap_or(&text);
+    let value: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {text}"));
+    assert_eq!(value["name"], "names.ts");
+    assert!(value["code"].as_str().unwrap().contains("pnxr.print"));
+    assert!(!dir.path().join("data/scripts/names.ts").exists());
+}
+
+#[test]
+fn a_draft_can_say_the_job_is_not_a_script() {
+    let answer = json!({
+        "summary": "",
+        "files": [],
+        "unsupported": "Scripts cannot open windows.",
+        "alternative": "Use a plugin."
+    });
+    let (url, _) = fake_api(vec![answer]);
+    let dir = TempDir::new().unwrap();
+    pnxr(&dir, &url)
+        .args(["ai", "new", "--draft", "show", "a", "window"])
+        .assert()
+        .success()
+        .stdout(contains("unsupported").and(contains("Use a plugin.")));
+}

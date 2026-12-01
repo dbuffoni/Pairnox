@@ -883,7 +883,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
     Some(match app.overlay()? {
         Overlay::Help => OverlayView::Help {
             hint: crate::hints::HELP.into(),
-            scroll_hint: crate::hints::with_scroll(crate::hints::HELP),
+            scroll_hint: crate::hints::help_scroll(),
             groups: app
                 .context()
                 .keymap
@@ -989,7 +989,9 @@ pub fn settings_view(app: &App, screen: &SettingsScreen, rows: usize) -> Setting
             FieldKind::Toggle | FieldKind::Choice => {
                 &["Enter: change", "←/→: change", "Delete: default"]
             }
-            FieldKind::Number(..) => &["Enter: type a value", "←/→: less / more", "Delete: default"],
+            FieldKind::Number(..) => {
+                &["Enter: type a value", "←/→: less / more", "Delete: default"]
+            }
             FieldKind::Text => &["Enter: type a value", "Delete: default"],
             FieldKind::Font | FieldKind::Editor => &["Enter: choose", "Delete: default"],
         },

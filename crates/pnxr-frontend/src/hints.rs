@@ -32,12 +32,19 @@ pub const SEP: &str = "    ";
 /// F1: the main shortcuts.
 pub const HELP: &str = "F9: all commands    Esc: close";
 
+/// F1 when the shortcuts do not fit the window: the keys that scroll them
+/// follow the main action.
+pub fn help_scroll() -> String {
+    "PgUp/PgDn: scroll    F9: all commands    Esc: close".to_owned()
+}
+
 /// Ctrl+J: the transfer queue. `finished`: some transfer has ended, so
 /// `x` has something to remove. Entries by priority, highest first: pause,
 /// resume, cancel, remove finished, auto, files at once, priority; when the
 /// row is narrow `+/-` drops first, then `[/]`, then `a` ([`fit`]).
 pub fn jobs(finished: bool) -> String {
-    let mut parts = vec!["p: pause", "r: resume", "c: cancel", "+/-: priority", "[/]: files at once"];
+    let mut parts =
+        vec!["p: pause", "r: resume", "c: cancel", "+/-: priority", "[/]: files at once"];
     parts.push("a: auto");
     if finished {
         parts.push("x: remove finished");
@@ -326,7 +333,15 @@ mod tests {
 
     #[test]
     fn the_shared_rows_follow_the_convention() {
-        for hint in [HELP, &jobs(true), &jobs(false), &conflict(), &question(&[]), &confirm(true), &confirm(false)] {
+        for hint in [
+            HELP,
+            &jobs(true),
+            &jobs(false),
+            &conflict(),
+            &question(&[]),
+            &confirm(true),
+            &confirm(false),
+        ] {
             check(hint).unwrap();
         }
         check(&list("open", &["Delete: remove"], "close")).unwrap();
@@ -374,6 +389,105 @@ mod tests {
         assert!(narrow.starts_with("Enter: search    Ctrl+A: AI"), "{narrow}");
         assert!(narrow.ends_with("Esc: cancel") && !narrow.contains("F1"), "{narrow}");
         assert_eq!(fit(&row, 10), "Enter: search    Esc: cancel");
+    }
+
+    #[test]
+    fn the_viewer_row_follows_its_mode() {
+        assert_eq!(viewer("text", false), "F2: wrap    F4: hex    F1: help    Esc: close");
+        assert_eq!(
+            viewer("document", false),
+            "PgUp/PgDn: scroll    F4: hex    F1: help    Esc: close"
+        );
+        assert_eq!(
+            viewer("pdf", false),
+            "PgUp/PgDn: page    +/-: zoom    0: fit    F4: hex    F1: help    Esc: close"
+        );
+        assert_eq!(
+            viewer("image", false),
+            "Arrows: move    +/-: zoom    0: fit    F4: hex    F1: help    Esc: close"
+        );
+        assert_eq!(
+            viewer("model", false),
+            "Arrows: turn    +/-: zoom    0: reset    F4: hex    F1: help    Esc: close"
+        );
+        assert_eq!(
+            viewer("text", true),
+            "n / p: next change    PgUp/PgDn: scroll    F1: help    Esc: close"
+        );
+        for mode in ["text", "document", "pdf", "image", "model"] {
+            for diff in [false, true] {
+                check(&viewer(mode, diff)).unwrap_or_else(|e| panic!("{mode}: {e}"));
+            }
+        }
+    }
+
+    #[test]
+    fn the_queue_drops_priority_then_files_at_once_then_auto_when_narrow() {
+        let row = jobs(true);
+        check(&row).unwrap();
+        assert_eq!(fit(&row, 400), row);
+        // Priority goes first, then files at once, then auto; the rest stays.
+        let base =
+            "p: pause    r: resume    c: cancel    x: remove finished    F1: help    Esc: close";
+        let low = base.chars().count();
+        for width in (low..=row.chars().count()).rev() {
+            let shown = fit(&row, width);
+            if shown.contains("+/-") {
+                continue;
+            }
+            assert!(!shown.contains("+/-: priority"));
+            if shown.contains("[/]") {
+                assert!(shown.contains("a: auto"), "{shown}");
+            }
+            assert!(shown.contains("p: pause") && shown.contains("F1: help"), "{shown}");
+        }
+        assert_eq!(fit(&row, low), base);
+        // Nothing finished: nothing to remove.
+        assert!(!jobs(false).contains("remove finished"));
+    }
+
+    #[test]
+    fn the_command_list_keeps_run_shortcut_and_help_when_narrow() {
+        let row = commands(None);
+        check(&row).unwrap();
+        assert_eq!(fit(&row, 60), "Enter: run    Ctrl+K: shortcut    F1: help    Esc: close");
+        let recording = commands(Some("Copy"));
+        check(&recording).unwrap();
+        assert!(recording.starts_with("Press the new shortcut for Copy"), "{recording}");
+        assert!(recording.ends_with("Esc: cancel"), "{recording}");
+    }
+
+    #[test]
+    fn the_conflict_and_help_rows_end_with_help_and_esc() {
+        assert!(conflict().ends_with("a: abort    F1: help    Esc: cancel"));
+        check(&conflict()).unwrap();
+        assert_eq!(help_scroll(), "PgUp/PgDn: scroll    F9: all commands    Esc: close");
+        check(&help_scroll()).unwrap();
+    }
+
+    #[test]
+    fn the_settings_row_leads_with_the_find_while_it_is_typed() {
+        let row = settings(&["Enter: change", "←/→: change", "Delete: default"], "");
+        assert_eq!(
+            row,
+            "Enter: change    ←/→: change    Delete: default    F1: help    Type: find    Esc: close"
+        );
+        check(&row).unwrap();
+        let find = settings(&["Enter: change"], "reg");
+        assert_eq!(find, "Find: reg_    Enter: change    Esc: clear");
+        check(&find).unwrap();
+    }
+
+    #[test]
+    fn a_help_page_joins_a_row_before_esc() {
+        assert_eq!(
+            with_help("Enter: choose    Esc: close"),
+            "Enter: choose    F1: help    Esc: close"
+        );
+        assert_eq!(
+            with_help(&with_back("Enter: choose    Esc: cancel")),
+            "Enter: choose    Shift+Tab: back    F1: help    Esc: cancel"
+        );
     }
 
     #[test]

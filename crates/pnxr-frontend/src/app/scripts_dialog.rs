@@ -10,9 +10,9 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::hints;
 use crate::dialogs::{AiTarget, FormDialog, FormPurpose, ScriptState};
 use crate::form::{Control, Form, FormEvent, FormKey, ListRow, Tone};
+use crate::hints;
 use crate::manager::{self, ManagerRow};
 use crate::masks::AiScript;
 use crate::scripts::{self, Meta, Script};
@@ -27,6 +27,7 @@ impl App {
 
     /// Settings > Scripts… (and Tools): the list of the user's scripts.
     pub(super) fn open_scripts(&mut self) {
+        self.history.clear();
         let dialog = self.scripts_dialog(String::new(), 0);
         self.overlay = Some(Overlay::Choose(dialog));
     }
@@ -46,23 +47,23 @@ impl App {
         let mut items = manager::lines(&rows, &shown);
         let footer = if all.is_empty() {
             items.push("No scripts yet: Ctrl+N writes one, Ctrl+A has the AI write it.".into());
-            hints::manager("new", &["Ctrl+A: create with AI"])
+            hints::manager("new", &["Ctrl+A: AI"])
         } else if shown.is_empty() {
             items.push("No script matches.".into());
-            hints::manager("new", &["Ctrl+A: create with AI", "Backspace: erase"])
+            hints::manager("new", &["Ctrl+A: AI", "Backspace: erase"])
         } else {
-            hints::manager(
-                "run",
-                &["F4: edit", "Ctrl+A: create with AI", "Ctrl+N: new", "Delete: remove"],
-            )
+            hints::manager("run", &["F4: edit", "Ctrl+A: AI", "Ctrl+N: new", "Delete: remove"])
         };
         let footer = if query.is_empty() {
             footer
         } else {
             hints::status(&format!("Filter: {query}_"), &footer)
         };
-        let mut dialog =
-            ChooseDialog::new("Scripts: automations on your files", items, ChoosePurpose::Scripts(files));
+        let mut dialog = ChooseDialog::new(
+            "Scripts: automations on your files",
+            items,
+            ChoosePurpose::Scripts(files),
+        );
         dialog.footer = footer;
         dialog.cursor = cursor.min(dialog.items.len().saturating_sub(1));
         dialog.query = Some(query);
@@ -75,7 +76,11 @@ impl App {
     }
 
     /// Keys of the scripts list; `None`: not one of its keys.
-    pub(super) fn scripts_key(&mut self, dialog: &mut ChooseDialog, press: &KeyPress) -> Option<bool> {
+    pub(super) fn scripts_key(
+        &mut self,
+        dialog: &mut ChooseDialog,
+        press: &KeyPress,
+    ) -> Option<bool> {
         let ChoosePurpose::Scripts(files) = &dialog.purpose else { return None };
         let file = files.get(dialog.cursor).cloned();
         let key = press.plain();
@@ -164,10 +169,8 @@ impl App {
         });
         let state = ScriptState { file: None, id: String::new(), testing: None };
         let form = Self::script_form(&name, &source, &state);
-        self.overlay = Some(Overlay::Form(FormDialog {
-            form,
-            purpose: FormPurpose::Script(Box::new(state)),
-        }));
+        self.overlay =
+            Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) }));
     }
 
     fn free_script_name(&self, wanted: &str) -> String {
@@ -190,10 +193,8 @@ impl App {
             testing: None,
         };
         let form = Self::script_form(&script.name, &source, &state);
-        self.overlay = Some(Overlay::Form(FormDialog {
-            form,
-            purpose: FormPurpose::Script(Box::new(state)),
-        }));
+        self.overlay =
+            Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) }));
     }
 
     /// The form for `source` saved (or to be saved) as `name`.
@@ -222,9 +223,11 @@ impl App {
             .on_tab(TAB_TEST),
             Control::list("log", "").on_tab(TAB_TEST),
         ];
-        let mut form = Form::new(title, "save", controls)
-            .with_tabs(&TABS)
-            .with_keys(&[FormKey::Ai, FormKey::Test, FormKey::Save]);
+        let mut form = Form::new(title, "save", controls).with_tabs(&TABS).with_keys(&[
+            FormKey::Ai,
+            FormKey::Test,
+            FormKey::Save,
+        ]);
         form.focus = 0;
         form
     }
@@ -318,7 +321,10 @@ impl App {
             self.overlay = Some(Overlay::Confirm(ConfirmDialog {
                 title: "Replace script".into(),
                 lines: vec![format!("A script named {name} exists. Replace it?")],
-                purpose: ConfirmPurpose::ReplaceScript(Box::new(form.clone()), Box::new(state.clone())),
+                purpose: ConfirmPurpose::ReplaceScript(
+                    Box::new(form.clone()),
+                    Box::new(state.clone()),
+                ),
             }));
             return false;
         }
@@ -457,7 +463,10 @@ impl App {
         let had_code = !form.value("code").trim().is_empty() && state.file.is_some();
         let meta = scripts::parse(&answer.code);
         form.remember_for_undo();
-        form.set_text("code", scripts::with_meta(&answer.code, &Meta::default()).trim_start_matches('\n'));
+        form.set_text(
+            "code",
+            scripts::with_meta(&answer.code, &Meta::default()).trim_start_matches('\n'),
+        );
         form.set_text("title", &meta.title);
         form.set_text("description", &meta.description);
         form.set_text("category", &meta.category);
@@ -526,7 +535,9 @@ fn fill_log(form: &mut Form, lines: &[String], passed: bool) {
             ListRow { text: line.clone(), tone }
         })
         .collect();
-    if lines.iter().any(|l| l.contains("skipped") && l.contains("tsc")) || lines.iter().any(|l| l.contains("tsc not found")) {
+    if lines.iter().any(|l| l.contains("skipped") && l.contains("tsc"))
+        || lines.iter().any(|l| l.contains("tsc not found"))
+    {
         rows.push(ListRow {
             text: "tsc not found: install TypeScript (npm i -g typescript) for the type check."
                 .into(),
@@ -534,7 +545,8 @@ fn fill_log(form: &mut Form, lines: &[String], passed: bool) {
         });
     }
     let total = rows.len();
-    form.set_rows("log", rows, (0..total).collect(), total);
+    form.set_rows("log", rows, Vec::new(), 0);
+    let _ = total;
     form.set_line(
         "testline",
         if passed {

@@ -139,7 +139,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Line::raw(format!("  New:      {}", describe(&conflict.source_entry))),
             Line::raw(""),
             Line::styled(
-                shrink_hint(&pnxr_frontend::hints::conflict(), box_width(frame.area()) as usize - 4),
+                shrink_hint(
+                    &pnxr_frontend::hints::conflict(),
+                    box_width(frame.area()) as usize - 4,
+                ),
                 dim(),
             ),
         ];
@@ -985,6 +988,18 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
         let groups: Vec<&[ControlView]> =
             if natural <= inner_width { vec![row.as_slice()] } else { row.chunks(1).collect() };
         for group in groups {
+            if let [control] = group
+                && control.kind == "multi"
+            {
+                draw_multi(control, inner_width, screen.height, &mut lines, &mut cursor);
+                if !control.error.is_empty() {
+                    lines.push(Line::styled(
+                        format!("   ! {}", control.error),
+                        Style::new().fg(Color::Red),
+                    ));
+                }
+                continue;
+            }
             let fixed: usize =
                 group.iter().filter(|c| !stretches(c)).map(|c| control_width(c) + 2).sum();
             let stretchy = group.iter().filter(|c| stretches(c)).count().max(1);
@@ -1033,15 +1048,6 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
                         ));
                     }
                 }
-                if control.kind == "multi" {
-                    for (n, line) in control.text.split('\n').enumerate().skip(1) {
-                        let _ = n;
-                        extra.push(Line::styled(
-                            format!(" {line:<w$}", w = room.max(20)),
-                            Style::new().bg(Color::DarkGray),
-                        ));
-                    }
-                }
             }
             lines.push(Line::from(spans));
             lines.extend(extra);
@@ -1060,6 +1066,34 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
     frame.render_widget(Paragraph::new(lines), inner);
     if let Some((x, y)) = cursor {
         frame.set_cursor_position(Position { x: inner.x + x as u16, y: inner.y + y as u16 });
+    }
+}
+
+/// A multi-line field as a block of rows (a script): as many as the screen
+/// leaves, scrolled to keep the cursor row in sight.
+fn draw_multi(
+    control: &ControlView,
+    inner_width: usize,
+    screen_height: u16,
+    lines: &mut Vec<Line<'static>>,
+    cursor: &mut Option<(usize, usize)>,
+) {
+    let height = usize::from(screen_height).saturating_sub(12).clamp(4, 14);
+    let width = inner_width.saturating_sub(2).max(8);
+    let rows: Vec<&str> = control.text.split('\n').collect();
+    let before: Vec<char> = control.text.chars().take(control.cursor).collect();
+    let row = before.iter().filter(|c| **c == '\n').count();
+    let column = before.iter().rev().take_while(|c| **c != '\n').count();
+    let top = row.saturating_sub(height - 1);
+    for n in 0..height {
+        let text = rows.get(top + n).copied().unwrap_or("");
+        let chars: Vec<char> = text.chars().collect();
+        let skip = if top + n == row { column.saturating_sub(width - 1) } else { 0 };
+        let shown: String = chars.iter().skip(skip).take(width).collect();
+        lines.push(Line::styled(format!(" {shown:<width$}"), Style::new().bg(Color::DarkGray)));
+    }
+    if control.focused {
+        *cursor = Some((1 + column.min(width - 1), lines.len() - height + (row - top)));
     }
 }
 

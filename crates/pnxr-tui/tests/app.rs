@@ -4912,3 +4912,74 @@ async fn ctrl_a_in_multi_rename_asks_the_ai_for_the_template() {
     h.key("Ctrl+A");
     assert!(h.screen().contains("Refine"), "{}", h.screen());
 }
+
+/// The Scripts dialog (SC-258): a script is created on a form, found in the
+/// command list by its title, renamed without losing its keys, and removed
+/// to `.removed` with them.
+#[tokio::test]
+async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
+    let mut h = Harness::new().await;
+    let dir = h.app.context().paths.scripts_dir();
+    h.app.perform(Action::AiScript);
+    let Some(Overlay::Choose(list)) = h.app.overlay() else { panic!("the list") };
+    assert!(list.footer.starts_with("Enter: new"), "{}", list.footer);
+    save_screen("scripts-empty", &h.screen());
+
+    // Ctrl+N: a form from the template; Metadata names it.
+    h.key("Ctrl+N");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the form") };
+    assert_eq!(form.form.tabs, ["Code", "Metadata", "Sandbox test"]);
+    save_screen("scripts-form-code", &h.screen());
+    h.key("Ctrl+PageDown");
+    h.type_text("sort-photos.ts");
+    h.key("Tab");
+    h.type_text("Sort photos");
+    h.key("Tab");
+    h.type_text("Moves photos into year folders");
+    save_screen("scripts-form-metadata", &h.screen());
+    h.key("Ctrl+PageDown");
+    save_screen("scripts-form-test", &h.screen());
+    assert!(!dir.join("sort-photos.ts").exists(), "nothing is written before Save");
+    h.key("Ctrl+S");
+    assert!(h.status().contains("Saved as command \"Sort photos\""), "{}", h.status());
+    let text = fs::read_to_string(dir.join("sort-photos.ts")).unwrap();
+    assert!(text.starts_with("// title: Sort photos\n// description: Moves photos"), "{text}");
+
+    // The command list shows the title, under Scripts.
+    let found = h.app.commands().into_iter().find(|e| e.id == "script.sort-photos.ts");
+    assert_eq!(found.map(|e| e.label).as_deref(), Some("Sort photos"));
+    // A key given there stays with the command when the file is renamed.
+    h.app.context.config.keys.insert("script.sort-photos.ts".into(), vec!["Ctrl+Shift+Y".into()]);
+    let Some(Overlay::Choose(list)) = h.app.overlay() else { panic!("the list again") };
+    assert!(list.items[0].contains("Sort photos"), "{:?}", list.items);
+    assert!(list.footer.starts_with("Enter: run    F4: edit"), "{}", list.footer);
+    save_screen("scripts-list", &h.screen());
+    h.key("F4");
+    h.key("Ctrl+PageDown");
+    h.type_text("photos-by-year.ts");
+    h.key("Ctrl+S");
+    assert!(dir.join("photos-by-year.ts").exists() && !dir.join("sort-photos.ts").exists());
+    assert!(
+        h.app
+            .commands()
+            .iter()
+            .any(|e| e.id == "script.sort-photos.ts" && e.label == "Sort photos")
+    );
+    // A bad name is refused where it is typed.
+    h.key("F4");
+    h.key("Ctrl+PageDown");
+    h.type_text("Bad Name.ts");
+    h.key("Ctrl+S");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still the form") };
+    assert!(form.form.control("name").unwrap().error.is_some());
+    save_screen("scripts-form-error", &h.screen());
+    h.key("Esc");
+
+    // Delete asks, then the file goes to .removed and the keys go with it.
+    h.key("Delete");
+    save_screen("scripts-remove-question", &h.screen());
+    h.key("y");
+    assert!(!dir.join("photos-by-year.ts").exists());
+    assert!(dir.join(".removed/photos-by-year.ts").exists());
+    assert!(!h.app.context().config.keys.contains_key("script.sort-photos.ts"));
+}

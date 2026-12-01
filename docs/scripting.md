@@ -90,6 +90,22 @@ are commands of the `Scripts` category, with shortcuts stored as
 `"script.FILE" = [...]`. They run like a script from a panel: they may change
 the active panel's folder and read the other one.
 
+**Settings > Scripts…** (F9, "Scripts") manages them: Enter runs, F4 edits,
+Ctrl+N creates, Ctrl+A creates with the AI, Delete removes (the file goes to
+`scripts/.removed`). A script describes itself in its first comment lines:
+
+```ts
+// title: Date prefix
+// description: Adds the date to the names
+// category: Files
+// short: DatePfx
+// id: date-prefix.ts
+```
+
+`id` is the file name when the script was first saved; it stays when the
+file is renamed, so shortcuts keep working. The edit form has Code, Metadata
+and Sandbox test tabs; Ctrl+T tests the code like `pnxr test`.
+
 In the terminal UI and the window, **Ctrl+X** (Tools, "Plugins and
 scripts…") lists the plugin commands, and offers to run the `.ts` or `.js`
 file under the cursor (it may change the folder it is in, after a
@@ -157,8 +173,12 @@ pnxr ai new --plugin "count the lines of the selected text files"
   own sample files, `--force` replaces one with the same name.
 - If no try passes, nothing is saved and the drafts are kept in a
   temporary folder, named in the error.
-- In the terminal UI and the window: F9, **Tools/Write a script with AI…**
-  asks what the script should do and runs `pnxr ai new` with it.
+- In the terminal UI and the window: F9, **Scripts…**, then Ctrl+A asks what
+  the script should do and runs `pnxr ai new --draft` with it. `--draft`
+  prints the script as JSON (`name`, `code`, `summary`, `passed`, `report`)
+  and saves nothing; `--current FILE` sends an existing script to be
+  changed. A request a script cannot do answers `unsupported` with an
+  `alternative`.
 
 `pnxr ai rename "date first, as YYYY-MM-DD" FILES...` does the same for the
 multi-rename: Claude writes the rule (template, find/replace or regex, case,

@@ -21,9 +21,7 @@ use pnxr_config::{Action, Category};
 
 use super::{App, AppEvent};
 use crate::commands::{CommandEntry, SCRIPTS, Target, plugin_category};
-use crate::dialogs::{
-    ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, Overlay,
-};
+use crate::dialogs::{ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, Overlay};
 use crate::input::KeyPress;
 use pnxr_config::Key;
 

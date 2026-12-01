@@ -220,7 +220,9 @@ mod engine {
         let client = connect(context, request.provider.as_deref(), request.model.clone())?;
         let draft = tempfile::Builder::new().prefix("pnxr-ai-").tempdir()?;
         let current = match (&request.current, request.draft) {
-            (Some(file), true) => Some(fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?),
+            (Some(file), true) => {
+                Some(fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?)
+            }
             _ => None,
         };
         let mut messages =

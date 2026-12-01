@@ -118,9 +118,7 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 ],
             ),
         },
-        ChoosePurpose::Scripts(_) => {
-            Some(("Scripts".to_owned(), crate::app::scripts_help_lines()))
-        }
+        ChoosePurpose::Scripts(_) => Some(("Scripts".to_owned(), crate::app::scripts_help_lines())),
         ChoosePurpose::PluginStore(_) => one(
             "Plugins",
             &[

@@ -38,7 +38,11 @@ impl App {
                 Self::search_spec(form) != crate::searches::SearchSpec::default(),
             ),
             AiTarget::Script(form, state) => (
-                if state.file.is_some() { "Change the script with AI" } else { "Create a script with AI" },
+                if state.file.is_some() {
+                    "Change the script with AI"
+                } else {
+                    "Create a script with AI"
+                },
                 state.file.is_some() || !form.value("code").trim().is_empty(),
             ),
         };
@@ -198,7 +202,7 @@ impl App {
         let token = self.ai_token;
         helper.asking = Some(token);
         helper.history = None;
-        dialog.form.set_line("status", "asking…    Esc: cancel");
+        dialog.form.set_line("status", &crate::hints::status("asking…", "Esc: cancel"));
         let refine = dialog.form.control("mode").is_none_or(|c| c.value() == "Refine");
         let mut args = vec!["ai".to_owned()];
         let names: Vec<String>;
@@ -257,7 +261,10 @@ impl App {
                         });
                     match written {
                         Ok(file) => {
-                            args.extend(["--current".to_owned(), file.path().display().to_string()]);
+                            args.extend([
+                                "--current".to_owned(),
+                                file.path().display().to_string(),
+                            ]);
                             script_file = Some(file);
                         }
                         Err(e) => {

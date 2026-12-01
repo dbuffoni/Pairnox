@@ -50,7 +50,8 @@ impl App {
                 self.remember_step(before);
             }
         }
-        if self.conflict_help && !matches!(&self.overlay, Some(Overlay::Message(m)) if m.title == CONFLICT_HELP)
+        if self.conflict_help
+            && !matches!(&self.overlay, Some(Overlay::Message(m)) if m.title == CONFLICT_HELP)
         {
             self.conflict_help = false;
         }

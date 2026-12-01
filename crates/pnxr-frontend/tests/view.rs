@@ -104,7 +104,7 @@ async fn the_scripts_command_opens_the_list() {
     match Screen::of(&mut app, 10, 20).overlay {
         Some(OverlayView::Choose { title, footer, .. }) => {
             assert!(title.starts_with("Scripts"), "{title}");
-            assert!(footer.contains("Ctrl+A: create with AI"), "{footer}");
+            assert!(footer.contains("Ctrl+A: AI"), "{footer}");
         }
         other => panic!("{other:?}"),
     }
