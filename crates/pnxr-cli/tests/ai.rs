@@ -389,3 +389,102 @@ fn a_draft_can_say_the_job_is_not_a_script() {
         .success()
         .stdout(contains("unsupported").and(contains("Use a plugin.")));
 }
+
+/// A script written as a fixture: what a model would answer.
+fn script_answer(content: &str) -> Value {
+    json!({ "summary": "A fixture.", "files": [{ "path": "fixture.ts", "content": content }] })
+}
+
+/// Every try fails: it asks exactly `--tries` times, each request carries the
+/// error of the one before, nothing is saved, and the drafts are kept.
+#[test]
+fn it_gives_up_after_the_tries_and_keeps_the_drafts() {
+    let answers = vec![
+        script_answer("throw new Error('first problem');"),
+        script_answer("throw new Error('second problem');"),
+        script_answer("throw new Error('third problem');"),
+    ];
+    let (url, seen) = fake_api(answers);
+    let dir = TempDir::new().unwrap();
+    pnxr(&dir, &url)
+        .args(["ai", "new", "--tries", "3", "never", "works"])
+        .assert()
+        .failure()
+        .stdout(contains("try 3 of 3"))
+        .stderr(
+            contains("no version passed `pnxr test` in 3 tries").and(contains("the drafts are in")),
+        );
+    assert!(!dir.path().join("data/scripts/fixture.ts").exists());
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3, "no fourth request");
+    let report =
+        |n: usize| seen[n].1["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+    assert!(report(1).contains("first problem"), "{}", report(1));
+    assert!(report(2).contains("second problem"), "{}", report(2));
+    // The conversation grows by the answer and the report each round.
+    assert_eq!(seen[2].1["messages"].as_array().unwrap().len(), 5);
+}
+
+/// The last of three tries is the one that passes: bounded retries are enough.
+#[test]
+fn it_saves_a_script_that_passes_on_the_last_try() {
+    let answers = vec![
+        script_answer("throw new Error('one');"),
+        script_answer("this is not typescript ((("),
+        script_answer("pnxr.print('finally');"),
+    ];
+    let (url, seen) = fake_api(answers);
+    let dir = TempDir::new().unwrap();
+    pnxr(&dir, &url)
+        .args(["ai", "new", "--tries", "3", "eventually"])
+        .assert()
+        .success()
+        .stdout(contains("try 3 of 3").and(contains("saved")));
+    assert!(dir.path().join("data/scripts/fixture.ts").exists());
+    assert_eq!(seen.lock().unwrap().len(), 3);
+}
+
+/// An answer with the wrong files is sent back with the reason, and
+/// counts as one of the tries.
+#[test]
+fn an_answer_with_the_wrong_files_is_sent_back() {
+    let wrong = json!({ "summary": "x", "files": [] });
+    let (url, seen) = fake_api(vec![wrong, script_answer("pnxr.print('ok');")]);
+    let dir = TempDir::new().unwrap();
+    pnxr(&dir, &url).args(["ai", "new", "--tries", "2", "x"]).assert().success();
+    let seen = seen.lock().unwrap();
+    let retry = seen[1].1["messages"][2]["content"].as_str().unwrap();
+    assert!(retry.contains("1 to 10 files"), "{retry}");
+}
+
+/// A reply that is not the expected JSON stops with a clear message.
+#[test]
+fn an_unreadable_answer_stops_with_a_message() {
+    let (url, _) = fake_api(vec![json!("this is not an answer object")]);
+    let dir = TempDir::new().unwrap();
+    pnxr(&dir, &url)
+        .args(["ai", "new", "--tries", "3", "x"])
+        .assert()
+        .failure()
+        .stderr(contains("not readable"));
+    assert!(!dir.path().join("data/scripts").exists());
+}
+
+/// A draft that never passes still ends with the last version and its report,
+/// marked `passed: false`, so the dialog can show them.
+#[test]
+fn a_draft_that_never_passes_returns_the_last_version() {
+    let answers =
+        vec![script_answer("throw new Error('a');"), script_answer("throw new Error('b');")];
+    let (url, seen) = fake_api(answers);
+    let dir = TempDir::new().unwrap();
+    let out =
+        pnxr(&dir, &url).args(["ai", "new", "--draft", "--tries", "2", "x"]).output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let line = text.lines().rev().find(|l| l.trim_start().starts_with('{')).unwrap();
+    let value: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(value["passed"], false);
+    assert!(value["code"].as_str().unwrap().contains("'b'"));
+    assert_eq!(seen.lock().unwrap().len(), 2);
+}
