@@ -131,6 +131,9 @@ impl App {
         }
         match event {
             AppEvent::PluginAsk { request, reply } => self.plugin_asked(request, reply),
+            AppEvent::PluginJob { kind, sources, destination, reply } => {
+                self.plugin_job(kind, sources, destination, reply)
+            }
             AppEvent::PluginSay(reply, request) => self.plugin_said(reply, request),
             AppEvent::PluginCells(cells) => self.set_plugin_cells(*cells),
             AppEvent::FolderText { path, blocks } => {
@@ -233,6 +236,8 @@ impl App {
                     clock.started.get_or_insert_with(std::time::Instant::now);
                 }
                 if state.is_final() {
+                    self.plugin_job_ended(id, &format!("{state:?}"));
+                    let clock = self.job_clock.entry(id).or_insert_with(JobClock::new);
                     clock.ended.get_or_insert_with(std::time::Instant::now);
                     self.readouts.forget(&format!("job{}", id.0));
                 }

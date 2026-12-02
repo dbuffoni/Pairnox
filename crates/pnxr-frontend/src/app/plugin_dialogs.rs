@@ -72,7 +72,91 @@ impl pnxr_script::Ui for AppUi {
     }
 }
 
+/// Runs the copy, move and delete of a script as jobs of the queue.
+#[cfg(feature = "scripting")]
+pub struct AppJobs {
+    events: tokio::sync::mpsc::UnboundedSender<AppEvent>,
+}
+
+#[cfg(feature = "scripting")]
+impl AppJobs {
+    /// Jobs that go through the application's queue.
+    pub fn new(events: tokio::sync::mpsc::UnboundedSender<AppEvent>) -> Self {
+        AppJobs { events }
+    }
+}
+
+#[cfg(feature = "scripting")]
+impl pnxr_script::Jobs for AppJobs {
+    fn run(
+        &self,
+        kind: pnxr_script::JobKind,
+        sources: Vec<pnxr_vfs::VfsPath>,
+        destination: Option<pnxr_vfs::VfsPath>,
+        _trash: bool,
+    ) -> Result<pnxr_script::CopyReport, pnxr_script::HostError> {
+        use pnxr_script::{HostError, JobKind as Kind};
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let count = sources.len();
+        let job = match kind {
+            Kind::Copy => pnxr_transfer::JobKind::Copy,
+            Kind::Move => pnxr_transfer::JobKind::Move,
+            Kind::Delete => pnxr_transfer::JobKind::Delete,
+        };
+        self.events
+            .send(AppEvent::PluginJob { kind: job, sources, destination, reply: PluginReply::new(sender) })
+            .map_err(|_| HostError::new("Cancelled", "the program is closing"))?;
+        let answer = receiver.recv().map_err(|_| HostError::new("Cancelled", "no answer"))?;
+        match answer.as_str() {
+            Some("Completed") => Ok(pnxr_script::CopyReport {
+                done: count,
+                skipped: 0,
+                failed: Vec::new(),
+                bytes: 0,
+            }),
+            Some("Cancelled") | None => {
+                Err(HostError::new("Cancelled", "the job was cancelled in the jobs window"))
+            }
+            Some(other) => Err(HostError::new(
+                "Failed",
+                format!("the job {}: see the jobs window", other.to_lowercase()),
+            )),
+        }
+    }
+}
+
 impl App {
+    /// A job of a script: it joins the queue, and the script waits for it.
+    pub(super) fn plugin_job(
+        &mut self,
+        kind: pnxr_transfer::JobKind,
+        sources: Vec<pnxr_vfs::VfsPath>,
+        destination: Option<pnxr_vfs::VfsPath>,
+        reply: PluginReply,
+    ) {
+        let options = self.context.job_options_to(None, destination.as_ref());
+        let spec = pnxr_transfer::JobSpec { kind, sources, destination, options, priority: 0 };
+        let title = spec.title();
+        match self.manager.submit(spec) {
+            Ok(id) => {
+                self.set_status(format!("Queued: {title}"));
+                self.plugin_jobs.insert(id, reply);
+            }
+            Err(e) => {
+                self.set_error(e.to_string());
+                reply.send(Value::String("Failed".into()));
+            }
+        }
+        self.refresh_jobs();
+    }
+
+    /// A job ended: the script that queued it goes on.
+    pub(super) fn plugin_job_ended(&mut self, id: pnxr_transfer::JobId, state: &str) {
+        if let Some(reply) = self.plugin_jobs.remove(&id) {
+            reply.send(Value::String(state.to_owned()));
+        }
+    }
+
     /// A request of a plugin arrived: now, or when the open window is gone.
     pub(super) fn plugin_asked(&mut self, request: Value, reply: PluginReply) {
         if self.plugin_asks.len() >= MAX_WAITING {

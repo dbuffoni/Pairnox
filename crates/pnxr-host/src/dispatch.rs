@@ -130,6 +130,18 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
             let conflict = option_text(args, 2, "conflict")?.unwrap_or_else(|| "fail".into());
             to_value(&host.copy(&texts(args, 0, "sources")?, &text(args, 1, "destination")?, &conflict)?)
         }
+        "move" => {
+            let conflict = option_text(args, 2, "conflict")?.unwrap_or_else(|| "fail".into());
+            to_value(&host.move_files(
+                &texts(args, 0, "sources")?,
+                &text(args, 1, "destination")?,
+                &conflict,
+            )?)
+        }
+        "delete" => {
+            host.delete(&texts(args, 0, "paths")?, option_flag(args, 1, "trash"))?;
+            Ok(Value::Null)
+        }
         "run" => {
             let cwd = option_text(args, 2, "cwd")?;
             let list = if args.len() > 1 { texts(args, 1, "args")? } else { Vec::new() };

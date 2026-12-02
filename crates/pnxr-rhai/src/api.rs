@@ -213,6 +213,35 @@ fn register_files(engine: &mut Engine, host: &Arc<Host>) {
         };
         dynamic(&h.copy(&sources, destination, &conflict).map_err(error)?)
     });
+    op!("move", |h, sources: Array, destination: &str| -> R<Dynamic> {
+        let sources = strings(sources, "the sources")?;
+        dynamic(&h.move_files(&sources, destination, "fail").map_err(error)?)
+    });
+    op!("move", |h, sources: Array, destination: &str, options: Map| -> R<Dynamic> {
+        let sources = strings(sources, "the sources")?;
+        let conflict = match options.get("conflict") {
+            Some(value) => value
+                .clone()
+                .into_string()
+                .map_err(|t| invalid(format!("conflict must be text, not {t}")))?,
+            None => "fail".to_owned(),
+        };
+        dynamic(&h.move_files(&sources, destination, &conflict).map_err(error)?)
+    });
+    op!("delete", |h, paths: Array| -> R<()> {
+        let paths = strings(paths, "the paths")?;
+        h.delete(&paths, false).map_err(error)
+    });
+    op!("delete", |h, paths: Array, options: Map| -> R<()> {
+        let paths = strings(paths, "the paths")?;
+        let trash = match options.get("trash") {
+            Some(value) => value
+                .as_bool()
+                .map_err(|t| invalid(format!("trash must be true or false, not {t}")))?,
+            None => false,
+        };
+        h.delete(&paths, trash).map_err(error)
+    });
     op!("run", |h, program: &str, args: Array| -> R<Dynamic> {
         let args = strings(args, "the arguments")?;
         dynamic(&h.run(program, &args, None).map_err(error)?)

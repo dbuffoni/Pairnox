@@ -79,6 +79,27 @@ async fn write_bytes_and_read_bytes_round_trip_and_images_are_hashed() {
 }
 
 #[tokio::test]
+async fn moves_and_deletes_use_the_same_engine() {
+    let s = Sandbox::new();
+    write(&s.path("src/one.txt"), "1");
+    write(&s.path("src/deep/two.txt"), "2");
+    write(&s.path("dst/one.txt"), "old");
+    let source = r#"
+        let moved = move(["src/one.txt", "src/deep"], "dst", #{ conflict: "overwrite" });
+        log(moved.done, moved.failed.len());
+        delete(["dst/deep"]);
+        log(exists("dst/deep"), exists("dst/one.txt"));
+        try { delete(["dst/missing"], #{ trash: false }); } catch (e) { log(e.code); }
+    "#;
+    s.run(source, s.own_folder()).await.unwrap();
+    assert_eq!(s.printed()[0], "2 0");
+    assert_eq!(s.printed()[1], "false true");
+    assert_eq!(fs::read_to_string(s.path("dst/one.txt")).unwrap(), "1");
+    assert!(!s.path("src/one.txt").exists() && !s.path("dst/deep").exists());
+    assert_eq!(s.printed().len(), 3, "{:?}", s.printed());
+}
+
+#[tokio::test]
 async fn copies_use_the_copy_engine() {
     let s = Sandbox::new();
     write(&s.path("src/one.txt"), "1");

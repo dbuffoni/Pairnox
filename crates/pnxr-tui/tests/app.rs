@@ -1744,6 +1744,42 @@ async fn a_plugin_asks_for_dialogs_and_gets_the_answers() {
     assert_eq!(h.status(), "Ask things: Zed|b|7|true|");
 }
 
+/// Copy, move and delete from a plugin are jobs of the queue: they show in
+/// the jobs window, and the plugin goes on when they end.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn bulk_operations_of_a_plugin_are_jobs_of_the_queue() {
+    let mut h = Harness::new().await;
+    let plugin = h.path("settings/data/plugins/mover");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "name": "mover", "version": "1.0.0",
+             "commands": [{ "id": "go", "title": "Move and delete" }],
+             "permissions": { "write": ["$PANEL", "$OTHER"] } }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        r#"
+        let copied = copy([join(context.panel, "a.txt")], context.other, #{ conflict: "overwrite" });
+        let moved = move([join(context.panel, "notes.txt")], context.other, #{ conflict: "overwrite" });
+        delete([join(context.other, "a.txt")]);
+        log(`${copied.done} ${moved.done}`);
+        "#,
+    )
+    .unwrap();
+    h.focus("a.txt");
+    h.key("Ctrl+X");
+    h.key("Enter");
+    h.key("Enter"); // allow
+    h.settle().await;
+    assert_eq!(h.status(), "Move and delete: 1 1");
+    assert!(h.path("right/notes.txt").exists() && !h.path("left/notes.txt").exists());
+    assert!(!h.path("right/a.txt").exists() && h.path("left/a.txt").exists());
+    assert_eq!(h.app.jobs.len(), 3, "{:?}", h.app.jobs.iter().map(|j| j.spec.title()).collect::<Vec<_>>());
+}
+
 #[tokio::test]
 async fn without_plugins_ctrl_x_offers_the_plugin_list() {
     let mut h = Harness::new().await;

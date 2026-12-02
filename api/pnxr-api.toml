@@ -286,3 +286,26 @@ access = "ui"
 args = [{ name = "text", type = "string" }]
 returns = "void"
 since = 2
+
+[[operation]]
+name = "move"
+summary = "Moves files and folders into a folder, across locations too, as a job of the queue (it shows in the jobs window)."
+access = "write"
+args = [
+  { name = "sources", type = "string[]" },
+  { name = "destination", type = "string" },
+  { name = "options", type = "CopyOptions", optional = true },
+]
+returns = "CopyReport"
+since = 2
+
+[[operation]]
+name = "delete"
+summary = "Deletes files and folders (full folders too), as a job of the queue; to the trash when asked."
+access = "write"
+args = [
+  { name = "paths", type = "string[]" },
+  { name = "options", type = "DeleteOptions", optional = true },
+]
+returns = "void"
+since = 2

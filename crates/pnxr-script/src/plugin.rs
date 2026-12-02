@@ -559,6 +559,7 @@ impl Plugin {
         options.heap_limit = limits.memory.max(16) * 1024 * 1024;
         options.time_limit = Some(std::time::Duration::from_secs(limits.timeout.max(1)));
         options.ui = context.ui.clone();
+        options.jobs = context.jobs.clone();
         options.stop = context.stop.clone();
         options.invocation = Some({
             let mut invocation = crate::Invocation::new(
@@ -579,6 +580,8 @@ impl Plugin {
 pub struct Context {
     /// Shows the dialogs of the plugin; `None`: they fail as unsupported.
     pub ui: Option<std::sync::Arc<dyn crate::Ui>>,
+    /// Runs the plugin's copies, moves and deletes as jobs of the queue.
+    pub jobs: Option<std::sync::Arc<dyn crate::Jobs>>,
     /// Set to stop the command.
     pub stop: pnxr_host::StopSignal,
     /// The active panel's folder.

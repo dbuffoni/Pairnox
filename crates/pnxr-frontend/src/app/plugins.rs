@@ -24,6 +24,13 @@ use crate::dialogs::{ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose,
 use crate::input::KeyPress;
 use pnxr_config::Key;
 
+/// What queues the copies, moves and deletes of a script.
+#[cfg(feature = "scripting")]
+pub(super) type JobsHandle = Option<Arc<dyn pnxr_script::Jobs>>;
+/// Without scripting there is nothing to queue for.
+#[cfg(not(feature = "scripting"))]
+pub(super) type JobsHandle = Option<()>;
+
 /// What shows the dialogs of a script: the interface's own, or none (columns
 /// and previews never ask).
 #[cfg(feature = "scripting")]
@@ -234,6 +241,10 @@ impl App {
         let ui: UiHandle = Some(Arc::new(super::AppUi::new(self.events.clone())));
         #[cfg(not(feature = "scripting"))]
         let ui: UiHandle = None;
+        #[cfg(feature = "scripting")]
+        let jobs: JobsHandle = Some(Arc::new(super::AppJobs::new(self.events.clone())));
+        #[cfg(not(feature = "scripting"))]
+        let jobs: JobsHandle = None;
         self.spawn_task(async move {
             let printed = Arc::new(Mutex::new(Vec::<String>::new()));
             let sink = printed.clone();
@@ -241,7 +252,8 @@ impl App {
                 sink.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_owned())
             });
             let (title, result) =
-                run_choice(choice, panel, other, selection, registry, output, &paths, ui).await;
+                run_choice(choice, panel, other, selection, registry, output, &paths, ui, jobs)
+                    .await;
             let lines = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
             AppEvent::ScriptDone { title, lines, error: result.err(), plugin }
         });
@@ -447,6 +459,7 @@ pub(super) async fn run_choice(
     output: pnxr_script::Output,
     paths: &AppPaths,
     ui: UiHandle,
+    jobs: JobsHandle,
 ) -> (String, Result<(), String>) {
     use pnxr_script::plugin::{Context, Grants, Plugin};
     use pnxr_script::{Invocation, Permissions, ScriptOptions};
@@ -476,6 +489,7 @@ pub(super) async fn run_choice(
                 home: home.map(PathBuf::from),
                 results: true,
                 ui,
+                jobs,
                 ..Context::default()
             };
             let result = plugin.run(&command, &context, registry, output).await;
@@ -497,6 +511,7 @@ pub(super) async fn run_choice(
             );
             options.invocation = Some(Invocation::new("run", Some(&panel), Some(&other), &selection));
             options.ui = ui;
+            options.jobs = jobs;
             let result = pnxr_script::run(&script.display().to_string(), &source, options).await;
             (name, result.map_err(|e| e.to_string()))
         }
@@ -587,6 +602,7 @@ pub(super) async fn run_choice(
     _output: Arc<dyn Fn(&str) + Send + Sync>,
     _paths: &AppPaths,
     _ui: UiHandle,
+    _jobs: JobsHandle,
 ) -> (String, Result<(), String>) {
     ("Plugins".into(), Err("Plugins are not part of this build".into()))
 }

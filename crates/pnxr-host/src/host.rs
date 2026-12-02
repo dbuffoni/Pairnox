@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
-use pnxr_ops::{ConflictPolicy, ExecuteOptions, Executor, PlanOptions, Step, plan_copy};
+use pnxr_ops::{
+    ConflictPolicy, DeleteOptions, ExecuteOptions, Executor, PlanOptions, Step, delete_paths,
+    plan_copy, plan_move,
+};
 use pnxr_vfs::{
     Entry, EntryKind, Provider, ProviderRegistry, VfsError, VfsPath, WriteOptions, collect_listing,
 };
@@ -161,6 +164,32 @@ impl Invocation {
     }
 }
 
+/// What a job of the queue does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobKind {
+    /// Copy the sources into the destination.
+    Copy,
+    /// Move the sources into the destination.
+    Move,
+    /// Delete the sources (the destination is unused).
+    Delete,
+}
+
+/// Runs the bulk operations of a script as jobs of the program's queue, so
+/// that they show in the jobs window with their progress (and can be
+/// paused or cancelled there). The call waits for the job to end.
+pub trait Jobs: Send + Sync {
+    /// Queues the job and waits for it. `conflict` and `trash` are what the
+    /// script asked for; the queue may apply the user's settings instead.
+    fn run(
+        &self,
+        kind: JobKind,
+        sources: Vec<VfsPath>,
+        destination: Option<VfsPath>,
+        trash: bool,
+    ) -> Result<CopyReport, HostError>;
+}
+
 /// What a [`Host`] is made of.
 pub struct HostOptions {
     /// Providers for every location the script names.
@@ -177,6 +206,9 @@ pub struct HostOptions {
     pub invocation: Option<Invocation>,
     /// Shows dialogs. `None`: dialogs fail with `Unsupported`.
     pub ui: Option<Arc<dyn Ui>>,
+    /// Runs copy, move and delete as jobs of the queue. `None`: they run
+    /// at once, with the same engine.
+    pub jobs: Option<Arc<dyn Jobs>>,
     /// Stops the script when set.
     pub stop: StopSignal,
 }
@@ -190,6 +222,7 @@ pub struct Host {
     output: Output,
     invocation: Option<Invocation>,
     ui: Option<Arc<dyn Ui>>,
+    jobs: Option<Arc<dyn Jobs>>,
     stop: StopSignal,
 }
 
@@ -319,6 +352,7 @@ impl Host {
             output: options.output,
             invocation: options.invocation,
             ui: options.ui,
+            jobs: options.jobs,
             stop: options.stop,
         }
     }
@@ -546,22 +580,52 @@ impl Host {
         destination: &str,
         conflict: &str,
     ) -> Result<CopyReport, HostError> {
+        self.transfer(JobKind::Copy, sources, destination, conflict)
+    }
+
+    /// `move`: files and folders into a folder, across locations too.
+    pub fn move_files(
+        &self,
+        sources: &[String],
+        destination: &str,
+        conflict: &str,
+    ) -> Result<CopyReport, HostError> {
+        self.transfer(JobKind::Move, sources, destination, conflict)
+    }
+
+    /// Copy or move: a job of the program's queue when there is one, else
+    /// the same engine run at once.
+    fn transfer(
+        &self,
+        kind: JobKind,
+        sources: &[String],
+        destination: &str,
+        conflict: &str,
+    ) -> Result<CopyReport, HostError> {
         let conflict = conflict_policy(conflict)?;
+        self.check_stop()?;
+        let access = if kind == JobKind::Move { Access::Write } else { Access::Read };
         let mut paths = Vec::new();
         for source in sources {
-            paths.push(self.locate(source, Access::Read)?.1);
+            paths.push(self.locate(source, access)?.1);
         }
         let (registry, destination) = self.locate(destination, Access::Write)?;
+        if let Some(jobs) = &self.jobs {
+            return jobs.run(kind, paths, Some(destination), false);
+        }
         block(async move {
-            let plan = plan_copy(&registry, &paths, &destination, PlanOptions::default())
-                .await
-                .map_err(vfs_error)?;
+            let plan = if kind == JobKind::Move {
+                plan_move(&registry, &paths, &destination, PlanOptions::default()).await
+            } else {
+                plan_copy(&registry, &paths, &destination, PlanOptions::default()).await
+            }
+            .map_err(vfs_error)?;
             let options = ExecuteOptions { conflict, ..ExecuteOptions::default() };
             let report = Executor::new(registry, options).run(&plan).await.map_err(vfs_error)?;
             let is_file = |index: usize| {
                 matches!(
                     plan.steps.get(index),
-                    Some(Step::CopyFile { .. } | Step::CopySymlink { .. })
+                    Some(Step::CopyFile { .. } | Step::CopySymlink { .. } | Step::Move { .. })
                 )
             };
             let files = (0..plan.steps.len()).filter(|&index| is_file(index)).count();
@@ -574,6 +638,28 @@ impl Host {
                 failed,
                 bytes: report.bytes as i64,
             })
+        })
+    }
+
+    /// `delete`: files and folders with everything below them, as a job.
+    pub fn delete(&self, paths: &[String], trash: bool) -> Result<(), HostError> {
+        self.check_stop()?;
+        let mut located = Vec::new();
+        for path in paths {
+            located.push(self.locate(path, Access::Write)?.1);
+        }
+        // The queue deletes for good; the trash is quick and goes at once.
+        if let (Some(jobs), false) = (&self.jobs, trash) {
+            return jobs.run(JobKind::Delete, located, None, false).map(drop);
+        }
+        let registry = self.registry.clone();
+        block(async move {
+            let options = DeleteOptions { use_trash: trash, observer: None };
+            let report = delete_paths(&registry, &located, options).await.map_err(vfs_error)?;
+            match report.failed.first() {
+                Some((_, message)) => Err(HostError::new("Failed", message.clone())),
+                None => Ok(()),
+            }
         })
     }
 

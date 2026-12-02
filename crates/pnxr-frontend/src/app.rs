@@ -69,7 +69,7 @@ pub use ai_providers::{AiField, AiThen};
 pub use checksums::ChecksumJob;
 pub use install_command::InstallRow;
 #[cfg(feature = "scripting")]
-pub use plugin_dialogs::AppUi;
+pub use plugin_dialogs::{AppJobs, AppUi};
 pub use plugin_store::{PluginStoreState, RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
@@ -119,6 +119,17 @@ pub enum AppEvent {
         /// The dialog, as the API's `ui_*` request in JSON.
         request: serde_json::Value,
         /// Where the answer goes.
+        reply: crate::dialogs::PluginReply,
+    },
+    /// A script queues a copy, a move or a delete and waits for it.
+    PluginJob {
+        /// What to do.
+        kind: JobKind,
+        /// The items.
+        sources: Vec<VfsPath>,
+        /// Where they go (not for a delete).
+        destination: Option<VfsPath>,
+        /// Where the end of the job is told (`"Completed"`, `"Failed"`, ...).
         reply: crate::dialogs::PluginReply,
     },
     /// A script or plugin says how far it is, or what it is doing.
@@ -525,6 +536,7 @@ pub struct App {
     /// The search results, set aside while a hit is in the viewer.
     results_back: Option<ChooseDialog>,
     /// Dialogs scripts asked for while another window was open.
+    plugin_jobs: HashMap<JobId, crate::dialogs::PluginReply>,
     plugin_asks: VecDeque<(serde_json::Value, crate::dialogs::PluginReply)>,
     external: Option<External>,
     running: bool,
@@ -880,6 +892,7 @@ impl App {
             tasks: 0,
             search_cancel: None,
             results_back: None,
+            plugin_jobs: HashMap::new(),
             plugin_asks: VecDeque::new(),
             external: None,
             running: true,

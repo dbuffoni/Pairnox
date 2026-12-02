@@ -115,3 +115,15 @@ pub fn copy(sources: &[&str], destination: &str, conflict: &str) -> Result<CopyR
 pub fn show_results(results: &Value) -> Result<()> {
     call("pnxr-op/show_results", json!([results])).map(drop)
 }
+
+/// Moves files and folders into a folder, as a job of the queue.
+pub fn move_files(sources: &[&str], destination: &str, conflict: &str) -> Result<CopyReport> {
+    let options = json!({ "conflict": conflict });
+    Ok(serde_json::from_value(call("pnxr-op/move", json!([sources, destination, options]))?)?)
+}
+
+/// Deletes files and folders (full ones too), as a job of the queue; to the
+/// trash when `trash` is true and the location has one.
+pub fn delete(paths: &[&str], trash: bool) -> Result<()> {
+    call("pnxr-op/delete", json!([paths, { "trash": trash }])).map(drop)
+}

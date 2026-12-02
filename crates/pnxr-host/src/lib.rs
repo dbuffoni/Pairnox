@@ -22,7 +22,7 @@ pub mod ui;
 use std::time::Duration;
 
 pub use host::{
-    CopyReport, EntryInfo, Host, HostError, HostOptions, ImageInfo, Invocation, Output,
+    CopyReport, EntryInfo, Host, HostError, HostOptions, JobKind, Jobs, ImageInfo, Invocation, Output,
     READ_TEXT_LIMIT, RunReport, StopSignal, basename, conflict_policy, dirname, display,
     error_code, join,
 };
@@ -78,6 +78,8 @@ pub struct ScriptOptions {
     pub invocation: Option<Invocation>,
     /// Shows dialogs; `None` fails them with `Unsupported`.
     pub ui: Option<std::sync::Arc<dyn Ui>>,
+    /// Runs copy, move and delete as jobs of the program's queue.
+    pub jobs: Option<std::sync::Arc<dyn Jobs>>,
     /// Stops the script when set.
     pub stop: StopSignal,
 }
@@ -100,6 +102,7 @@ impl ScriptOptions {
             time_limit: None,
             invocation: None,
             ui: None,
+            jobs: None,
             stop: StopSignal::default(),
         }
     }
@@ -114,6 +117,7 @@ impl ScriptOptions {
             output: self.output,
             invocation: self.invocation,
             ui: self.ui,
+            jobs: self.jobs,
             stop: self.stop,
         });
         (host, self.heap_limit, self.time_limit)
