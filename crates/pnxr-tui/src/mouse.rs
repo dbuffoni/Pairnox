@@ -20,6 +20,8 @@ const WHEEL_LINES: isize = 3;
 pub struct Pointer {
     pressed: Option<(SideId, usize)>,
     last_click: Option<(SideId, usize, Instant)>,
+    /// The last click in a window: where and when.
+    last_spot: Option<(u16, u16, Instant)>,
 }
 
 /// Which panel and which row (counted from the first listed entry) is at
@@ -46,8 +48,37 @@ pub fn hit(screen: Rect, x: u16, y: u16) -> Option<(SideId, Option<usize>)> {
 }
 
 impl Pointer {
+    /// A click or the wheel in the window on screen.
+    fn in_window(&mut self, app: &mut App, event: MouseEvent) {
+        match event.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let now = Instant::now();
+                let double = matches!(
+                    self.last_spot,
+                    Some((x, y, at))
+                        if x == event.column && y == event.row && now.duration_since(at) < DOUBLE_CLICK
+                );
+                if app.click_at(event.column, event.row, double) {
+                    self.last_spot = (!double).then_some((event.column, event.row, now));
+                } else {
+                    self.last_spot = None;
+                }
+            }
+            MouseEventKind::ScrollUp => app.scroll_overlay(-WHEEL_LINES),
+            MouseEventKind::ScrollDown => app.scroll_overlay(WHEEL_LINES),
+            _ => {}
+        }
+    }
+
     /// Applies a mouse event on a screen `screen` big.
     pub fn handle(&mut self, app: &mut App, event: MouseEvent, screen: Rect) {
+        // A window is open: the mouse works in it, never on the panels
+        // under it.
+        if app.overlay().is_some() {
+            self.pressed = None;
+            self.in_window(app, event);
+            return;
+        }
         let Some((side, row)) = hit(screen, event.column, event.row) else {
             self.pressed = None;
             return;

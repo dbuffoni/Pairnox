@@ -4,10 +4,15 @@
 
 use std::path::PathBuf;
 
+use pnxr_config::Key;
 use pnxr_panel::SideId;
 use pnxr_vfs::VfsPath;
 
-use super::{App, InputPurpose, display_location, side_index};
+use super::{App, InputPurpose, KeyPress, Overlay, display_location, side_index};
+use crate::form::Kind;
+
+/// The most keys a click on a list row may press to bring the cursor there.
+const MOST_STEPS: usize = 5000;
 
 impl App {
     /// A click on visible row `row` (0 is the first row shown) of `side`:
@@ -78,5 +83,258 @@ impl App {
         let destination = display_location(self.workspace.side(side).panel().location());
         let prompt = format!("Copy {} to:", Self::count_text(&paths));
         self.ask("Copy", &prompt, &destination, InputPurpose::CopyTo(paths));
+    }
+}
+
+// ------------------------------------------------- the mouse in the windows
+
+impl App {
+    /// The cursor of the list of the window on screen that `what` names
+    /// (`choose`, `job`, `setting`).
+    fn list_cursor(&self, what: &str) -> Option<usize> {
+        match (&self.overlay, what) {
+            (Some(Overlay::Choose(dialog)), "choose") => Some(dialog.cursor),
+            (Some(Overlay::Jobs(view)), "job") => Some(view.cursor),
+            (Some(Overlay::Settings(screen)), "setting") => Some(screen.cursor),
+            _ => None,
+        }
+    }
+
+    /// A click on row `index` of the list of the window on screen: the
+    /// cursor goes there, as if the arrow keys had moved it (so everything a
+    /// key does on the way still happens). With `open` (a double click) the
+    /// row is then chosen, as Enter does.
+    pub fn pick_list(&mut self, what: &str, index: usize, open: bool) {
+        let mut turned = None;
+        for _ in 0..MOST_STEPS {
+            let Some(at) = self.list_cursor(what) else { return };
+            if at == index {
+                break;
+            }
+            let down = index > at;
+            // Passing the row (a list that wraps round) means it is not
+            // reachable.
+            if turned.is_some_and(|before| before != down) {
+                break;
+            }
+            turned = Some(down);
+            self.handle_key(KeyPress::key(if down { Key::Down } else { Key::Up }));
+            if self.list_cursor(what) == Some(at) {
+                break;
+            }
+        }
+        if open && self.list_cursor(what) == Some(index) {
+            self.handle_key(KeyPress::key(Key::Enter));
+        }
+    }
+
+    /// The wheel over a window: moves its cursor, or scrolls it, by `lines`
+    /// rows, as the Up and Down keys do.
+    pub fn scroll_overlay(&mut self, lines: isize) {
+        // Some windows close at any key (a help the terminal shows whole, a
+        // log): the wheel must not.
+        let moves = match &self.overlay {
+            None => false,
+            Some(Overlay::Help) => self.graphical,
+            Some(Overlay::Message(dialog)) => !dialog.is_log(),
+            Some(_) => true,
+        };
+        if !moves {
+            return;
+        }
+        let key = if lines < 0 { Key::Up } else { Key::Down };
+        for _ in 0..lines.unsigned_abs() {
+            self.handle_key(KeyPress::key(key));
+        }
+    }
+
+    /// A click in the one-line field of a question: the cursor goes to
+    /// character `column`.
+    pub fn input_click(&mut self, column: usize) {
+        if let Some(Overlay::Input(dialog)) = &mut self.overlay {
+            dialog.field.set_cursor(column);
+        }
+    }
+
+    /// A click on the control `id` of a form, `line` and `column` characters
+    /// into its text: the focus goes there; a box is flipped; a text field
+    /// puts its cursor there.
+    pub fn form_click(&mut self, id: &str, line: usize, column: usize) {
+        let kind = {
+            let Some(Overlay::Form(dialog)) = &mut self.overlay else { return };
+            if !dialog.form.focus_control(id) {
+                return;
+            }
+            dialog.form.control(id).map(|c| c.kind.clone())
+        };
+        match kind {
+            Some(Kind::Check) => self.handle_key(KeyPress::key(Key::Space)),
+            Some(Kind::Text | Kind::Password | Kind::Multi) => {
+                if let Some(Overlay::Form(dialog)) = &mut self.overlay {
+                    dialog.form.click_text(line, column);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A click on an option of a form: the focus goes there and the next
+    /// value (the one before, with `back`) is chosen.
+    pub fn form_step(&mut self, id: &str, back: bool) {
+        {
+            let Some(Overlay::Form(dialog)) = &mut self.overlay else { return };
+            if !dialog.form.focus_control(id) {
+                return;
+            }
+        }
+        self.handle_key(KeyPress::key(if back { Key::Left } else { Key::Right }));
+    }
+
+    /// A click on row `row` (counted from the first of the list, not of
+    /// those shown) of the list `id` of a form; with `toggle` (a double
+    /// click) the row is left out of, or put back into, what the form does.
+    pub fn form_row(&mut self, id: &str, row: usize, toggle: bool) {
+        {
+            let Some(Overlay::Form(dialog)) = &mut self.overlay else { return };
+            if !dialog.form.focus_control(id) {
+                return;
+            }
+            dialog.form.click_list(row);
+        }
+        if toggle {
+            self.handle_key(KeyPress::key(Key::Space));
+        }
+    }
+
+    /// A click on tab `tab` of a form, as Ctrl+PgUp and Ctrl+PgDn change it.
+    pub fn form_tab(&mut self, tab: usize) {
+        for _ in 0..16 {
+            let Some(Overlay::Form(dialog)) = &self.overlay else { return };
+            let (now, count) = dialog.form.tab_state();
+            if now == tab || tab >= count {
+                return;
+            }
+            let key = if tab > now { Key::PageDown } else { Key::PageUp };
+            let mut press = KeyPress::key(key);
+            press.chord.ctrl = true;
+            self.handle_key(press);
+        }
+    }
+}
+
+// ------------------------------------------------------------- hit areas
+
+/// A place of the screen the mouse can click, in cells (the terminal
+/// draws these while it draws a window; the window of the desktop has its own
+/// way and calls the methods above).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    /// Left column.
+    pub x: u16,
+    /// Top row.
+    pub y: u16,
+    /// Columns.
+    pub width: u16,
+    /// Rows.
+    pub height: u16,
+    /// What a click there means.
+    pub target: Target,
+}
+
+/// What a click on a [`Hit`] does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// A text field of a form: the cursor goes to the clicked character.
+    /// `skip` characters (and `top` lines) are scrolled out of sight.
+    Text {
+        /// The control.
+        id: String,
+        /// Characters hidden at the start of the lines.
+        skip: usize,
+        /// Lines hidden above.
+        top: usize,
+    },
+    /// A box of a form.
+    Check(String),
+    /// An option of a form; the first two columns go back.
+    Option(String),
+    /// A tab of a form.
+    Tab(usize),
+    /// The rows of a list of a form; `first` is the place of the first row.
+    FormRows {
+        /// The control.
+        id: String,
+        /// The place of the first row drawn.
+        first: usize,
+    },
+    /// The field of a question.
+    Input {
+        /// Characters hidden at the start.
+        skip: usize,
+    },
+    /// Rows of the list of a window (`choose`, `job`, `setting`), `per` cells
+    /// tall each, the first one being item `first`.
+    List {
+        /// Which list.
+        what: &'static str,
+        /// The place of the first item drawn.
+        first: usize,
+        /// Cells each item takes (at least 1).
+        per: u16,
+    },
+    /// A button or row of the command list (`category`, `command`).
+    Pick {
+        /// Which kind.
+        what: &'static str,
+        /// Its place.
+        index: usize,
+    },
+}
+
+impl Hit {
+    /// A hit area.
+    pub fn new(x: u16, y: u16, width: u16, height: u16, target: Target) -> Self {
+        Hit { x, y, width, height, target }
+    }
+
+    fn contains(&self, x: u16, y: u16) -> bool {
+        x >= self.x
+            && x < self.x.saturating_add(self.width)
+            && y >= self.y
+            && y < self.y.saturating_add(self.height)
+    }
+}
+
+impl App {
+    /// Forgets the hit areas (the terminal draws them again).
+    pub fn clear_hits(&mut self) {
+        self.hits.clear();
+    }
+
+    /// Notes a place the mouse can click in the window being drawn.
+    pub fn add_hit(&mut self, hit: Hit) {
+        self.hits.push(hit);
+    }
+
+    /// A click at the cell `(x, y)` while a window is open; `double` when it
+    /// is the second of a double click. Returns whether anything was there.
+    pub fn click_at(&mut self, x: u16, y: u16, double: bool) -> bool {
+        let Some(hit) = self.hits.iter().rev().find(|hit| hit.contains(x, y)).cloned() else {
+            return false;
+        };
+        let (dx, dy) = (usize::from(x - hit.x), usize::from(y - hit.y));
+        match hit.target {
+            Target::Text { id, skip, top } => self.form_click(&id, top + dy, skip + dx),
+            Target::Check(id) => self.form_click(&id, 0, 0),
+            Target::Option(id) => self.form_step(&id, dx < 2),
+            Target::Tab(tab) => self.form_tab(tab),
+            Target::FormRows { id, first } => self.form_row(&id, first + dy, double),
+            Target::Input { skip } => self.input_click(skip + dx),
+            Target::List { what, first, per } => {
+                self.pick_list(what, first + dy / usize::from(per.max(1)), double);
+            }
+            Target::Pick { what, index } => self.pick(what, index),
+        }
+        true
     }
 }

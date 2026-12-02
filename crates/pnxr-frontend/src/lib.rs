@@ -55,8 +55,8 @@ pub mod view;
 pub mod viewer;
 
 pub use app::{
-    App, AppEvent, ColumnCells, ColumnHead, External, PickMode, Status, display_location,
-    resolve_location, side_index,
+    App, AppEvent, ColumnCells, ColumnHead, External, Hit, PickMode, Status, Target,
+    display_location, resolve_location, side_index,
 };
 pub use dialogs::{
     Accent, ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, FormDialog, FormPurpose,

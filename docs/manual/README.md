@@ -198,6 +198,11 @@ and in the terminal (if your terminal passes mouse events to programs):
 click a row to put the cursor there, double-click to open it, turn the wheel
 to scroll. **Drag a row onto the other panel** to copy it (or the selection,
 if the row is part of it): you are asked where to copy to, as with F5.
+In every dialog the mouse works as the keys do: click a text field to put
+the cursor there, click a box to tick it, click an option to change it (the
+left end goes back), click a tab, click a row of a list to move the cursor
+there and double-click to choose it; the wheel moves through lists and long
+text. Windows that close at any key ignore the wheel.
 In the window you can also drag files **to and from other programs**
 (local files only): drop them on a panel to copy them into its folder, or
 drag a row out to your desktop or another application.

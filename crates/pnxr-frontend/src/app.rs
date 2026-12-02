@@ -55,6 +55,7 @@ mod plugin_store;
 mod plugin_views;
 mod plugins;
 mod pointer;
+pub use pointer::{Hit, Target};
 mod properties;
 mod rename_form;
 mod saved_masks;
@@ -499,6 +500,9 @@ pub struct App {
     /// Rows the text of `pnxr_folder.md` takes in each panel, measured by the
     /// renderer (the mouse needs them).
     pub note_rows: [usize; 2],
+    /// Where the mouse can click in the window on screen, noted by the
+    /// terminal while it draws.
+    pub hits: Vec<pointer::Hit>,
     /// Per panel: its last listing failed with a lost connection, and no
     /// listing has worked since (the next one opens the connection again).
     pub connection_lost: [bool; 2],
@@ -849,6 +853,7 @@ impl App {
             column_cells: [ColumnCells::default(), ColumnCells::default()],
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
+            hits: Vec::new(),
             connection_lost: [false, false],
             undo: Vec::new(),
             undo_jobs: HashSet::new(),

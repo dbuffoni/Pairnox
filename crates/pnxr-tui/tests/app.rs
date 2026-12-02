@@ -2541,6 +2541,121 @@ async fn the_mouse_clicks_scrolls_and_drags_between_panels() {
     assert!(h.path("right/a.txt").exists());
 }
 
+/// Where `needle` is on the drawn screen: its column and row.
+fn find_on_screen(screen: &str, needle: &str) -> (u16, u16) {
+    for (row, line) in screen.lines().enumerate() {
+        if let Some(at) = line.find(needle) {
+            return (line[..at].chars().count() as u16, row as u16);
+        }
+    }
+    panic!("{needle:?} is not on the screen:\n{screen}");
+}
+
+#[tokio::test]
+async fn the_mouse_works_in_forms_lists_and_questions() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use pnxr_tui::Pointer;
+    use ratatui::layout::Rect;
+    let mut h = Harness::new().await;
+    let area = Rect::new(0, 0, 110, 32);
+    let event = |kind, column, row| MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE };
+    let mut pointer = Pointer::default();
+    let click = |pointer: &mut Pointer, h: &mut Harness, (x, y): (u16, u16)| {
+        pointer.handle(&mut h.app, event(MouseEventKind::Down(MouseButton::Left), x, y), area);
+        pointer.handle(&mut h.app, event(MouseEventKind::Up(MouseButton::Left), x, y), area);
+    };
+
+    // The Search form: a box is ticked by clicking it, and a click on a text
+    // field gives it the focus (the keys then type there).
+    h.key("Ctrl+F2");
+    let screen = h.screen();
+    let (x, y) = find_on_screen(&screen, "[ ]");
+    click(&mut pointer, &mut h, (x + 1, y));
+    let screen = h.screen();
+    assert!(screen.contains("[x]"), "{screen}");
+    let (x, y) = find_on_screen(&screen, "Containing");
+    click(&mut pointer, &mut h, (x + 14, y));
+    h.type_text("abc");
+    let screen = h.screen();
+    assert!(screen.contains("abc"), "{screen}");
+    // The wheel does not close or change anything in a form.
+    pointer.handle(&mut h.app, event(MouseEventKind::ScrollDown, 50, 10), area);
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))));
+    h.key("Esc");
+
+    // A click on a panel behind a window does nothing.
+    h.key("F9");
+    let screen = h.screen();
+    let (x, y) = find_on_screen(&screen, "Commands");
+    pointer.handle(&mut h.app, event(MouseEventKind::Down(MouseButton::Left), x, y), area);
+    assert!(h.app.overlay().is_some(), "a click on the border keeps the window");
+    h.key("Esc");
+
+    // The command list: a click on a category button changes the list.
+    h.key("F9");
+    let screen = h.screen();
+    let all = screen.lines().filter(|l| l.contains("Rename")).count();
+    let (x, y) = find_on_screen(&screen, "Tools");
+    click(&mut pointer, &mut h, (x + 1, y));
+    let narrowed = h.screen().lines().filter(|l| l.contains("Rename")).count();
+    assert!(narrowed < all, "a category button is clickable");
+    h.key("Esc");
+}
+
+#[tokio::test]
+async fn the_mouse_moves_the_cursor_in_questions_and_lists() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use pnxr_tui::Pointer;
+    use ratatui::layout::Rect;
+    let mut h = Harness::new().await;
+    let area = Rect::new(0, 0, 110, 32);
+    let mut pointer = Pointer::default();
+    let mut click = |h: &mut Harness, x: u16, y: u16| {
+        for kind in [MouseEventKind::Down(MouseButton::Left), MouseEventKind::Up(MouseButton::Left)]
+        {
+            let event = MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE };
+            pointer.handle(&mut h.app, event, area);
+        }
+    };
+    // A question: a click in the field puts the cursor there.
+    h.key("F7");
+    h.type_text("abcd");
+    let screen = h.screen();
+    let (x, y) = find_on_screen(&screen, "abcd");
+    click(&mut h, x + 1, y);
+    h.press(KeyPress::char('X'));
+    let screen = h.screen();
+    assert!(screen.contains("aXbcd"), "{screen}");
+    h.key("Esc");
+
+    // Settings: a click moves the cursor to the row, as the keys would.
+    h.key("Ctrl+,");
+    let screen = h.screen();
+    let rows: Vec<u16> = screen
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("│  ") && !l.contains("Settings"))
+        .map(|(i, _)| i as u16)
+        .collect();
+    let target = rows[rows.len() / 2];
+    click(&mut h, 20, target);
+    let Some(Overlay::Settings(settings)) = h.app.overlay() else { panic!("settings") };
+    assert!(settings.cursor > 0, "the cursor moved");
+    // The wheel moves it too, and Esc still closes.
+    let before = settings.cursor;
+    let event = MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 20,
+        row: target,
+        modifiers: KeyModifiers::NONE,
+    };
+    pointer.handle(&mut h.app, event, area);
+    let Some(Overlay::Settings(settings)) = h.app.overlay() else { panic!("settings") };
+    assert!(settings.cursor > before);
+    h.key("Esc");
+    assert!(h.app.overlay().is_none());
+}
+
 /// Fills the Search form (name, text, smallest size) and runs it.
 async fn search(h: &mut Harness, name: &str, content: &str, size_from: &str) {
     h.key("Ctrl+F2");

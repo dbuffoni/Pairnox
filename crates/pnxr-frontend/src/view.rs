@@ -293,6 +293,9 @@ pub struct SettingsView {
     pub rows: Vec<SettingsRowView>,
     /// Index of the highlighted row in `rows`.
     pub cursor: usize,
+    /// Place of the first of `rows` among all the rows (a click names a row
+    /// by its place among all).
+    pub first: usize,
     /// Position in the whole list, in percent.
     pub percent: usize,
     /// The keys of the highlighted row, or what to do while recording.
@@ -1001,6 +1004,7 @@ pub fn settings_view(app: &App, screen: &SettingsScreen, rows: usize) -> Setting
     SettingsView {
         rows: screen.rows.iter().skip(offset).take(rows).map(row_view).collect(),
         cursor: screen.cursor - offset,
+        first: offset,
         percent: if total <= rows { 100 } else { (offset + rows) * 100 / total },
         hint,
         help: match screen.current() {

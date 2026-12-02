@@ -44,6 +44,14 @@ Item {
         }
     }
 
+    // The wheel moves the cursor of a list, or scrolls a form or the viewer,
+    // as the arrow keys do.
+    WheelHandler {
+        enabled: dialogs.view !== null
+                 && ["commands", "choose", "jobs", "settings", "form", "viewer"].indexOf(dialogs.view.kind) >= 0
+        onWheel: (event) => dialogs.theme.app.scroll_overlay(event.angleDelta.y > 0 ? -3 : 3)
+    }
+
     // A list with a highlighted row that stays in sight.
     component CursorList: ListView {
         id: list
@@ -140,6 +148,12 @@ Item {
                     color: index === list.cursor ? palette.highlightedText
                          : list.stateOf(modelData) === "failed" ? dialogs.theme.errorColor
                          : dialogs.theme.ink
+                }
+                // A click moves the cursor here; a double click chooses it.
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: dialogs.theme.app.pick("choose", index)
+                    onDoubleClicked: dialogs.theme.app.pick("choose_open", index)
                 }
             }
         }
@@ -540,6 +554,13 @@ Item {
                     height: dialogs.theme.rowHeight
                     color: palette.text
                 }
+                // A click puts the cursor at the nearest character.
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: (mouse) => dialogs.theme.app.input_click(
+                        Math.max(0, Math.round((mouse.x - 4 - fieldBox.shift) / cellWidth.advanceWidth)))
+                }
+                TextMetrics { id: cellWidth; font: dialogs.theme.fixedFont; text: "M" }
             }
             // The whole place, wrapped, with room for three rows.
             Item {
@@ -625,6 +646,10 @@ Item {
                             text: modelData
                             color: chosen ? palette.highlightedText : dialogs.theme.ink
                         }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: dialogs.theme.app.form_tab(index)
+                        }
                     }
                 }
             }
@@ -664,6 +689,10 @@ Item {
                                         text: (ctl.checked ? "\u2611 " : "\u2610 ") + ctl.label
                                         color: ctl.focused ? palette.highlightedText : dialogs.theme.ink
                                     }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: dialogs.theme.app.form_click(ctl.id, 0, 0)
+                                    }
                                 }
                                 // Option: Left and Right change it.
                                 Rectangle {
@@ -678,6 +707,11 @@ Item {
                                         anchors.centerIn: parent
                                         text: "\u25C2 " + ctl.text + " \u25B8"
                                         color: ctl.focused ? palette.highlightedText : dialogs.theme.ink
+                                    }
+                                    // The left end goes back, the rest forward.
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: (mouse) => dialogs.theme.app.form_step(ctl.id, mouse.x < 24)
                                     }
                                 }
                                 // Text, password and multi-line fields.
@@ -698,6 +732,13 @@ Item {
                                         font: dialogs.theme.fixedFont
                                         color: palette.text
                                         textFormat: Text.PlainText
+                                    }
+                                    TextMetrics { id: fieldCell; font: dialogs.theme.fixedFont; text: "M" }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: (mouse) => dialogs.theme.app.form_click(ctl.id,
+                                            Math.max(0, Math.floor((mouse.y - 3) / dialogs.theme.rowHeight)),
+                                            Math.max(0, Math.round((mouse.x - 4) / fieldCell.advanceWidth)))
                                     }
                                     TextMetrics {
                                         id: upToCursor
@@ -747,6 +788,11 @@ Item {
                                     Layout.fillWidth: true
                                     implicitHeight: lineText.implicitHeight + 2
                                     color: modelData.selected ? palette.highlight : "transparent"
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: dialogs.theme.app.form_row(ctl.id, ctl.more_above + index, false)
+                                        onDoubleClicked: dialogs.theme.app.form_row(ctl.id, ctl.more_above + index, true)
+                                    }
                                     Text {
                                         id: lineText
                                         x: 4
@@ -984,6 +1030,11 @@ Item {
                     height: jobText.implicitHeight + jobDetail.implicitHeight + 8
                     color: current ? palette.highlight : "transparent"
                     radius: 2
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: dialogs.theme.app.pick("job", index)
+                        onDoubleClicked: dialogs.theme.app.pick("job_open", index)
+                    }
                     Label {
                         id: jobText
                         x: 6
@@ -1026,6 +1077,12 @@ Item {
                     readonly property bool header: modelData.kind === "header"
                     color: current ? palette.highlight : "transparent"
                     radius: 2
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !header
+                        onClicked: dialogs.theme.app.pick("setting", dialogs.view.first + index)
+                        onDoubleClicked: dialogs.theme.app.pick("setting_open", dialogs.view.first + index)
+                    }
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: header ? 0 : 12

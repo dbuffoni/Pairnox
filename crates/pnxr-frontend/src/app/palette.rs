@@ -83,6 +83,12 @@ impl App {
     /// A click in the command list: on category button `index`
     /// (`"category"`) or on listed row `index` (`"command"`, which runs it).
     pub fn pick(&mut self, what: &str, index: usize) {
+        // Rows of other windows: `choose`, `job` and `setting` move the
+        // cursor there; with `_open` (a double click) the row is chosen too.
+        if let Some(list) = ["choose", "job", "setting"].into_iter().find(|l| what.starts_with(l)) {
+            self.pick_list(list, index, what.ends_with("_open"));
+            return;
+        }
         // A click on the drive above a panel: that panel takes the list.
         if what == "drive" {
             let side = if index == 0 { SideId::Left } else { SideId::Right };
