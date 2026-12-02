@@ -13,6 +13,66 @@ use crate::input::TextField;
 use crate::settings::{Field, SettingsScreen};
 use crate::viewer::Viewer;
 
+/// Where the answer of a dialog a plugin asked for goes (ADR 0068). The
+/// plugin waits for it on a thread of its own. Letting the dialog go without
+/// answering (Esc, or any other window taking its place) answers `null`:
+/// the user cancelled.
+#[derive(Clone)]
+pub struct PluginReply(std::sync::Arc<ReplyInner>);
+
+struct ReplyInner {
+    sender: std::sync::Mutex<Option<std::sync::mpsc::Sender<serde_json::Value>>>,
+}
+
+impl Drop for ReplyInner {
+    fn drop(&mut self) {
+        if let Some(sender) = self.sender.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = sender.send(serde_json::Value::Null);
+        }
+    }
+}
+
+impl PluginReply {
+    /// A reply that sends its answer to `sender`.
+    pub fn new(sender: std::sync::mpsc::Sender<serde_json::Value>) -> Self {
+        PluginReply(std::sync::Arc::new(ReplyInner { sender: std::sync::Mutex::new(Some(sender)) }))
+    }
+
+    /// Answers; later answers are ignored.
+    pub fn send(&self, answer: serde_json::Value) {
+        let sender = self.0.sender.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(sender) = sender {
+            let _ = sender.send(answer);
+        }
+    }
+}
+
+impl std::fmt::Debug for PluginReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PluginReply")
+    }
+}
+
+impl PartialEq for PluginReply {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for PluginReply {}
+
+/// A field of a form a plugin asked for: its name for the answer and what
+/// kind of value it gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginField {
+    /// The name the answer uses.
+    pub name: String,
+    /// The control's id (the name, kept for the life of the program).
+    pub id: &'static str,
+    /// `text`, `password`, `number`, `checkbox`, `select` or `note`.
+    pub kind: String,
+}
+
 /// The window drawn over the panels, if any.
 #[derive(Debug)]
 pub enum Overlay {
@@ -59,6 +119,8 @@ pub struct FormDialog {
 /// What a form is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FormPurpose {
+    /// A form a plugin asked for (`form(...)`): the reply and its fields.
+    Plugin(PluginReply, Vec<PluginField>),
     /// Select, Unselect and Keep only by mask (SC-255).
     Mask,
     /// Multi-rename of these items (SC-257).
@@ -159,6 +221,8 @@ pub enum S3Next {
 /// What an [`InputDialog`] is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputPurpose {
+    /// A line of text a plugin asked for (`prompt(...)`).
+    PluginAsk(PluginReply),
     /// The name to save the mask form's content under.
     SaveMask(Box<crate::form::Form>, Box<FormPurpose>),
     /// The new name of a saved mask (its place in the settings).
@@ -393,6 +457,9 @@ pub enum ConfirmPurpose {
         /// Their new names.
         names: Vec<String>,
     },
+    /// A question a plugin asked (`confirm(...)`); `true`: a destructive
+    /// one, which never has yes as its default.
+    PluginAsk(PluginReply, bool),
     /// Run a plugin command or a script (allowing it first).
     RunPlugin(crate::app::PluginChoice),
     /// Uninstall the plugin with this name.
@@ -450,6 +517,7 @@ impl ConfirmDialog {
         matches!(
             self.purpose,
             ConfirmPurpose::Delete { trash: false, .. }
+                | ConfirmPurpose::PluginAsk(_, true)
                 | ConfirmPurpose::Forget(Forget::Connection(..))
         )
     }
@@ -496,6 +564,8 @@ pub enum ChoosePurpose {
     ImportMode(Box<ExportBundle>),
     /// Run one of these plugin commands or scripts.
     Plugin(Vec<crate::app::PluginChoice>),
+    /// One of the items a plugin offered (`pick(...)`); the answer is its place.
+    PluginAsk(PluginReply),
     /// The user's scripts (Settings, Scripts…): Enter runs the one under
     /// the cursor.
     Scripts(Vec<std::path::PathBuf>),
@@ -731,6 +801,8 @@ pub struct MessageDialog {
     /// The text is output with columns (checksums, git): a window shows it
     /// in the fixed-width font.
     pub fixed: bool,
+    /// A plugin waits for this message to be closed.
+    pub reply: Option<PluginReply>,
 }
 
 impl MessageDialog {
@@ -747,7 +819,14 @@ impl MessageDialog {
             logo: false,
             busy: false,
             fixed: false,
+            reply: None,
         }
+    }
+
+    /// Whoever asked for this message (`alert(...)`) waits until it is closed.
+    pub fn waited_by(mut self, reply: PluginReply) -> Self {
+        self.reply = Some(reply);
+        self
     }
 
     /// The same text, in the fixed-width font of a window.

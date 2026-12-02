@@ -51,6 +51,7 @@ mod mask_form;
 mod message_log;
 mod option_forms;
 mod palette;
+mod plugin_dialogs;
 mod plugin_store;
 mod plugin_views;
 mod plugins;
@@ -67,6 +68,8 @@ mod terminal;
 pub use ai_providers::{AiField, AiThen};
 pub use checksums::ChecksumJob;
 pub use install_command::InstallRow;
+#[cfg(feature = "scripting")]
+pub use plugin_dialogs::AppUi;
 pub use plugin_store::{PluginStoreState, RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
@@ -111,6 +114,15 @@ pub enum AppEvent {
         /// Its status.
         status: Option<Box<crate::git::GitStatus>>,
     },
+    /// A script or plugin asks for a dialog and waits for the answer.
+    PluginAsk {
+        /// The dialog, as the API's `ui_*` request in JSON.
+        request: serde_json::Value,
+        /// Where the answer goes.
+        reply: crate::dialogs::PluginReply,
+    },
+    /// A script or plugin says how far it is, or what it is doing.
+    PluginSay(crate::dialogs::PluginReply, serde_json::Value),
     /// A background task wants to show a window.
     Show(Box<Overlay>),
     /// A line for the log window titled `title`, which is still open while
@@ -512,6 +524,8 @@ pub struct App {
     search_cancel: Option<CancellationToken>,
     /// The search results, set aside while a hit is in the viewer.
     results_back: Option<ChooseDialog>,
+    /// Dialogs scripts asked for while another window was open.
+    plugin_asks: VecDeque<(serde_json::Value, crate::dialogs::PluginReply)>,
     external: Option<External>,
     running: bool,
     /// `pnxr pick`: the application is a chooser (see [`PickMode`]).
@@ -866,6 +880,7 @@ impl App {
             tasks: 0,
             search_cancel: None,
             results_back: None,
+            plugin_asks: VecDeque::new(),
             external: None,
             running: true,
             picker: None,
@@ -1047,6 +1062,7 @@ impl App {
                 logo: false,
                 busy: false,
                 fixed: false,
+            reply: None,
             })))
         });
     }
@@ -1457,6 +1473,9 @@ impl App {
         let here = self.workspace.active().location().clone();
         let registry = self.context.registry.clone();
         match dialog.purpose {
+            InputPurpose::PluginAsk(reply) => {
+                reply.send(serde_json::Value::String(dialog.field.text().to_owned()))
+            }
             InputPurpose::CopyTo(paths) | InputPurpose::MoveTo(paths) if text.is_empty() => {
                 let _ = paths;
                 self.set_error("No destination given");
@@ -1646,6 +1665,7 @@ impl App {
                     logo: false,
                     busy: false,
                     fixed: false,
+            reply: None,
                 })));
             }
             lines.push(format!("Rename {changed} items?"));
@@ -1714,6 +1734,7 @@ impl App {
             ConfirmPurpose::GitDiscard(dir, files) => self.git_discard(dir, files),
             ConfirmPurpose::ChecksumOverwrite(job) => self.write_checksum_files(*job, true),
             ConfirmPurpose::Forget(what) => self.forget(what),
+            ConfirmPurpose::PluginAsk(reply, _) => reply.send(serde_json::Value::Bool(true)),
             ConfirmPurpose::RunPlugin(choice) => self.run_plugin_choice(choice),
             ConfirmPurpose::UninstallPlugin(name) => self.uninstall_plugin(&name),
             ConfirmPurpose::ReplaceScript(form, state) => self.replace_script(*form, *state),
@@ -1787,6 +1808,7 @@ impl App {
                 }
             }
             ChoosePurpose::PluginRepos(rows) => self.plugin_repo_chosen(&rows, cursor),
+            ChoosePurpose::PluginAsk(reply) => reply.send(serde_json::json!(cursor)),
             ChoosePurpose::Plugin(mut choices) => {
                 if cursor < choices.len() {
                     self.plugin_chosen(choices.swap_remove(cursor));

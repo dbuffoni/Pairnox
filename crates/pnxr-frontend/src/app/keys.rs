@@ -48,6 +48,7 @@ impl App {
                     self.overlay = keep;
                 }
                 self.remember_step(before);
+                self.show_next_plugin_ask();
             }
         }
         if self.conflict_help
@@ -322,6 +323,9 @@ impl App {
                     self.confirmed(dialog.purpose);
                     None
                 } else if no {
+                    if let ConfirmPurpose::PluginAsk(reply, _) = &dialog.purpose {
+                        reply.send(serde_json::Value::Bool(false));
+                    }
                     // Declining to uninstall leaves the plugin list open.
                     if matches!(dialog.purpose, ConfirmPurpose::UninstallPlugin(_)) {
                         self.plugin_uninstall_declined();
@@ -531,6 +535,9 @@ impl App {
             }
             Overlay::Settings(screen) => self.settings_key(screen, press),
             Overlay::Form(dialog) => match dialog.purpose.clone() {
+                crate::dialogs::FormPurpose::Plugin(reply, fields) => {
+                    self.plugin_form_key(dialog, reply, fields, press)
+                }
                 crate::dialogs::FormPurpose::Mask => self.mask_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Script(state) => {
                     self.script_form_key(dialog, state, press)

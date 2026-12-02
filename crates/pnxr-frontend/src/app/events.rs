@@ -112,6 +112,7 @@ impl App {
     /// Applies the result of background work.
     pub fn handle_event(&mut self, event: AppEvent) {
         self.apply_event(event);
+        self.show_next_plugin_ask();
         self.ask_archive_password();
     }
 
@@ -129,6 +130,8 @@ impl App {
             self.tasks = self.tasks.saturating_sub(1);
         }
         match event {
+            AppEvent::PluginAsk { request, reply } => self.plugin_asked(request, reply),
+            AppEvent::PluginSay(reply, request) => self.plugin_said(reply, request),
             AppEvent::PluginCells(cells) => self.set_plugin_cells(*cells),
             AppEvent::FolderText { path, blocks } => {
                 for side in [SideId::Left, SideId::Right] {
@@ -404,6 +407,7 @@ impl App {
                             logo: false,
                             busy: false,
                             fixed: false,
+            reply: None,
                         }));
                     }
                 }

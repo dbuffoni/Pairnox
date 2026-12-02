@@ -505,6 +505,7 @@ impl App {
             logo: false,
             busy: false,
             fixed: false,
+            reply: None,
         }));
     }
 }

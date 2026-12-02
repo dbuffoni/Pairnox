@@ -1688,6 +1688,62 @@ async fn plugin_commands_ask_once_then_run_on_the_selection() {
     assert_eq!(fs::read_to_string(h.path("right/notes.txt")).unwrap(), "THE NEEDLE IS HERE\n");
 }
 
+/// The dialogs of a script are the program's own: each waits for its answer,
+/// and closing one cancels it (ADR 0068).
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn a_plugin_asks_for_dialogs_and_gets_the_answers() {
+    let mut h = Harness::new().await;
+    let plugin = h.path("settings/data/plugins/asker");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "name": "asker", "version": "1.0.0",
+             "commands": [{ "id": "ask", "title": "Ask things" }] }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        r#"
+        if !confirm("Go on?") { log("declined"); } else {
+            let name = prompt("Name?", #{ initial: "x" });
+            let kind = pick("Kind", ["a", "b", "c"]);
+            let v = form(#{ title: "Options", fields: [
+                #{ name: "n", type: "text", label: "N", value: "1" },
+                #{ name: "on", type: "checkbox", label: "On", value: false },
+            ] });
+            let again = prompt("Last?");
+            log(`${name}|${kind}|${v.n}|${v.on}|${again}`);
+        }
+        "#,
+    )
+    .unwrap();
+
+    h.focus("a.txt");
+    h.key("Ctrl+X");
+    h.key("Enter");
+    h.key("Enter"); // allow
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Confirm(_)))).await;
+    let Some(Overlay::Confirm(question)) = h.app.overlay() else { panic!("the question") };
+    assert_eq!(question.lines, ["Go on?"]);
+    h.key("Enter"); // yes
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Input(_)))).await;
+    h.type_text("Zed");
+    h.key("Enter");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Choose(_)))).await;
+    h.key("Down");
+    h.key("Enter");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Form(_)))).await;
+    h.type_text("7");
+    h.key("Tab");
+    h.key("Space");
+    h.key("Enter");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Input(_)))).await;
+    h.key("Esc"); // cancelled: the script gets ()
+    h.settle().await;
+    assert_eq!(h.status(), "Ask things: Zed|b|7|true|");
+}
+
 #[tokio::test]
 async fn without_plugins_ctrl_x_offers_the_plugin_list() {
     let mut h = Harness::new().await;

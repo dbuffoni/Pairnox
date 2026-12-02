@@ -12,7 +12,7 @@ pub mod source;
 
 pub use pnxr_host::permissions;
 pub use pnxr_host::{
-    Scripted, Access, DEFAULT_HEAP_LIMIT, Invocation, Output, Permissions, READ_TEXT_LIMIT, ScriptError,
+    Scripted, Access, HostError, DEFAULT_HEAP_LIMIT, Invocation, Output, Permissions, READ_TEXT_LIMIT, ScriptError,
     ScriptOptions, Ui, UiRequest,
 };
 
