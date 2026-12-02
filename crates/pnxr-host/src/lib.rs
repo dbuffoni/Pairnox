@@ -12,6 +12,7 @@
 //! become calls of the host, and its answers become their values. Nothing
 //! here knows Rhai or WASM, so both behave the same.
 
+pub mod dispatch;
 mod hashcache;
 mod host;
 mod imagehash;

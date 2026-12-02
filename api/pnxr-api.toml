@@ -212,3 +212,77 @@ access = "none"
 args = [{ name = "path", type = "string" }]
 returns = "string"
 since = 1
+
+# ---- Added in API 2
+
+[[operation]]
+name = "readBytes"
+summary = "A whole file as bytes (WASM: base64 text)."
+access = "read"
+args = [{ name = "path", type = "string" }]
+returns = "bytes"
+since = 2
+
+[[operation]]
+name = "alert"
+summary = "Shows a message and waits for it to be closed."
+access = "ui"
+args = [{ name = "text", type = "string" }]
+returns = "void"
+since = 2
+
+[[operation]]
+name = "confirm"
+summary = "Asks yes or no; a destructive question never has yes as its default."
+access = "ui"
+args = [{ name = "text", type = "string" }, { name = "options", type = "ConfirmOptions", optional = true }]
+returns = "boolean"
+since = 2
+
+[[operation]]
+name = "prompt"
+summary = "Asks for a line of text; nothing (unit, null) when the user cancels."
+access = "ui"
+args = [{ name = "label", type = "string" }, { name = "options", type = "PromptOptions", optional = true }]
+returns = "string?"
+since = 2
+
+[[operation]]
+name = "pick"
+summary = "Asks to choose among items; nothing when the user cancels."
+access = "ui"
+args = [
+  { name = "title", type = "string" },
+  { name = "items", type = "string[]" },
+  { name = "options", type = "PickOptions", optional = true },
+]
+returns = "string | string[] | null"
+since = 2
+
+[[operation]]
+name = "form"
+summary = "Asks to fill a form of fields; the values by field name, or nothing when cancelled."
+access = "ui"
+args = [{ name = "spec", type = "FormSpec" }]
+returns = "map?"
+since = 2
+
+[[operation]]
+name = "progress"
+summary = "Says how far a long job is (the job window); cancelling raises Cancelled."
+access = "ui"
+args = [
+  { name = "done", type = "number" },
+  { name = "total", type = "number" },
+  { name = "label", type = "string", optional = true },
+]
+returns = "void"
+since = 2
+
+[[operation]]
+name = "status"
+summary = "Says what the script is doing (the status bar)."
+access = "ui"
+args = [{ name = "text", type = "string" }]
+returns = "void"
+since = 2
