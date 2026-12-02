@@ -25,24 +25,25 @@ fn a_script_runs_with_the_locations_it_is_given() {
     fs::write(dir.path().join("work/a.log"), "x").unwrap();
     fs::write(dir.path().join("work/b.txt"), "y").unwrap();
     let script = r#"
-        const [folder, suffix] = pnxr.args;
-        for (const entry of await pnxr.list(folder)) {
-          if (entry.name.endsWith(suffix)) {
-            await pnxr.rename(entry.path, entry.path + ".old");
-            pnxr.print(`renamed ${entry.name}`);
+        let folder = args[0];
+        let suffix = args[1];
+        for entry in list(folder) {
+          if entry.name.ends_with(suffix) {
+            rename(entry.path, entry.path + ".old");
+            log(`renamed ${entry.name}`);
           }
         }
     "#;
-    fs::write(dir.path().join("tidy.ts"), script).unwrap();
+    fs::write(dir.path().join("tidy.rhai"), script).unwrap();
 
     pnxr(&dir)
-        .args(["run", "tidy.ts", "--", "work", ".log"])
+        .args(["run", "tidy.rhai", "--", "work", ".log"])
         .assert()
         .failure()
         .stderr(contains("--allow-read"));
 
     pnxr(&dir)
-        .args(["run", "tidy.ts", "--allow-write", "work", "--", "work", ".log"])
+        .args(["run", "tidy.rhai", "--allow-write", "work", "--", "work", ".log"])
         .assert()
         .success()
         .stdout("renamed a.log\n");
@@ -53,16 +54,16 @@ fn a_script_runs_with_the_locations_it_is_given() {
 #[test]
 fn errors_and_types() {
     let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("bad.ts"), "throw new Error('stop here');").unwrap();
-    pnxr(&dir).args(["run", "bad.ts"]).assert().failure().stderr(contains("stop here"));
-    pnxr(&dir).args(["run", "missing.ts"]).assert().failure().stderr(contains("missing.ts"));
-    fs::write(dir.path().join("loop.js"), "while (true) {}").unwrap();
+    fs::write(dir.path().join("bad.rhai"), "throw \"stop here\";").unwrap();
+    pnxr(&dir).args(["run", "bad.rhai"]).assert().failure().stderr(contains("stop here"));
+    pnxr(&dir).args(["run", "missing.rhai"]).assert().failure().stderr(contains("missing.rhai"));
+    fs::write(dir.path().join("loop.rhai"), "while true {}").unwrap();
     pnxr(&dir)
-        .args(["run", "loop.js", "--timeout", "0.3"])
+        .args(["run", "loop.rhai", "--timeout", "0.3"])
         .assert()
         .failure()
         .stderr(contains("longer than 0.3 s"));
-    pnxr(&dir).args(["run", "--types"]).assert().success().stdout(contains("readText"));
+    pnxr(&dir).args(["run", "--types"]).assert().success().stdout(contains("read_text"));
 }
 
 #[test]
@@ -81,11 +82,11 @@ fn plugins_are_installed_allowed_and_run() {
     }"#;
     fs::write(source.join("plugin.json"), manifest).unwrap();
     let main = r#"
-        for (const path of pnxr.context!.selection) {
-          pnxr.print(`${pnxr.basename(path)}: ${(await pnxr.readText(path)).length}`);
+        for path in context.selection {
+          log(`${basename(path)}: ${read_text(path).len()}`);
         }
     "#;
-    fs::write(source.join("main.ts"), main).unwrap();
+    fs::write(source.join("main.rhai"), main).unwrap();
 
     pnxr(&dir)
         .args(["plugin", "install", "count-source"])
@@ -126,7 +127,7 @@ fn the_examples_work() {
     fs::write(dir.path().join("work/big.bin"), vec![0u8; 3 * 1024 * 1024]).unwrap();
     fs::write(dir.path().join("work/deep/small.txt"), "s").unwrap();
     fs::write(dir.path().join("work/photo.JPG"), "j").unwrap();
-    let largest = examples.join("scripts/largest-files.ts");
+    let largest = examples.join("scripts/largest-files.rhai");
     pnxr(&dir)
         .arg("run")
         .arg(&largest)
@@ -196,19 +197,18 @@ fn the_examples_work() {
 fn test_reports_what_a_script_did() {
     let dir = TempDir::new().unwrap();
     let script = r#"
-        const [folder] = pnxr.args;
-        for (const entry of await pnxr.list(folder)) {
-          if (entry.kind === "file" && entry.size === 0) {
-            await pnxr.remove(entry.path);
-            pnxr.print(`removed ${entry.name}`);
+        let folder = args[0];
+        for entry in list(folder) {
+          if entry.kind == "file" && entry.size == 0 {
+            remove(entry.path);
+            log(`removed ${entry.name}`);
           }
         }
-        await pnxr.writeText(pnxr.join(folder, "notes.txt"), "rewritten");
+        write_text(join(folder, "notes.txt"), "rewritten");
     "#;
-    fs::write(dir.path().join("tidy.ts"), script).unwrap();
+    fs::write(dir.path().join("tidy.rhai"), script).unwrap();
     let output = pnxr(&dir)
-        .env("PNXR_TSC", "no-such-tsc")
-        .args(["test", "tidy.ts", "--json"])
+        .args(["test", "tidy.rhai", "--json"])
         .assert()
         .success()
         .get_output()
@@ -216,23 +216,21 @@ fn test_reports_what_a_script_did() {
         .clone();
     let report: serde_json::Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(report["passed"], true, "{report}");
-    assert_eq!(report["checks"][1]["name"], "types");
-    assert_eq!(report["checks"][1]["status"], "skipped");
+    assert_eq!(report["checks"][0]["name"], "syntax");
     let run = &report["runs"][0];
     assert_eq!(run["output"], serde_json::json!(["removed empty.log"]));
     assert_eq!(run["removed"], serde_json::json!(["panel/empty.log"]));
     assert_eq!(run["changed"], serde_json::json!(["panel/notes.txt"]));
 
     // Errors and syntax errors fail the test, with the message.
-    fs::write(dir.path().join("bad.ts"), "await pnxr.remove('/etc/passwd');").unwrap();
+    fs::write(dir.path().join("bad.rhai"), "remove(\"/etc/passwd\");").unwrap();
     pnxr(&dir)
-        .env("PNXR_TSC", "no-such-tsc")
-        .args(["test", "bad.ts"])
+        .args(["test", "bad.rhai"])
         .assert()
         .code(1)
         .stdout(contains("PermissionDenied").or(contains("no permission")).and(contains("FAILED")));
-    fs::write(dir.path().join("broken.ts"), "const = 1;").unwrap();
-    pnxr(&dir).args(["test", "broken.ts"]).assert().code(1).stdout(contains("syntax  "));
+    fs::write(dir.path().join("broken.rhai"), "let = 1;").unwrap();
+    pnxr(&dir).args(["test", "broken.rhai"]).assert().code(1).stdout(contains("syntax  "));
 }
 
 /// Plugins are tested command by command, with their permissions filled
@@ -242,7 +240,6 @@ fn test_runs_plugin_commands() {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = TempDir::new().unwrap();
     pnxr(&dir)
-        .env("PNXR_TSC", "no-such-tsc")
         .arg("test")
         .arg(repository.join("plugins/sort-by-type"))
         .args(["--select", "photo.JPG", "--select", "notes.txt"])
@@ -268,13 +265,12 @@ fn test_runs_plugin_commands() {
     )
     .unwrap();
     fs::write(
-        source.join("main.ts"),
-        "await pnxr.writeText(pnxr.join(pnxr.context!.panel!, 'x'), '');",
+        source.join("main.rhai"),
+        "write_text(join(context.panel, \"x\"), \"\");",
     )
     .unwrap();
     pnxr(&dir)
         .args(["test", "reader", "--json"])
-        .env("PNXR_TSC", "no-such-tsc")
         .assert()
         .code(1)
         .stdout(contains("/somewhere is not granted").and(contains("--allow-write")));
@@ -283,24 +279,6 @@ fn test_runs_plugin_commands() {
         .assert()
         .code(1)
         .stdout(contains("no command"));
-}
-
-/// With the TypeScript compiler installed, type errors fail the test.
-#[test]
-fn test_checks_types_with_tsc() {
-    if std::process::Command::new("tsc").arg("--version").output().is_err() {
-        eprintln!("skipped: tsc is not installed");
-        return;
-    }
-    let dir = TempDir::new().unwrap();
-    fs::write(
-        dir.path().join("good.ts"),
-        "const n: number = (await pnxr.list('.')).length; pnxr.print(n);",
-    )
-    .unwrap();
-    pnxr(&dir).args(["test", "good.ts"]).assert().success().stdout(contains("types     passed"));
-    fs::write(dir.path().join("typo.ts"), "await pnxr.lst('.');").unwrap();
-    pnxr(&dir).args(["test", "typo.ts"]).assert().code(1).stdout(contains("lst"));
 }
 
 #[test]
@@ -332,7 +310,7 @@ fn plugin_repository(dir: &std::path::Path, version: &str, description: &str) {
         ),
     )
     .unwrap();
-    std::fs::write(dir.join("main.ts"), "pnxr.print('hi');").unwrap();
+    std::fs::write(dir.join("main.rhai"), "log(\"hi\");").unwrap();
     git(&["add", "."]);
     git(&["commit", "--quiet", "-m", version]);
 }
@@ -357,7 +335,7 @@ fn a_plugin_installs_from_git_and_updates() {
     pnxr().args(["plugin", "install", &url]).assert().success().stdout(contains("fromgit 1.0.0"));
     // The repository itself is not copied, only the plugin.
     assert!(!dir.path().join("data/plugins/fromgit/.git").exists());
-    assert!(dir.path().join("data/plugins/fromgit/main.ts").exists());
+    assert!(dir.path().join("data/plugins/fromgit/main.rhai").exists());
     pnxr()
         .args(["plugin", "list"])
         .assert()
@@ -407,7 +385,7 @@ fn plugin_repositories_are_added_listed_and_installed_by_name() {
             "commands":[{"id":"hi","title":"Hi"}]}"#,
     )
     .unwrap();
-    fs::write(plugin_dir.join("main.ts"), "pnxr.print('hello');").unwrap();
+    fs::write(plugin_dir.join("main.rhai"), "log(\"hello\");").unwrap();
     for args in [vec!["init", "-q"], vec!["add", "."], vec!["commit", "-q", "-m", "x"]] {
         let status = std::process::Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])

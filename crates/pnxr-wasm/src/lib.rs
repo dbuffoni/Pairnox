@@ -41,7 +41,7 @@ const NESTED_FUEL: u64 = 50_000_000;
 ///
 /// Debug builds dispatch with real calls (no tail-call optimization): a long
 /// slice would use the whole stack, so it is short there.
-const FUEL_SLICE: u64 = if cfg!(debug_assertions) { 60_000 } else { 2_000_000 };
+const FUEL_SLICE: u64 = if cfg!(debug_assertions) { 4_000 } else { 2_000_000 };
 
 /// The name of the one import and the exports of the ABI.
 pub const IMPORT: (&str, &str) = ("pnxr", "call");
@@ -328,7 +328,7 @@ pub async fn run(bytes: Vec<u8>, entry: Value, options: ScriptOptions) -> Result
     let (done, result) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("pnxr-wasm".into())
-        .stack_size(16 * 1024 * 1024)
+        .stack_size(128 * 1024 * 1024)
         .spawn(move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 run_blocking(&bytes, &entry, options)
