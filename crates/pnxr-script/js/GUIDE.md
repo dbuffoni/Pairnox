@@ -72,7 +72,13 @@ for (const photo of panel.files().filter((f) => ["jpg", "png"].includes(f.ext.to
   `zip:///a.zip!/inside`). Build them with `pnxr.join`, `pnxr.basename`,
   `pnxr.dirname`; entries from `pnxr.list` carry a ready `path`.
 - A script may only touch the locations it was granted. A refusal throws
-  an error named `PermissionDenied`.
+  an error named `PermissionDenied`. Every error of a `pnxr` function has a
+  stable `code` (`PermissionDenied`, `NotFound`, `Conflict`, `WrongKind`,
+  `Unsupported`, `InvalidArgument`, `Cancelled`, `Failed`): match on
+  `error.code`, never on the message.
+- `pnxr.apiVersion` is the scripting API version (1). A plugin may declare
+  `"api": 1` in `plugin.json`; a Pairnox with an older API lists it as
+  "requires newer Pairnox".
 - `pnxr.remove` removes a file or an empty folder: remove what is inside a
   folder first. `pnxr.rename` works within one location; across locations
   use `pnxr.copy`, then `pnxr.remove`.

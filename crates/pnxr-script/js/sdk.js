@@ -4,14 +4,28 @@
 "use strict";
 ((globalThis) => {
   const ops = Deno.core.ops;
-  // Refusals arrive as `PermissionDenied` errors that scripts can tell apart.
-  class PermissionDenied extends Error {
-    constructor(message) {
-      super(message);
-      this.name = "PermissionDenied";
-    }
-  }
-  Deno.core.registerErrorClass("PermissionDenied", PermissionDenied);
+  // Every failure of a `pnxr` function is an error with a stable `code`
+  // (ADR 0066); the message is for people and may change. Refusals are
+  // `PermissionDenied`. `InvalidArgument` is also a `TypeError`, and `Failed`
+  // (anything else) keeps the name "Error".
+  const errorClass = (code, base, name = code) => {
+    const cls = class extends base {
+      constructor(message) {
+        super(message);
+        this.name = name;
+        this.code = code;
+      }
+    };
+    Deno.core.registerErrorClass(code, cls);
+  };
+  errorClass("PermissionDenied", Error);
+  errorClass("NotFound", Error);
+  errorClass("Conflict", Error);
+  errorClass("WrongKind", Error);
+  errorClass("Unsupported", Error);
+  errorClass("Cancelled", Error);
+  errorClass("InvalidArgument", TypeError);
+  errorClass("Failed", Error, "Error");
   const text = (value) => {
     if (typeof value === "string") return value;
     try {
@@ -33,6 +47,7 @@
       .join("/") || "/";
   const pnxr = {
     version: ops.op_pnxr_version(),
+    apiVersion: ops.op_pnxr_api_version(),
     args: ops.op_pnxr_args(),
     context: Object.freeze(ops.op_pnxr_context()),
     print: (...values) => ops.op_pnxr_print(values.map(text).join(" ")),

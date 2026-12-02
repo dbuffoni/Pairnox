@@ -1,0 +1,16 @@
+[package]
+name = "pnxr-api"
+description = "The Pairnox API for scripts and plugins as data: the spec file, its checks and its versioning rules."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

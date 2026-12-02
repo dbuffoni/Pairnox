@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.5 (in progress)
+
+- **The plugin API in one spec file** (ADR 0067, `docs/api-lifecycle.md`):
+  `api/pnxr-api.toml` declares api 2 (the Rhai and WASM API); api 1 is frozen
+  in `api/released/1.toml`. The new crate `pnxr-api` checks plugins against it
+  (`Plugin::check_api`), and tests fail when the declarations, the error codes
+  or the plugins of the repository disagree with it, or when a change breaks
+  the version before it.
+
+## 0.8.5 (in progress)
+
+- **A version for the scripting API.** `pnxr.apiVersion` is 1, and a plugin may
+  declare `"api": 1` in `plugin.json`. A plugin that needs a later API is listed
+  as "requires newer Pairnox" instead of failing when it runs (ADR 0066).
+- **Stable error codes.** Every error of a `pnxr` function has `error.code`
+  (`PermissionDenied`, `NotFound`, `Conflict`, `WrongKind`, `Unsupported`,
+  `InvalidArgument`, `Cancelled`, `Failed`). Match on the code, not the message;
+  scripts that match on the message keep working.
+
 ## 0.8.3 (in progress)
 
 - **The mouse in every dialog**, in the terminal and in the window: click a

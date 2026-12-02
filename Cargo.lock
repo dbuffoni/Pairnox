@@ -4390,6 +4390,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pnxr-api"
+version = "0.7.2"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "pnxr-app"
 version = "0.7.2"
 dependencies = [
@@ -4718,6 +4726,7 @@ dependencies = [
  "deno_core",
  "deno_error",
  "image",
+ "pnxr-api",
  "pnxr-config",
  "pnxr-ops",
  "pnxr-picture",

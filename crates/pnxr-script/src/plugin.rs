@@ -105,6 +105,9 @@ pub struct Manifest {
     /// The oldest `pnxr` version it works with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_pnxr: Option<String>,
+    /// The scripting API version it is written for (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<u32>,
     /// The script, relative to the plugin folder.
     #[serde(default = "default_main")]
     pub main: String,
@@ -363,6 +366,35 @@ impl Plugin {
         Ok(Plugin { dir: dir.to_path_buf(), manifest })
     }
 
+    /// Checks the plugin against the API spec (`api/pnxr-api.toml`): the
+    /// manifest's `api` and `main`, and every `pnxr.*()` call of the main
+    /// file (it exists, it is in the declared version, the plugin asked for
+    /// the permission it needs). One line per problem; empty when it passes.
+    pub fn check_api(&self) -> Result<Vec<String>, PluginError> {
+        let manifest = &self.manifest;
+        let mut problems = Vec::new();
+        let api = manifest.api.unwrap_or(1);
+        let Some(spec) = pnxr_api::spec_for(api) else {
+            return Ok(vec![format!("API {api} is not a version of the API")]);
+        };
+        let spec = &spec;
+        if let Err(message) = pnxr_api::check_manifest(spec, manifest.api, &manifest.main) {
+            problems.push(message);
+        }
+        let path = self.dir.join(&manifest.main);
+        let source = fs::read_to_string(&path)
+            .map_err(|e| PluginError::Manifest { path: path.clone(), message: e.to_string() })?;
+        let wanted = &manifest.permissions;
+        let asked = pnxr_api::Asked {
+            read: !wanted.read.is_empty(),
+            write: !wanted.write.is_empty(),
+            run: !wanted.run.is_empty(),
+            all: wanted.all,
+        };
+        problems.extend(pnxr_api::check_source(spec, manifest.api, asked, &source));
+        Ok(problems)
+    }
+
     /// The plugin's name.
     pub fn name(&self) -> &str {
         &self.manifest.name
@@ -515,6 +547,16 @@ pub struct Context {
 fn validate(manifest: &Manifest) -> Result<(), String> {
     let name_ok = !manifest.name.is_empty()
         && manifest.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    match manifest.api {
+        Some(0) => return Err("api must be 1 or more".into()),
+        Some(api) if api > crate::API_VERSION => {
+            return Err(format!(
+                "needs scripting API {api}; this Pairnox has API {} (update Pairnox)",
+                crate::API_VERSION
+            ));
+        }
+        _ => {}
+    }
     if !name_ok {
         return Err(format!("name {:?}: use lowercase letters, digits and dashes", manifest.name));
     }
@@ -714,6 +756,22 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_api_version_is_checked() {
+        let with = |api: &str| {
+            manifest(&format!(
+                r#"{{"name":"x","version":"1","api":{api},"commands":[{{"id":"a","title":"A"}}]}}"#
+            ))
+        };
+        assert_eq!(with("1").unwrap().api, Some(1));
+        let newer = with("2").unwrap_err();
+        assert!(newer.contains("API 2") && newer.contains("update Pairnox"), "{newer}");
+        assert!(with("0").is_err());
+        let none =
+            manifest(r#"{"name":"x","version":"1","commands":[{"id":"a","title":"A"}]}"#).unwrap();
+        assert_eq!(none.api, None, "no api means 1");
     }
 
     #[test]

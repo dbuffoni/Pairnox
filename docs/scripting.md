@@ -41,7 +41,16 @@ for (const entry of await pnxr.list(pnxr.args[0])) {
 The API (see `pnxr run --types`): `print`, `list`, `stat`, `exists`,
 `readText`, `writeText`, `writeBytes`, `mkdir`, `rename`, `remove`, `copy` (with a
 conflict policy, through the copy engine), `join`, `basename`, `dirname`,
-`args`, `version` and, in plugins, `context`.
+`args`, `version`, `apiVersion` and, in plugins, `context`.
+
+Every error of these functions has a stable `error.code`: `PermissionDenied`,
+`NotFound`, `Conflict`, `WrongKind`, `Unsupported`, `InvalidArgument`,
+`Cancelled` or `Failed`. Match on the code; the message is for people.
+
+```ts
+try { await pnxr.readText("notes.txt"); }
+catch (e) { if (e.code !== "NotFound") throw e; }
+```
 
 ## Plugins
 

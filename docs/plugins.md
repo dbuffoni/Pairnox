@@ -86,6 +86,7 @@ pnxr test ./my-plugin --select photo.JPG --json
   "license": "MIT",
   "homepage": "https://example.com/sort-by-type",
   "min_pnxr": "0.4.0",
+  "api": 1,
   "main": "main.ts",
   "commands": [
     { "id": "sort", "title": "Sort selected files by type", "short": "SortType", "category": "Files" }
@@ -98,6 +99,10 @@ pnxr test ./my-plugin --select photo.JPG --json
 - `name`: lowercase letters, digits and dashes; unique among installed plugins.
 - `version`, `description`: shown in the catalogue. `author`, `license`
   (an SPDX name), `homepage`, `min_pnxr` are optional.
+- `api`: the scripting API version the plugin is written for (1 when missing,
+  `pnxr.apiVersion` in a script). A Pairnox with an older API lists the plugin
+  as "requires newer Pairnox". It rises only when a change could break
+  plugins (ADR 0066).
 - `main`: the script, inside the plugin folder (default `main.ts`).
 - `commands`: each has an `id` (given to the script as `pnxr.context.command`),
   a `title`, a `short` name and an optional `category` (`Files`, `Select`, `Navigate`, `View`,
@@ -158,7 +163,7 @@ folder with two files: plugin.json (the manifest) and main.ts (a TypeScript
 script run in a sandbox with a global `pnxr` object).
 
 plugin.json fields: name (lowercase letters, digits, dashes), version,
-description, author, license, min_pnxr, main (default "main.ts"), commands
+description, author, license, min_pnxr, api (1), main (default "main.ts"), commands
 (each: id, title, short of 1 to 8 characters, category), optional columns and
 previewers, permissions and limits. The script receives the command id in
 pnxr.context.command and the panels and selection in pnxr.context.
