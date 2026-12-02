@@ -62,33 +62,13 @@ Item {
         anchors.fill: parent
         spacing: 4
 
-        // Header: what is shown, and the keys of this mode.
-        // The keys go under the title when both do not fit side by side.
-        FontMetrics { id: titleMetrics; font.family: viewer.theme.font.family
-            font.pointSize: viewer.theme.font.pointSize; font.bold: true }
-        FontMetrics { id: keysMetrics; font: viewer.theme.font }
-        GridLayout {
+        // Header: what is shown. The keys of this mode are in the footer.
+        Label {
             Layout.fillWidth: true
             visible: !viewer.compact && viewer.view !== null
-            columnSpacing: 12
-            rowSpacing: 0
-            readonly property bool stacked: viewer.view !== null
-                && 0 * (titleMetrics.height + keysMetrics.height)
-                   + titleMetrics.advanceWidth(viewer.view.title)
-                   + keysMetrics.advanceWidth(viewer.view.keys) + 12 > viewer.width
-            columns: stacked ? 1 : 2
-            Label {
-                Layout.fillWidth: true
-                elide: Text.ElideMiddle
-                font.bold: true
-                text: viewer.view ? viewer.view.title : ""
-            }
-            Label {
-                Layout.fillWidth: parent.stacked
-                wrapMode: Text.Wrap
-                text: viewer.view ? viewer.view.keys : ""
-                color: viewer.theme.dim
-            }
+            elide: Text.ElideMiddle
+            font.bold: true
+            text: viewer.view ? viewer.view.title : ""
         }
         Rectangle {
             Layout.fillWidth: true
@@ -261,6 +241,23 @@ Item {
                                           + (viewer.isDocument ? "" : viewer.view.mode + "  ")
                                           + viewer.view.percent + "%"
             }
+        }
+        // The keys of this mode, as in every other footer: the key in bold,
+        // a break only between two of them.
+        Label {
+            Layout.fillWidth: true
+            visible: !viewer.compact && viewer.view !== null && viewer.view.keys !== ""
+            wrapMode: Text.Wrap
+            textFormat: Text.StyledText
+            color: Qt.rgba(viewer.theme.ink.r, viewer.theme.ink.g, viewer.theme.ink.b, 0.85)
+            text: !viewer.view ? "" : viewer.view.keys.split("    ").map(function (part) {
+                var colon = part.indexOf(": ")
+                var key = colon > 0 ? part.slice(0, colon + 1) : ""
+                var rest = colon > 0 ? part.slice(colon + 1) : part
+                var esc = function (t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+                var plain = function (t) { return esc(t).replace(/ /g, "&nbsp;").replace(/\//g, "/\u2060") }
+                return (key ? "<b>" + plain(key) + "</b>" : "") + plain(rest)
+            }).join("&nbsp;&nbsp;&nbsp; ")
         }
     }
 }
