@@ -3908,6 +3908,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "toml",
+ "zip",
 ]
 
 [[package]]
@@ -4189,15 +4191,25 @@ version = "0.7.2"
 dependencies = [
  "pnxr-api",
  "pnxr-config",
+ "pnxr-hash",
  "pnxr-host",
  "pnxr-providers",
  "pnxr-rhai",
  "pnxr-vfs",
+ "pnxr-wasm",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "pnxr-sdk"
+version = "0.7.2"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

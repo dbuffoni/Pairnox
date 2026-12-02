@@ -1,0 +1,1 @@
+/home/claude/Pairnox/plugins/image-duplicates/target/wasm32-unknown-unknown/release/libimage_duplicates.rlib: /home/claude/Pairnox/crates/pnxr-sdk/src/abi.rs /home/claude/Pairnox/crates/pnxr-sdk/src/fs.rs /home/claude/Pairnox/crates/pnxr-sdk/src/lib.rs /home/claude/Pairnox/crates/pnxr-sdk/src/ui.rs /home/claude/Pairnox/plugins/image-duplicates/src/lib.rs

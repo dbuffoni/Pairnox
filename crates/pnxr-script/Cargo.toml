@@ -10,8 +10,10 @@ authors.workspace = true
 
 [dependencies]
 pnxr-api.workspace = true
+pnxr-hash.workspace = true
 pnxr-host.workspace = true
 pnxr-rhai.workspace = true
+pnxr-wasm.workspace = true
 pnxr-vfs.workspace = true
 pnxr-config.workspace = true
 serde.workspace = true

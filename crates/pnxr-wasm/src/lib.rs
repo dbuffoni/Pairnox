@@ -32,12 +32,16 @@ use pnxr_host::{Host, ScriptError, ScriptOptions, dispatch};
 use serde_json::{Value, json};
 use wasmi::{Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};
 
+/// Fuel for the module's allocator when the host answers (a call that cannot
+/// be resumed).
+const NESTED_FUEL: u64 = 50_000_000;
+
 /// Fuel given to the module at a time. When it is used up the engine looks at
 /// the stop signal and the clock, then gives the module more.
 ///
 /// Debug builds dispatch with real calls (no tail-call optimization): a long
 /// slice would use the whole stack, so it is short there.
-const FUEL_SLICE: u64 = if cfg!(debug_assertions) { 4_000 } else { 2_000_000 };
+const FUEL_SLICE: u64 = if cfg!(debug_assertions) { 60_000 } else { 2_000_000 };
 
 /// The name of the one import and the exports of the ABI.
 pub const IMPORT: (&str, &str) = ("pnxr", "call");
@@ -89,9 +93,20 @@ struct State {
     limits: StoreLimits,
 }
 
+/// The fuel an "ran out of fuel" error says it needs to go on.
+fn required_fuel(error: &wasmi::Error) -> Option<u64> {
+    let text = error.to_string();
+    let at = text.find("required_fuel=")? + "required_fuel=".len();
+    text[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()
+}
+
 fn engine() -> Engine {
     let mut config = Config::default();
     config.consume_fuel(true);
+    // Lazy translation costs fuel in the middle of a run, and running out of
+    // fuel there cannot be resumed: translate everything when the module is
+    // loaded (a plugin is small; it takes milliseconds).
+    config.compilation_mode(wasmi::CompilationMode::Eager);
     Engine::new(&config)
 }
 
@@ -107,6 +122,11 @@ fn read_memory(caller: &Caller<'_, State>, ptr: u32, len: u32) -> Result<Vec<u8>
 
 /// Copies `data` into the module's memory, in space the module allocates.
 fn give(caller: &mut Caller<'_, State>, data: &[u8]) -> Result<u64, String> {
+    // The module's allocator runs inside this call and cannot be resumed:
+    // it gets its own fuel (it is short).
+    if caller.get_fuel().map_err(|e| e.to_string())? < NESTED_FUEL {
+        caller.set_fuel(NESTED_FUEL).map_err(|e| e.to_string())?;
+    }
     let alloc = caller
         .get_export("pnxr_alloc")
         .and_then(wasmi::Extern::into_func)
@@ -135,7 +155,13 @@ fn linker(engine: &Engine) -> Linker<State> {
                     json!({ "error": { "code": "Failed", "message": e } }).to_string()
                 }
             };
-            give(&mut caller, answer.as_bytes()).unwrap_or(0)
+            match give(&mut caller, answer.as_bytes()) {
+                Ok(packed) => packed,
+                Err(e) => {
+                    let _ = e;
+                    0
+                }
+            }
         })
         .expect("the import of the ABI");
     linker
@@ -222,16 +248,30 @@ pub fn run_blocking(bytes: &[u8], entry: &Value, options: ScriptOptions) -> Resu
     let memory = instance
         .get_memory(&store, "memory")
         .ok_or_else(|| failed("the module has no memory".into()))?;
+    store.set_fuel(NESTED_FUEL).map_err(|e| failed(e.to_string()))?;
     let ptr = alloc.call(&mut store, request.len() as u32).map_err(|e| failed(e.to_string()))?;
+    store.set_fuel(FUEL_SLICE).map_err(|e| failed(e.to_string()))?;
     memory.write(&mut store, ptr as usize, request.as_bytes()).map_err(|e| failed(e.to_string()))?;
 
     // Run, giving fuel slice by slice, so that stopping and the time limit work.
     let function = instance
         .get_typed_func::<(u32, u32), u64>(&store, "pnxr_entry")
         .map_err(|e| failed(e.to_string()))?;
-    let mut call = function
-        .call_resumable(&mut store, (ptr, request.len() as u32))
-        .map_err(|e| trap(e, time, heap))?;
+    // A function with a big frame needs more fuel than a slice just to
+    // start: the error says how much.
+    let mut fuel = FUEL_SLICE;
+    let mut call = loop {
+        match function.call_resumable(&mut store, (ptr, request.len() as u32)) {
+            Ok(call) => break call,
+            Err(error) => match required_fuel(&error) {
+                Some(needed) if needed + FUEL_SLICE > fuel && needed < NESTED_FUEL => {
+                    fuel = needed + FUEL_SLICE;
+                    store.set_fuel(fuel).map_err(|e| failed(e.to_string()))?;
+                }
+                _ => return Err(trap(error, time, heap)),
+            },
+        }
+    };
     let packed = loop {
         match call {
             wasmi::TypedResumableCall::Finished(packed) => break packed,
@@ -242,7 +282,9 @@ pub fn run_blocking(bytes: &[u8], entry: &Value, options: ScriptOptions) -> Resu
                 if deadline.is_some_and(|d| Instant::now() >= d) {
                     return Err(ScriptError::TimedOut(time.unwrap_or_default()));
                 }
-                store.set_fuel(FUEL_SLICE).map_err(|e| failed(e.to_string()))?;
+                // A big instruction (a memory copy) can need more than a slice.
+                let fuel = FUEL_SLICE + pending.required_fuel();
+                store.set_fuel(fuel).map_err(|e| failed(e.to_string()))?;
                 call = pending.resume(&mut store).map_err(|e| trap(e, time, heap))?;
             }
             wasmi::TypedResumableCall::HostTrap(_) => {
@@ -250,6 +292,7 @@ pub fn run_blocking(bytes: &[u8], entry: &Value, options: ScriptOptions) -> Resu
             }
         }
     };
+    let _ = store.set_fuel(NESTED_FUEL);
     let _ = free.call(&mut store, (ptr, request.len() as u32));
     if packed == 0 {
         return Ok(());

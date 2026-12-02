@@ -1,0 +1,16 @@
+[package]
+name = "pnxr-sdk"
+description = "SDK for writing Pairnox plugins in Rust: the operations of the API as functions, and the exports of the WASM ABI. Build with --target wasm32-unknown-unknown."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

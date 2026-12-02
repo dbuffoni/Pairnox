@@ -196,14 +196,14 @@ mod engine {
     /// and a plugin is checked against the spec.
     fn check_source(target: &Target, _root: &Path, report: &mut Report) {
         let name = target.main.display().to_string();
-        let source = match fs::read_to_string(&target.main) {
-            Ok(source) => source,
-            Err(error) => {
-                report.checks.push(failed("syntax", format!("{name}: {error}")));
-                return;
-            }
-        };
         if target.main.extension().is_some_and(|ext| ext == "rhai") {
+            let source = match fs::read_to_string(&target.main) {
+                Ok(source) => source,
+                Err(error) => {
+                    report.checks.push(failed("syntax", format!("{name}: {error}")));
+                    return;
+                }
+            };
             match pnxr_rhai::check(&name, &source) {
                 Ok(()) => report.checks.push(passed("syntax")),
                 Err(error) => {

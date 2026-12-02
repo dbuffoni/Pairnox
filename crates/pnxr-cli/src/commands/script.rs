@@ -74,6 +74,12 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
 
     use crate::cli::PluginAction;
 
+    let args = match args.action {
+        PluginAction::New { name, rust, dir } => return super::plugin_build::new(&name, rust, dir),
+        PluginAction::Build { dir } => return super::plugin_build::build(dir.as_deref()),
+        PluginAction::Pack { dir, out } => return super::plugin_build::pack(dir.as_deref(), out),
+        action => PluginArgs { action },
+    };
     let plugins_dir = context.paths.plugins_dir();
     let mut grants = Grants::load(&context.paths.plugin_grants_file())?;
     let mut lock = pnxr_script::source::Lock::load(&context.paths.plugin_lock_file())?;
@@ -224,6 +230,9 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
             if failed {
                 return Ok(ExitCode::from(1));
             }
+        }
+        PluginAction::New { .. } | PluginAction::Build { .. } | PluginAction::Pack { .. } => {
+            unreachable!("handled above")
         }
         PluginAction::Remove { name } => {
             let plugin = installed(&name)?;

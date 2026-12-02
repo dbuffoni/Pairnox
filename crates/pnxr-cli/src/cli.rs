@@ -873,6 +873,33 @@ repository (cloned with the system's git): a URL, git@host:owner/repo or github:
         /// The plugin's name.
         name: String,
     },
+    /// Start a plugin in a new folder: a Rhai script, or a Rust crate built to WASM.
+    New {
+        /// The plugin's name (lowercase letters, digits and dashes).
+        name: String,
+        /// Write a Rust plugin (compiled to WASM) instead of a Rhai script.
+        #[arg(long)]
+        rust: bool,
+        /// The folder to create (default: the name).
+        #[arg(long, value_name = "FOLDER")]
+        dir: Option<String>,
+    },
+    /// Build a plugin and check it against the API: a Rust plugin is compiled
+    /// to WASM (plugin.wasm, with its sha256 written in plugin.json), a script
+    /// is only checked. Fails when the plugin calls something the API 2 does
+    /// not have, or something its permissions do not cover.
+    Build {
+        /// The plugin's folder (default: the current one).
+        dir: Option<String>,
+    },
+    /// Build a plugin and pack it as NAME-VERSION.zip with its sha256.
+    Pack {
+        /// The plugin's folder (default: the current one).
+        dir: Option<String>,
+        /// Where to write the files (default: `dist` in the plugin's folder).
+        #[arg(long, value_name = "FOLDER")]
+        out: Option<String>,
+    },
     /// Run a plugin command as if started from the panels.
     Run {
         /// The plugin's name.

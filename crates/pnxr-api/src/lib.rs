@@ -358,11 +358,22 @@ pub fn rhai_calls(source: &str) -> Vec<String> {
 /// [`check_source`] for Rhai: the operations a script calls are checked
 /// against the permissions the plugin asks for, and the version it declares.
 pub fn check_source_rhai(spec: &Spec, api: Option<u32>, asked: Asked, source: &str) -> Vec<String> {
+    check_ops(spec, api, asked, rhai_calls(source))
+}
+
+/// The operations a compiled (WASM) plugin can call, by their snake case
+/// names, checked as [`check_source_rhai`] does.
+pub fn check_ops(
+    spec: &Spec,
+    api: Option<u32>,
+    asked: Asked,
+    names: impl IntoIterator<Item = String>,
+) -> Vec<String> {
     let api = api.unwrap_or(spec.api.version);
     let mut problems = BTreeSet::new();
     let ops: Vec<(String, &Operation)> =
         spec.operations.iter().map(|op| (snake_case(&op.name), op)).collect();
-    for name in rhai_calls(source) {
+    for name in names {
         let Some((_, op)) = ops.iter().find(|(snake, _)| *snake == name) else {
             continue;
         };

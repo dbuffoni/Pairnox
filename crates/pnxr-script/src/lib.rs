@@ -38,6 +38,13 @@ pub async fn run_main(path: &std::path::Path, options: ScriptOptions) -> Result<
                 .map_err(|e| ScriptError::Failed(format!("{name}: {e}")))?;
             run(&name, &source, options).await
         }
+        Some("wasm") => {
+            let bytes =
+                std::fs::read(path).map_err(|e| ScriptError::Failed(format!("{name}: {e}")))?;
+            let id = options.invocation.as_ref().map(|i| i.command.clone()).unwrap_or_default();
+            let entry = pnxr_wasm::command_entry(&id, options.invocation.as_ref());
+            pnxr_wasm::run(bytes, entry, options).await
+        }
         _ => Err(ScriptError::Failed(format!(
             "{name}: scripts are Rhai (.rhai) files; TypeScript was removed in API 2"
         ))),

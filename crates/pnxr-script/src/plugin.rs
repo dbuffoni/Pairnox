@@ -111,6 +111,10 @@ pub struct Manifest {
     /// The script, relative to the plugin folder.
     #[serde(default = "default_main")]
     pub main: String,
+    /// The SHA-256 (64 hexadecimal digits) of a compiled `main` (`.wasm`);
+    /// obligatory for it, and checked before every run (ADR 0068).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
     /// The commands the plugin adds.
     #[serde(default)]
     pub commands: Vec<CommandSpec>,
@@ -382,8 +386,8 @@ impl Plugin {
             problems.push(message);
         }
         let path = self.dir.join(&manifest.main);
-        let source = fs::read_to_string(&path)
-            .map_err(|e| PluginError::Manifest { path: path.clone(), message: e.to_string() })?;
+        let unreadable =
+            |e: std::io::Error| PluginError::Manifest { path: path.clone(), message: e.to_string() };
         let wanted = &manifest.permissions;
         let asked = pnxr_api::Asked {
             read: !wanted.read.is_empty(),
@@ -391,8 +395,50 @@ impl Plugin {
             run: !wanted.run.is_empty(),
             all: wanted.all,
         };
-        problems.extend(pnxr_api::check_source(spec, manifest.api, asked, &source));
+        if path.extension().is_some_and(|e| e == "wasm") {
+            if let Err(error) = self.verify() {
+                problems.push(error.to_string());
+            }
+            let bytes = fs::read(&path).map_err(unreadable)?;
+            match pnxr_wasm::validate(&bytes) {
+                Ok(info) => {
+                    if info.abi != crate::API_VERSION {
+                        problems.push(format!(
+                            "the module was built for API {}, this program is API {}",
+                            info.abi,
+                            crate::API_VERSION
+                        ));
+                    }
+                    problems.extend(pnxr_api::check_ops(spec, manifest.api, asked, info.ops));
+                }
+                Err(message) => problems.push(message),
+            }
+        } else {
+            let source = fs::read_to_string(&path).map_err(unreadable)?;
+            problems.extend(pnxr_api::check_source_rhai(spec, manifest.api, asked, &source));
+        }
         Ok(problems)
+    }
+
+    /// For a compiled plugin: whether its main file is the one the manifest
+    /// names by `sha256`. Always fine for a script.
+    pub fn verify(&self) -> Result<(), PluginError> {
+        let Some(expected) = &self.manifest.sha256 else { return Ok(()) };
+        let path = self.dir.join(&self.manifest.main);
+        let actual = pnxr_hash::hash_local_file(&path, pnxr_vfs::HashAlgorithm::Sha256).map_err(|e| {
+            PluginError::Manifest { path: path.clone(), message: e.to_string() }
+        })?;
+        if actual.eq_ignore_ascii_case(expected) {
+            Ok(())
+        } else {
+            Err(PluginError::Manifest {
+                path,
+                message: format!(
+                    "the file does not match \"sha256\" of plugin.json (expected {expected}, found {actual}); \
+                     it was changed or built again: run `pnxr plugin build`, or install the plugin again"
+                ),
+            })
+        }
     }
 
     /// The plugin's name.
@@ -494,6 +540,7 @@ impl Plugin {
                 self.name()
             )));
         }
+        self.verify()?;
         let main = self.dir.join(&self.manifest.main);
         let base = context
             .panel
@@ -563,6 +610,20 @@ fn validate(manifest: &Manifest) -> Result<(), String> {
         return Err(format!("name {:?}: use lowercase letters, digits and dashes", manifest.name));
     }
     let main = Path::new(&manifest.main);
+    if main.extension().is_some_and(|e| e == "wasm") {
+        match &manifest.sha256 {
+            Some(hash) if hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) => {}
+            _ => {
+                return Err(
+                    "a compiled plugin needs \"sha256\": the 64 hexadecimal digits of its main \
+                     file (`pnxr plugin build` writes it)"
+                        .into(),
+                );
+            }
+        }
+    } else if manifest.sha256.is_some() {
+        return Err("\"sha256\" is for compiled plugins (main: *.wasm)".into());
+    }
     if main.is_absolute() || main.components().any(|c| c == std::path::Component::ParentDir) {
         return Err(format!("main {:?} must be inside the plugin folder", manifest.main));
     }
