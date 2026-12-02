@@ -366,6 +366,35 @@ impl Plugin {
         Ok(Plugin { dir: dir.to_path_buf(), manifest })
     }
 
+    /// Checks the plugin against the API spec (`api/pnxr-api.toml`): the
+    /// manifest's `api` and `main`, and every `pnxr.*()` call of the main
+    /// file (it exists, it is in the declared version, the plugin asked for
+    /// the permission it needs). One line per problem; empty when it passes.
+    pub fn check_api(&self) -> Result<Vec<String>, PluginError> {
+        let manifest = &self.manifest;
+        let mut problems = Vec::new();
+        let api = manifest.api.unwrap_or(1);
+        let Some(spec) = pnxr_api::spec_for(api) else {
+            return Ok(vec![format!("API {api} is not a version of the API")]);
+        };
+        let spec = &spec;
+        if let Err(message) = pnxr_api::check_manifest(spec, manifest.api, &manifest.main) {
+            problems.push(message);
+        }
+        let path = self.dir.join(&manifest.main);
+        let source = fs::read_to_string(&path)
+            .map_err(|e| PluginError::Manifest { path: path.clone(), message: e.to_string() })?;
+        let wanted = &manifest.permissions;
+        let asked = pnxr_api::Asked {
+            read: !wanted.read.is_empty(),
+            write: !wanted.write.is_empty(),
+            run: !wanted.run.is_empty(),
+            all: wanted.all,
+        };
+        problems.extend(pnxr_api::check_source(spec, manifest.api, asked, &source));
+        Ok(problems)
+    }
+
     /// The plugin's name.
     pub fn name(&self) -> &str {
         &self.manifest.name

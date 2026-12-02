@@ -59,6 +59,7 @@ pnxr-s3 = { path = "crates/pnxr-s3" }
 pnxr-smb = { path = "crates/pnxr-smb" }
 pnxr-tls = { path = "crates/pnxr-tls" }
 pnxr-script = { path = "crates/pnxr-script", default-features = false }
+pnxr-api = { path = "crates/pnxr-api" }
 pnxr-preview = { path = "crates/pnxr-preview" }
 pnxr-mcp = { path = "crates/pnxr-mcp" }
 
