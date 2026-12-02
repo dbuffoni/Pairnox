@@ -1,0 +1,214 @@
+# The Pairnox API for scripts and plugins: the one place it is declared
+# (ADR 0067). Engines, SDKs, documentation and plugin checks are validated
+# against this file; `cargo test -p pnxr-api` fails when they disagree.
+#
+# API 2 is the open version (Rhai and WASM engines, ADR 0067); API 1 is the
+# TypeScript API of today, frozen in api/released/1.toml and implemented by
+# the V8 engine until it is removed.
+#
+# Changing it: see docs/api-lifecycle.md. Short version: adding an operation
+# (with `since` set to the current version) or an optional field does not
+# change `version`; removing or changing anything does, and the previous
+# state stays frozen in api/released/<version>.toml.
+
+[api]
+version = 2
+
+# Error codes every operation may fail with (`error.code`).
+[[error]]
+code = "PermissionDenied"
+meaning = "outside the granted locations or programs"
+[[error]]
+code = "NotFound"
+meaning = "the path (or program) does not exist"
+[[error]]
+code = "Conflict"
+meaning = "already exists, or a folder is not empty"
+[[error]]
+code = "WrongKind"
+meaning = "a folder was expected and it is a file, or the reverse"
+[[error]]
+code = "Unsupported"
+meaning = "this location cannot do it (for example writing into an archive)"
+[[error]]
+code = "InvalidArgument"
+meaning = "a bad path, option or value"
+[[error]]
+code = "Cancelled"
+meaning = "the user stopped it"
+[[error]]
+code = "Failed"
+meaning = "anything else (network, disk...)"
+
+# What a plugin can ask for in `permissions` of plugin.json, and which
+# operations need which. `access` of an operation names one of these (or
+# `none`).
+[[permission]]
+name = "read"
+meaning = "locations the plugin may read (list, stat, read files)"
+[[permission]]
+name = "write"
+meaning = "locations the plugin may change (includes reading)"
+[[permission]]
+name = "run"
+meaning = "programs the plugin may start, by bare name"
+[[permission]]
+name = "all"
+meaning = "everything the user can reach (programs not included)"
+
+# What a plugin can be made of. `main` of plugin.json names the file.
+# API 2 has no V8: scripts and script-like plugins are Rhai, compiled
+# plugins are WASM. API 1 (frozen in api/released/1.toml) was TypeScript.
+[[kind]]
+extension = "rhai"
+engine = "rhai"
+since = 2
+[[kind]]
+extension = "wasm"
+engine = "wasm"
+since = 2
+
+# Operations. `access`: read, write, run, ui or none.
+[[operation]]
+name = "print"
+summary = "Prints values on standard output."
+access = "none"
+args = [{ name = "values", type = "any...", optional = true }]
+returns = "void"
+since = 1
+
+[[operation]]
+name = "list"
+summary = "The entries of a folder (without . and ..)."
+access = "read"
+args = [{ name = "path", type = "string" }]
+returns = "Entry[]"
+since = 1
+
+[[operation]]
+name = "stat"
+summary = "Details of one entry; fails with NotFound when it does not exist."
+access = "read"
+args = [{ name = "path", type = "string" }]
+returns = "Entry"
+since = 1
+
+[[operation]]
+name = "exists"
+summary = "Whether something exists at the path."
+access = "read"
+args = [{ name = "path", type = "string" }]
+returns = "boolean"
+since = 1
+
+[[operation]]
+name = "readText"
+summary = "A whole file as UTF-8 text."
+access = "read"
+args = [{ name = "path", type = "string" }]
+returns = "string"
+since = 1
+
+[[operation]]
+name = "imageHash"
+summary = "The perceptual hash of a picture, or null when the file is not one."
+access = "read"
+args = [{ name = "path", type = "string" }]
+returns = "ImageHash?"
+since = 1
+
+[[operation]]
+name = "writeText"
+summary = "Writes (replaces) a file with UTF-8 text."
+access = "write"
+args = [{ name = "path", type = "string" }, { name = "text", type = "string" }]
+returns = "void"
+since = 1
+
+[[operation]]
+name = "writeBytes"
+summary = "Writes (replaces) a file with raw bytes."
+access = "write"
+args = [{ name = "path", type = "string" }, { name = "bytes", type = "bytes" }]
+returns = "void"
+since = 1
+
+[[operation]]
+name = "mkdir"
+summary = "Creates a folder (its parent must exist)."
+access = "write"
+args = [{ name = "path", type = "string" }]
+returns = "void"
+since = 1
+
+[[operation]]
+name = "rename"
+summary = "Renames or moves within one location."
+access = "write"
+args = [{ name = "from", type = "string" }, { name = "to", type = "string" }]
+returns = "void"
+since = 1
+
+[[operation]]
+name = "remove"
+summary = "Removes a file or an empty folder."
+access = "write"
+args = [{ name = "path", type = "string" }]
+returns = "void"
+since = 1
+
+[[operation]]
+name = "copy"
+summary = "Copies files and folders into a folder, with the engine of the panels."
+access = "write"
+args = [
+  { name = "sources", type = "string[]" },
+  { name = "destination", type = "string" },
+  { name = "options", type = "CopyOptions", optional = true },
+]
+returns = "CopyReport"
+since = 1
+
+[[operation]]
+name = "run"
+summary = "Starts a program named in permissions.run and waits for it."
+access = "run"
+args = [
+  { name = "program", type = "string" },
+  { name = "args", type = "string[]", optional = true },
+  { name = "options", type = "RunOptions", optional = true },
+]
+returns = "RunReport"
+since = 1
+
+[[operation]]
+name = "showResults"
+summary = "Shows a list of results (only when context.results is true)."
+access = "ui"
+args = [{ name = "results", type = "Results" }]
+returns = "void"
+since = 1
+
+[[operation]]
+name = "join"
+summary = "Joins path parts with /."
+access = "none"
+args = [{ name = "parts", type = "string...", optional = true }]
+returns = "string"
+since = 1
+
+[[operation]]
+name = "basename"
+summary = "The last component of a path."
+access = "none"
+args = [{ name = "path", type = "string" }]
+returns = "string"
+since = 1
+
+[[operation]]
+name = "dirname"
+summary = "Everything but the last component of a path."
+access = "none"
+args = [{ name = "path", type = "string" }]
+returns = "string"
+since = 1

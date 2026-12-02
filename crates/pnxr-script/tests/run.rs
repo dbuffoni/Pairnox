@@ -367,3 +367,71 @@ async fn errors_carry_a_stable_code() {
     assert_eq!(out[4], "InvalidArgument/InvalidArgument/true");
     assert!(out[5].starts_with("PermissionDenied/PermissionDenied/"), "{}", out[5]);
 }
+
+#[tokio::test]
+async fn write_bytes_stores_binary_content_and_image_hash_reads_it_back() {
+    let s = Sandbox::new();
+    let mut png = Vec::new();
+    let picture = image::RgbImage::from_fn(32, 24, |x, y| {
+        image::Rgb([
+            ((x * 37 + y * 11) % 251) as u8,
+            ((x * x + y * 7) % 241) as u8,
+            if (x / 4 + y / 4) % 2 == 0 { 20 } else { 230 },
+        ])
+    });
+    picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    write(&s.path("seed.txt"), &png.iter().map(|b| format!("{b},")).collect::<String>());
+    let source = r#"
+        const numbers = (await pnxr.readText("seed.txt")).split(",").filter(Boolean).map(Number);
+        await pnxr.writeBytes("copy.png", new Uint8Array(numbers));
+        await pnxr.writeBytes("copy2.png", new Uint8Array(numbers));
+        const a = await pnxr.imageHash("copy.png");
+        const b = await pnxr.imageHash("copy2.png");
+        pnxr.print(a.hash.length, a.width, a.height, a.hash === b.hash);
+        pnxr.print(await pnxr.imageHash("seed.txt"));
+    "#;
+    s.run(source, s.own_folder()).await.unwrap();
+    assert_eq!(s.printed(), ["16 32 24 true", "null"]);
+    assert_eq!(fs::read(s.path("copy.png")).unwrap(), png);
+}
+
+#[tokio::test]
+async fn show_results_hands_the_list_to_the_front_end_as_one_line() {
+    let s = Sandbox::new();
+    let source = r#"
+        pnxr.showResults({ title: "Found", columns: ["Name"], rows: [{ path: "a.txt", cells: ["a"] }], actions: [] });
+    "#;
+    s.run(source, Permissions::none()).await.unwrap();
+    let out = s.printed();
+    assert_eq!(out.len(), 1);
+    let json = out[0].strip_prefix("\u{1e}pnxr-results ").expect("the marker line");
+    let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
+    assert_eq!(parsed["title"], "Found");
+    assert_eq!(parsed["rows"][0]["path"], "a.txt");
+
+    let bad = s.run("pnxr.showResults(3 as never)", Permissions::none()).await;
+    assert!(bad.is_err());
+}
+
+#[tokio::test]
+async fn an_unknown_scheme_is_unsupported() {
+    let s = Sandbox::new();
+    let mut permissions = s.own_folder();
+    permissions.allow_read(VfsPath::parse("nosuch://host/dir").unwrap());
+    let source = r#"
+        try { await pnxr.list("nosuch://host/dir"); pnxr.print("no error"); }
+        catch (e) { pnxr.print(e.code, e.name); }
+    "#;
+    s.run(source, permissions).await.unwrap();
+    assert_eq!(s.printed(), ["Unsupported Unsupported"]);
+}
+
+/// A script cannot make the user cancel, so `Cancelled` is checked where it
+/// is born: the runtime defines the class and maps the provider's error to it.
+#[test]
+fn the_cancelled_code_is_wired_from_the_provider_error_to_a_script_class() {
+    let sdk = include_str!("../js/sdk.js");
+    let ops = include_str!("../src/ops.rs");
+    assert!(sdk.contains(r#"errorClass("Cancelled", Error)"#));
+    assert!(ops.contains(r#"VfsError::Cancelled => "Cancelled""#));
+}

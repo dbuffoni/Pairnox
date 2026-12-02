@@ -13,6 +13,7 @@ authors.workspace = true
 # scripts through `pnxr` (ADR 0020).
 
 [dependencies]
+pnxr-api.workspace = true
 pnxr-vfs.workspace = true
 pnxr-ops.workspace = true
 pnxr-config.workspace = true
