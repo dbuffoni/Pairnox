@@ -129,7 +129,7 @@ pub struct Manifest {
 }
 
 fn default_main() -> String {
-    "main.ts".into()
+    "main.rhai".into()
 }
 
 /// A command of a plugin.
@@ -480,7 +480,6 @@ impl Plugin {
 
     /// Runs `command` with `context`. The caller checks the grant first
     /// ([`Grants::is_granted`]); `output` receives what the plugin prints.
-    #[cfg(feature = "engine")]
     pub async fn run(
         &self,
         command: &str,
@@ -496,8 +495,6 @@ impl Plugin {
             )));
         }
         let main = self.dir.join(&self.manifest.main);
-        let source = fs::read_to_string(&main)
-            .map_err(|e| PluginError::Manifest { path: main.clone(), message: e.to_string() })?;
         let base = context
             .panel
             .as_ref()
@@ -506,32 +503,37 @@ impl Plugin {
             .or_else(|| context.home.clone())
             .unwrap_or_else(|| self.dir.clone());
         let limits = self.manifest.limits;
-        let options = crate::ScriptOptions {
+        let mut options = crate::ScriptOptions::new(
             registry,
             base,
-            permissions: self.permissions(context)?,
-            args: Vec::new(),
+            self.permissions(context)?,
             output,
-            heap_limit: limits.memory.max(16) * 1024 * 1024,
-            time_limit: Some(std::time::Duration::from_secs(limits.timeout.max(1))),
-            invocation: Some({
-                let mut invocation = crate::Invocation::new(
-                    command,
-                    context.panel.as_ref(),
-                    context.other.as_ref(),
-                    &context.selection,
-                );
-                invocation.results |= context.results;
-                invocation
-            }),
-        };
-        crate::run(&main.display().to_string(), &source, options).await.map_err(failed)
+        );
+        options.heap_limit = limits.memory.max(16) * 1024 * 1024;
+        options.time_limit = Some(std::time::Duration::from_secs(limits.timeout.max(1)));
+        options.ui = context.ui.clone();
+        options.stop = context.stop.clone();
+        options.invocation = Some({
+            let mut invocation = crate::Invocation::new(
+                command,
+                context.panel.as_ref(),
+                context.other.as_ref(),
+                &context.selection,
+            );
+            invocation.results |= context.results;
+            invocation
+        });
+        crate::run_main(&main, options).await.map_err(failed)
     }
 }
 
 /// Where a command starts: the front end fills this in.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Context {
+    /// Shows the dialogs of the plugin; `None`: they fail as unsupported.
+    pub ui: Option<std::sync::Arc<dyn crate::Ui>>,
+    /// Set to stop the command.
+    pub stop: pnxr_host::StopSignal,
     /// The active panel's folder.
     pub panel: Option<VfsPath>,
     /// The other panel's folder.
@@ -540,7 +542,7 @@ pub struct Context {
     pub selection: Vec<VfsPath>,
     /// The user's home folder.
     pub home: Option<PathBuf>,
-    /// The front end can show a list of results (`pnxr.showResults`).
+    /// The front end can show a list of results (`show_results`).
     pub results: bool,
 }
 

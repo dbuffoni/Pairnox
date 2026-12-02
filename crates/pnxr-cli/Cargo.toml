@@ -26,7 +26,8 @@ pnxr-app = { workspace = true, default-features = false }
 pnxr-tui = { workspace = true, optional = true }
 pnxr-agent.workspace = true
 pnxr-tls.workspace = true
-pnxr-script = { workspace = true, optional = true, features = ["engine"] }
+pnxr-script = { workspace = true, optional = true }
+pnxr-rhai = { workspace = true, optional = true }
 pnxr-mcp = { workspace = true, optional = true }
 async-trait.workspace = true
 clap.workspace = true
@@ -51,7 +52,7 @@ remote = ["pnxr-app/remote"]
 tui = ["dep:pnxr-tui"]
 # `pnxr run`: TypeScript scripts on V8 (adds 30-40 MB). Agent-only server
 # builds leave it out.
-scripting = ["dep:pnxr-script", "dep:tempfile", "pnxr-tui?/scripting"]
+scripting = ["dep:pnxr-script", "dep:pnxr-rhai", "dep:tempfile", "pnxr-tui?/scripting"]
 # `pnxr ai`: scripts written by Claude with the user's API key, tested with
 # `pnxr test`. Agent-only server builds leave it out.
 ai = ["scripting", "dep:reqwest", "dep:rustls"]

@@ -1,4 +1,4 @@
-//! `pnxr run`: TypeScript scripts with the `pnxr` API (ADR 0015).
+//! `pnxr run`: Rhai scripts with the API of `pnxr-host` (ADR 0068).
 
 #[cfg(feature = "scripting")]
 use std::process::ExitCode;
@@ -16,7 +16,7 @@ pub async fn run(context: &AppContext, args: RunArgs) -> CmdResult {
     use pnxr_script::{Permissions, ScriptOptions};
 
     if args.types {
-        print!("{}", pnxr_script::TYPES);
+        print!("{}", pnxr_rhai::reference());
         return Ok(ExitCode::SUCCESS);
     }
     if args.guide {
@@ -49,16 +49,17 @@ pub async fn run(context: &AppContext, args: RunArgs) -> CmdResult {
         )),
         None => None,
     };
-    let options = ScriptOptions {
-        registry: context.registry.clone(),
-        base: std::env::current_dir()?,
+    let mut options = ScriptOptions::new(
+        context.registry.clone(),
+        std::env::current_dir()?,
         permissions,
-        args: args.args,
-        output: Arc::new(|line| crate::out!("{line}")),
-        heap_limit: args.memory.max(16) * 1024 * 1024,
-        time_limit,
-        invocation,
-    };
+        Arc::new(|line| crate::out!("{line}")),
+    );
+    options.args = args.args;
+    options.heap_limit = args.memory.max(16) * 1024 * 1024;
+    options.time_limit = time_limit;
+    options.invocation = invocation;
+    options.ui = Some(super::script_test::answers_ui(args.answers.as_deref())?);
     pnxr_script::run(&name, &source, options).await?;
     Ok(ExitCode::SUCCESS)
 }
@@ -259,6 +260,7 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
                 selection: crate::location::parse_all(&selection)?,
                 home: home_dir(),
                 results: false,
+                ..Context::default()
             };
             let output: pnxr_script::Output = Arc::new(|line| crate::out!("{line}"));
             plugin.run(&command, &invocation, context.registry.clone(), output).await?;

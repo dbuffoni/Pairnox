@@ -274,6 +274,7 @@ mod engine {
                 timeout: 30.0,
                 json: true,
                 keep: false,
+                answers: None,
             };
             let report = script_test::report(context, &test).await?;
             if request.draft {
@@ -352,32 +353,31 @@ mod engine {
     /// Everything Claude needs: the guide, the API and the answer format.
     fn system_prompt() -> String {
         format!(
-            "You write TypeScript scripts and plugins for Pairnox, a dual-pane file \
+            "You write Rhai scripts and plugins for Pairnox, a dual-pane file \
              manager. Your answer is tested with `pnxr test` on sample files; when the test \
              fails you get its report and answer again with every file.\n\n\
              Answer with `summary` (one or two sentences for the user on what it does and any \
              limits) and `files`:\n\
-             - for a script: one file, a short kebab-case name ending in .ts \
-             (e.g. `sort-photos.ts`). It runs from the command list on the active panel: use the \
-             library (`panel`, `other`, `selection`, `file()`, `dir()`: synchronous, no \
-             `await`, no import) and not the older asynchronous `pnxr.*` functions; \
-             `pnxr.args[0]` is a folder given on the command line.\n\
-             - for a plugin: `plugin.json` and its script (`main.ts`); ask in the manifest \
+             - for a script: one file, a short kebab-case name ending in .rhai \
+             (e.g. `sort-photos.rhai`). It runs from the command list on the active panel: use \
+             `panel`, `other`, `selection`, `file()`, `dir()` and the functions of the API; \
+             `args[0]` is a folder given on the command line.\n\
+             - for a plugin: `plugin.json` and its script (`main.rhai`); ask in the manifest \
              only for `$PANEL`, `$OTHER` or `$SELECTION`, and give every command a \
              \"short\" name of at most 8 characters for the bottom bar.\n\
              A script starts with a header of comment lines: `// title:` (what the command \
              list shows), `// description:` (one line), and optionally `// category:` and \
              `// short:` (at most 8 characters). Comment every step: a header comment and one \
-             line before each step. A script can only work on files and folders through the \
-             library; if what is asked needs something else (a window, the network, a new \
+             line before each step. A script can only work on files and folders and the dialogs \
+             of the API; if what is asked needs something else (the network, a new \
              command, a column in the panels, watching for changes), do not write code: answer \
              with `unsupported` (why) and `alternative` (the closest a script can do) and no \
              files.\n\
              Paths are relative, without folders other than the plugin's own. Use only the \
-             library and `pnxr` API below and standard JavaScript. Print a short line about what was done.\n\n\
-             <guide>\n{}\n</guide>\n\n<api file=\"pnxr.d.ts\">\n{}\n</api>",
+             API below and Rhai. Print a short line about what was done.\n\n\
+             <guide>\n{}\n</guide>\n\n<api file=\"api.rhai\">\n{}\n</api>",
             pnxr_script::GUIDE,
-            pnxr_script::TYPES
+            pnxr_rhai::reference()
         )
     }
 
@@ -445,11 +445,11 @@ mod engine {
         let scripts: Vec<&AnswerFile> = answer
             .files
             .iter()
-            .filter(|f| [".ts", ".js"].iter().any(|ext| f.path.ends_with(ext)))
+            .filter(|f| f.path.ends_with(".rhai"))
             .collect();
         match scripts.as_slice() {
             [script] if !script.path.contains('/') => Ok(folder.join(&script.path)),
-            _ => Err("A script is one .ts file, without folders.".into()),
+            _ => Err("A script is one .rhai file, without folders.".into()),
         }
     }
 
@@ -1202,12 +1202,12 @@ mod engine {
         #[test]
         fn answers_stay_in_their_folder() {
             let dir = tempfile::TempDir::new().unwrap();
-            let script = write_answer(&answer(&[("a.ts", "x")]), dir.path(), false).unwrap();
-            assert_eq!(script, dir.path().join("a.ts"));
-            for bad in ["../a.ts", "/etc/a.ts", "sub/a.ts", ""] {
+            let script = write_answer(&answer(&[("a.rhai", "x")]), dir.path(), false).unwrap();
+            assert_eq!(script, dir.path().join("a.rhai"));
+            for bad in ["../a.rhai", "/etc/a.rhai", "sub/a.rhai", ""] {
                 assert!(write_answer(&answer(&[(bad, "x")]), dir.path(), false).is_err(), "{bad}");
             }
-            assert!(write_answer(&answer(&[("main.ts", "x")]), dir.path(), true).is_err());
+            assert!(write_answer(&answer(&[("main.rhai", "x")]), dir.path(), true).is_err());
         }
 
         #[test]

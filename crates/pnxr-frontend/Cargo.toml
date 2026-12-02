@@ -40,7 +40,7 @@ pnxr-script = { workspace = true, optional = true }
 # run in the `pnxr` program next to this one (so V8 is not linked twice);
 # with `script-engine` they run in this process, on V8.
 scripting = ["dep:pnxr-script"]
-script-engine = ["scripting", "pnxr-script/engine"]
+script-engine = ["scripting"]
 
 [dev-dependencies]
 pnxr-providers.workspace = true

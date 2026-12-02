@@ -538,12 +538,12 @@ pub enum TlsAction {
 #[derive(Debug, Args)]
 #[command(after_help = "Scripts start with no access to files: grant locations with \
     --allow-read and --allow-write (repeatable, any location pnxr understands), \
-    or everything with --allow-all.\n\nExample:\n  pnxr run tidy.ts --allow-write ~/Downloads -- --dry-run")]
+    or everything with --allow-all.\n\nExample:\n  pnxr run tidy.rhai --allow-write ~/Downloads -- --dry-run")]
 pub struct RunArgs {
-    /// The script: a .ts or .js file.
+    /// The script: a .rhai file.
     #[arg(required_unless_present_any = ["types", "guide"])]
     pub script: Option<String>,
-    /// Arguments for the script, as `pnxr.args`.
+    /// Arguments for the script, as `args`.
     #[arg(last = true)]
     pub args: Vec<String>,
     /// Let the script read below this location (repeatable).
@@ -561,8 +561,8 @@ pub struct RunArgs {
     /// Stop the script after this many seconds.
     #[arg(long, value_name = "SECONDS")]
     pub timeout: Option<f64>,
-    /// Print the TypeScript declarations of the `pnxr` API (for editors)
-    /// and exit.
+    /// Print the reference of the API (every function with its arguments, for
+    /// editors and AI assistants) and exit.
     #[arg(long)]
     pub types: bool,
     /// Print the guide for writing and testing scripts and plugins (for
@@ -570,7 +570,7 @@ pub struct RunArgs {
     #[arg(long, conflicts_with = "types")]
     pub guide: bool,
     /// Start the script as if from the panels: the active panel's folder,
-    /// for `pnxr.context` (the desktop window runs panel scripts this way).
+    /// for `context`.
     #[arg(long, value_name = "LOCATION")]
     pub panel: Option<String>,
     /// With --panel: the other panel's folder.
@@ -579,20 +579,26 @@ pub struct RunArgs {
     /// With --panel: a selected entry (repeatable).
     #[arg(long, value_name = "LOCATION", requires = "panel")]
     pub selected: Vec<String>,
+    /// A JSON file with the answers to the script's dialogs, in order
+    /// (`true`, `"text"`, `1`, `[0, 2]`, `{"field": "value"}`, `null` to
+    /// cancel). Without it a dialog gets the safe default: no, the proposed
+    /// text, nothing chosen.
+    #[arg(long, value_name = "FILE")]
+    pub answers: Option<String>,
 }
 
 #[derive(Debug, Args)]
 #[command(after_help = "The script or plugin runs in a new temporary folder holding sample \
     files (or a copy of --fixture): `panel/`, the active panel, and `other/`, the other \
     panel. It may change only those. The report lists the checks (manifest, syntax, \
-    types with `tsc` if installed), what each run printed, and the files it created, \
+    API check against the spec), what each run printed (and the dialogs it asked), and the files it created, \
     removed and changed. Exit status 0 means every check and run passed.\n\nExamples:\n  \
-    pnxr test tidy.ts\n  pnxr test tidy.ts --fixture ./samples --json -- $PANEL --dry-run\n  \
+    pnxr test tidy.rhai\n  pnxr test tidy.rhai --fixture ./samples --json -- $PANEL --dry-run\n  \
     pnxr test ./my-plugin --command sort --select photo.JPG")]
 pub struct TestArgs {
-    /// A script (.ts or .js) or a plugin folder (with plugin.json).
+    /// A script (.rhai) or a plugin folder (with plugin.json).
     pub target: String,
-    /// Arguments for a script, as `pnxr.args`; `$PANEL` and `$OTHER` stand
+    /// Arguments for a script, as `args`; `$PANEL` and `$OTHER` stand
     /// for the test folders. Default: `$PANEL`.
     #[arg(last = true)]
     pub args: Vec<String>,
@@ -615,6 +621,10 @@ pub struct TestArgs {
     /// Keep the test folder and say where it is.
     #[arg(long)]
     pub keep: bool,
+    /// A JSON file with the answers to the dialogs of the script, in order
+    /// (see `pnxr run --help`). The report lists the dialogs it asked.
+    #[arg(long, value_name = "FILE")]
+    pub answers: Option<String>,
 }
 
 #[derive(Debug, Args)]

@@ -216,7 +216,9 @@ pub fn version() -> u32 {
 
 /// Checks the `api` and `main` fields of a manifest.
 pub fn check_manifest(spec: &Spec, api: Option<u32>, main: &str) -> Result<(), String> {
-    let api = api.unwrap_or(1);
+    // A manifest without "api" is for the API of the spec it is checked
+    // against: with TypeScript gone, every plugin that runs is API 2.
+    let api = api.unwrap_or(spec.api.version);
     if api == 0 {
         return Err("\"api\" must be 1 or more".into());
     }
@@ -227,6 +229,12 @@ pub fn check_manifest(spec: &Spec, api: Option<u32>, main: &str) -> Result<(), S
         ));
     }
     let extension = main.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if matches!(extension, "ts" | "js" | "mts") && spec.api.version >= 2 && spec.kinds.iter().all(|k| k.extension != extension) {
+        return Err(format!(
+            "\"main\": TypeScript plugins (.{extension}) were removed in API 2; \
+             rewrite it in Rhai (main.rhai) or WASM (see docs/plugins.md)"
+        ));
+    }
     match spec.kinds.iter().find(|k| k.extension == extension) {
         None => Err(format!("\"main\": .{extension} files are not a kind of plugin")),
         Some(kind) if kind.since > api => Err(format!(
@@ -283,6 +291,93 @@ pub fn check_source(spec: &Spec, api: Option<u32>, asked: Asked, source: &str) -
         if !ok {
             problems.insert(format!(
                 "pnxr.{name}() needs the {} permission, which plugin.json does not ask for",
+                op.access
+            ));
+        }
+    }
+    problems.into_iter().collect()
+}
+
+/// The calls of `name(` in Rhai source: an identifier followed by `(` that
+/// is not a method (`.name(`), a definition (`fn name(`) or part of a longer
+/// word. Strings and comments are skipped.
+pub fn rhai_calls(source: &str) -> Vec<String> {
+    let mut clean = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '/' if chars.peek() == Some(&'/') => {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        clean.push('\n');
+                        break;
+                    }
+                }
+            }
+            '"' | '`' => {
+                let quote = c;
+                while let Some(c) = chars.next() {
+                    if c == '\\' {
+                        chars.next();
+                    } else if c == quote {
+                        break;
+                    }
+                }
+                clean.push(' ');
+            }
+            _ => clean.push(c),
+        }
+    }
+    let bytes: Vec<char> = clean.chars().collect();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_alphabetic() || bytes[i] == '_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_alphanumeric() || bytes[i] == '_') {
+                i += 1;
+            }
+            let name: String = bytes[start..i].iter().collect();
+            let before: String = bytes[..start].iter().collect();
+            let before = before.trim_end();
+            let mut after = i;
+            while after < bytes.len() && bytes[after].is_whitespace() {
+                after += 1;
+            }
+            let is_call = bytes.get(after) == Some(&'(');
+            if is_call && !before.ends_with('.') && !before.ends_with("fn") {
+                found.push(name);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// [`check_source`] for Rhai: the operations a script calls are checked
+/// against the permissions the plugin asks for, and the version it declares.
+pub fn check_source_rhai(spec: &Spec, api: Option<u32>, asked: Asked, source: &str) -> Vec<String> {
+    let api = api.unwrap_or(spec.api.version);
+    let mut problems = BTreeSet::new();
+    let ops: Vec<(String, &Operation)> =
+        spec.operations.iter().map(|op| (snake_case(&op.name), op)).collect();
+    for name in rhai_calls(source) {
+        let Some((_, op)) = ops.iter().find(|(snake, _)| *snake == name) else {
+            continue;
+        };
+        if op.since > api {
+            problems.insert(format!("{name}() needs API {} (the plugin says {api})", op.since));
+        }
+        let ok = match op.access.as_str() {
+            "read" => asked.read || asked.write || asked.all,
+            "write" => asked.write || asked.all,
+            "run" => asked.run,
+            _ => true,
+        };
+        if !ok {
+            problems.insert(format!(
+                "{name}() needs the {} permission, which plugin.json does not ask for",
                 op.access
             ));
         }
@@ -360,9 +455,10 @@ mod tests {
         assert!(check_manifest(spec, Some(2), "plugin.wasm").is_ok());
         assert!(check_manifest(spec, Some(99), "main.rhai").unwrap_err().contains("API 99"));
         assert!(check_manifest(spec, Some(0), "main.rhai").is_err());
-        assert!(check_manifest(spec, Some(2), "main.ts").unwrap_err().contains("not a kind"));
+        assert!(check_manifest(spec, Some(2), "main.lua").unwrap_err().contains("not a kind"));
         let v1 = spec_for(1).unwrap();
         assert!(check_manifest(&v1, None, "main.ts").is_ok());
+        assert!(check_manifest(spec, None, "main.ts").unwrap_err().contains("removed in API 2"));
     }
 
     #[test]
@@ -376,6 +472,17 @@ mod tests {
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("remove") && p.contains("write")));
         assert!(problems.iter().any(|p| p.contains("fly")));
+    }
+
+    #[test]
+    fn rhai_sources_are_checked() {
+        let spec = spec();
+        let read = Asked { read: true, ..Asked::default() };
+        let good = "// remove(x) in a comment\nlet e = list(p); let s = \"copy(a)\"; e.remove(1); fn read_text(x) { 1 }";
+        assert!(check_source_rhai(spec, None, read, good).is_empty(), "{:?}", rhai_calls(good));
+        let bad = "remove(p); copy([a], b); run(\"ls\", []); list(p);";
+        let problems = check_source_rhai(spec, None, read, bad);
+        assert_eq!(problems.len(), 3, "{problems:?}");
     }
 
     #[test]

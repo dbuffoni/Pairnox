@@ -402,6 +402,21 @@ fn register_objects(engine: &mut Engine, host: &Arc<Host>) {
         }
         Ok(Dir { info: None, ..d.clone() })
     });
+    engine.register_fn("move_to", |d: &mut Dir, to: &str| -> R<Dir> {
+        let target = pnxr_host::join(&[to, &pnxr_host::basename(&d.path)]);
+        d.host.rename(&d.path, &target).map_err(error)?;
+        Ok(Dir { host: d.host.clone(), path: target, info: None })
+    });
+    engine.register_fn("move_to", |d: &mut Dir, to: Dir| -> R<Dir> {
+        let target = pnxr_host::join(&[&to.path, &pnxr_host::basename(&d.path)]);
+        d.host.rename(&d.path, &target).map_err(error)?;
+        Ok(Dir { host: d.host.clone(), path: target, info: None })
+    });
+    engine.register_fn("rename_to", |d: &mut Dir, name: &str| -> R<Dir> {
+        let target = pnxr_host::join(&[&pnxr_host::dirname(&d.path), name]);
+        d.host.rename(&d.path, &target).map_err(error)?;
+        Ok(Dir { host: d.host.clone(), path: target, info: None })
+    });
     fn copy_dir(d: &Dir, place: String, conflict: &str) -> R<Dir> {
         d.host.copy(&[d.path.clone()], &place, conflict).map_err(error)?;
         Ok(Dir {

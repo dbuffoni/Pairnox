@@ -235,3 +235,31 @@ pub fn signatures() -> Vec<String> {
     lines.sort();
     lines
 }
+
+/// The reference of the API (`pnxr run --types`): the operations of the spec
+/// in Rhai's names, then the objects and helpers.
+pub fn reference() -> String {
+    let spec = pnxr_api::spec();
+    let mut text = format!(
+        "// Pairnox scripting API {} for Rhai. Every function below is available without an import.\n\n// ---- operations (api/pnxr-api.toml)\n",
+        spec.api.version
+    );
+    for op in &spec.operations {
+        let args: Vec<String> = op
+            .args
+            .iter()
+            .map(|a| format!("{}{}: {}", a.name, if a.optional { "?" } else { "" }, a.kind))
+            .collect();
+        text.push_str(&format!(
+            "// {}\n{}({}) -> {}   // needs: {}\n",
+            op.summary,
+            pnxr_api::snake_case(&op.name),
+            args.join(", "),
+            op.returns,
+            op.access
+        ));
+    }
+    text.push('\n');
+    text.push_str(include_str!("../REFERENCE.txt"));
+    text
+}

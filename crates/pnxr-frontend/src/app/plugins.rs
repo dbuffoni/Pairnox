@@ -7,9 +7,8 @@
 //! Both run on a thread of their own, so a stuck script never blocks the
 //! interface; their printed lines are shown when they end.
 //!
-//! Built without `script-engine` (the desktop window), there is no V8 here:
-//! the chosen command runs in the `pnxr` program installed next to this one,
-//! which has the same settings folders.
+//! Scripts and plugins run in this process, on the Rhai and WASM engines
+//! (ADR 0068): the window, the terminal and `pnxr` all use the same path.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -426,7 +425,7 @@ fn permission_question(_dir: &Path, _grants: &Path) -> Result<Option<Vec<String>
 }
 
 /// Runs a choice to its end: its title for messages, and its result.
-#[cfg(feature = "script-engine")]
+#[cfg(feature = "scripting")]
 pub(super) async fn run_choice(
     choice: PluginChoice,
     panel: VfsPath,
@@ -463,6 +462,7 @@ pub(super) async fn run_choice(
                 selection,
                 home: home.map(PathBuf::from),
                 results: true,
+                ..Context::default()
             };
             let result = plugin.run(&command, &context, registry, output).await;
             (title, result.map_err(|e| e.to_string()))
@@ -475,67 +475,18 @@ pub(super) async fn run_choice(
             };
             let mut permissions = Permissions::none();
             permissions.allow_write(panel.clone()).allow_read(other.clone());
-            let options = ScriptOptions {
+            let mut options = ScriptOptions::new(
                 registry,
-                base: panel.to_local_path().unwrap_or_default(),
+                panel.to_local_path().unwrap_or_default(),
                 permissions,
-                args: Vec::new(),
                 output,
-                heap_limit: pnxr_script::DEFAULT_HEAP_LIMIT,
-                time_limit: None,
-                invocation: Some(Invocation::new("run", Some(&panel), Some(&other), &selection)),
-            };
+            );
+            options.invocation = Some(Invocation::new("run", Some(&panel), Some(&other), &selection));
             let result = pnxr_script::run(&script.display().to_string(), &source, options).await;
             (name, result.map_err(|e| e.to_string()))
         }
         PluginChoice::Store => ("Plugins".into(), Ok(())),
     }
-}
-
-/// Runs a choice with the `pnxr` program: what it prints is the output,
-/// what it reports on failure the error.
-#[cfg(all(feature = "scripting", not(feature = "script-engine")))]
-pub(super) async fn run_choice(
-    choice: PluginChoice,
-    panel: VfsPath,
-    other: VfsPath,
-    selection: Vec<VfsPath>,
-    _registry: Arc<pnxr_vfs::ProviderRegistry>,
-    output: Arc<dyn Fn(&str) + Send + Sync>,
-    paths: &AppPaths,
-) -> (String, Result<(), String>) {
-    use pnxr_script::plugin::{Grants, Plugin};
-
-    let title = match &choice {
-        PluginChoice::Command { dir, command } => {
-            let plugin = match Plugin::load(dir) {
-                Ok(plugin) => plugin,
-                Err(e) => return (dir.display().to_string(), Err(e.to_string())),
-            };
-            // The user allowed it (or had already): `pnxr` checks the grant.
-            let granted = Grants::load(&paths.plugin_grants_file()).and_then(|mut grants| {
-                if !grants.is_granted(&plugin) {
-                    grants.grant(&plugin)?;
-                }
-                Ok(())
-            });
-            let title = plugin.command(command).map(|c| c.title.clone()).unwrap_or(command.clone());
-            if let Err(e) = granted {
-                return (title, Err(e.to_string()));
-            }
-            title
-        }
-        PluginChoice::Script(script) | PluginChoice::UserScript(script) => {
-            script.file_name().unwrap_or_default().to_string_lossy().into_owned()
-        }
-        // Opens the plugin list, it runs nothing.
-        PluginChoice::Store => return ("Plugins".into(), Ok(())),
-    };
-    let script = matches!(choice, PluginChoice::Script(_) | PluginChoice::UserScript(_));
-    let folder = if script { panel.to_local_path() } else { None };
-    let args = pnxr_arguments(&choice, &panel, &other, &selection);
-    let result = run_pnxr(args, paths, folder, output).await;
-    (title, result)
 }
 
 /// Runs the `pnxr` program with `args` (in `folder`, if given), with this
@@ -611,35 +562,6 @@ fn pnxr_program() -> PathBuf {
         .unwrap_or_else(|| name.into())
 }
 
-/// The command line of `pnxr` that runs `choice` from these panels.
-#[cfg(all(feature = "scripting", not(feature = "script-engine")))]
-fn pnxr_arguments(
-    choice: &PluginChoice,
-    panel: &VfsPath,
-    other: &VfsPath,
-    selection: &[VfsPath],
-) -> Vec<String> {
-    let mut args: Vec<String> = Vec::new();
-    match choice {
-        PluginChoice::Command { dir, command } => {
-            let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            args.extend(["plugin".into(), "run".into(), name, command.clone()]);
-            args.extend(selection.iter().map(VfsPath::to_string));
-        }
-        PluginChoice::Script(script) | PluginChoice::UserScript(script) => {
-            args.extend(["run".into(), script.display().to_string()]);
-            args.extend(["--allow-write".into(), panel.to_string()]);
-            args.extend(["--allow-read".into(), other.to_string()]);
-            for selected in selection {
-                args.extend(["--selected".into(), selected.to_string()]);
-            }
-        }
-        PluginChoice::Store => {}
-    }
-    args.extend(["--panel".into(), panel.to_string(), "--other".into(), other.to_string()]);
-    args
-}
-
 #[cfg(not(feature = "scripting"))]
 pub(super) async fn run_choice(
     _choice: PluginChoice,
@@ -653,41 +575,6 @@ pub(super) async fn run_choice(
     ("Plugins".into(), Err("Plugins are not part of this build".into()))
 }
 
-#[cfg(all(test, feature = "scripting", not(feature = "script-engine")))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pnxr_gets_the_panels_on_its_command_line() {
-        let panel = VfsPath::parse("/work").unwrap();
-        let other = VfsPath::parse("sftp://host/srv").unwrap();
-        let selection = vec![panel.join("a.txt")];
-        let script = PluginChoice::Script(PathBuf::from("/work/tidy.ts"));
-        assert_eq!(
-            pnxr_arguments(&script, &panel, &other, &selection),
-            [
-                "run",
-                "/work/tidy.ts",
-                "--allow-write",
-                "file:///work",
-                "--allow-read",
-                "sftp://host/srv",
-                "--selected",
-                "file:///work/a.txt",
-                "--panel",
-                "file:///work",
-                "--other",
-                "sftp://host/srv"
-            ]
-        );
-        let command =
-            PluginChoice::Command { dir: PathBuf::from("/p/rename-all"), command: "go".into() };
-        assert_eq!(
-            pnxr_arguments(&command, &panel, &other, &selection)[..5],
-            ["plugin", "run", "rename-all", "go", "file:///work/a.txt"]
-        );
-    }
-}
 
 #[cfg(all(test, feature = "scripting"))]
 mod default_key_tests {

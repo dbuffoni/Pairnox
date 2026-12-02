@@ -1,0 +1,44 @@
+// ---- constants
+args: string[]                 // the arguments after `--`
+context: map | ()              // #{ command, panel, other, selection, results } for a plugin command or `--panel`
+panel: Dir | ()                // the active panel's folder
+other: Dir | ()                // the other panel's folder
+selection: (File | Dir)[]      // the selected entries
+version: string                // the version of Pairnox
+api_version: int               // the API version
+
+// ---- objects
+file(path) -> File             // a file (nothing is read yet)
+dir(path) -> Dir               // a folder
+// File: .name .path .dir .stem .ext .size .modified; exists() is_dir() text() lines() bytes() json()
+//   write(text) write_json(value) append(text) image() remove()
+//   rename_to(name) copy_to(folder[, #{conflict}]) move_to(folder)
+// Dir:  .name .path .dir .size .modified; exists() is_dir() list() files() dirs() all()
+//   file(name) dir(name) make() copy_to(folder[, #{conflict}]) move_to(folder) rename_to(name) remove()
+// Dir.list() puts folders first; all() walks below
+
+// ---- text and paths
+log(a, b, ...)                 // prints values separated by a space; `()` is shown as ()
+warn(value)                    // prints "warning: ..."
+array.join(separator) -> string
+slug(text) -> string           // "My File (1)" gives "my-file-1"
+pad(value, width) -> string    // pad(7, 3) gives "007"
+
+// ---- lists
+sort_by(items, |x| key[, descending]) -> array
+group_by(items, |x| key) -> map            // key as text, items in lists
+unique(items[, |x| key]) -> array
+
+// ---- time
+now() -> int                   // milliseconds since 1970
+today() -> string              // "YYYY-MM-DD"
+format_date(ms[, pattern]) -> string       // YYYY MM DD HH mm ss
+
+// ---- dialogs (ask the user; without a screen they get safe defaults)
+alert(text)
+confirm(text[, #{destructive: bool}]) -> bool
+prompt(label[, #{initial: text, secret: bool}]) -> string | ()
+pick(title, items[, #{multi: bool}]) -> string | string[] | ()
+form(#{title, fields: [#{name, type, label, value}]}) -> map | ()
+progress(done, total[, label])
+status(text)
