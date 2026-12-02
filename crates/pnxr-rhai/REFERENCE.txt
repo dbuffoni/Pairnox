@@ -23,6 +23,7 @@ warn(value)                    // prints "warning: ..."
 array.join(separator) -> string
 slug(text) -> string           // "My File (1)" gives "my-file-1"
 pad(value, width) -> string    // pad(7, 3) gives "007"
+random(max) -> int             // 0 up to max-1 (not for secrets)
 
 // ---- lists
 sort_by(items, |x| key[, descending]) -> array

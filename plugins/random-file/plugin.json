@@ -1,8 +1,9 @@
 {
   "name": "random-file",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Creates a file with random content (json, xml, txt or png) in the active panel. A template for your own plugins.",
-  "main": "main.ts",
+  "api": 2,
+  "main": "main.rhai",
   "commands": [
     { "id": "create", "title": "Create a file with random content", "short": "NewRnd", "category": "Files" }
   ],

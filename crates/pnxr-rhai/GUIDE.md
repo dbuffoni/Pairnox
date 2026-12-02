@@ -112,7 +112,7 @@ for photo in panel.files().filter(|f| ["jpg", "png"].contains(f.ext.to_lower()))
   `basename`, `dirname`.
 - **Helpers that run natively** (use them instead of loops over many files):
   `sort_by(items, |x| key)`, `group_by(items, |x| key)`, `unique(items)`,
-  `slug(text)`, `pad(7, 3)`, `today()`, `now()`, `format_date(ms, "YYYY-MM-DD")`.
+  `slug(text)`, `pad(7, 3)`, `today()`, `now()`, `random(max)`, `format_date(ms, "YYYY-MM-DD")`.
 - **Messages**: `log(...)`, `warn(text)`, `progress(done, total)`, `status(text)`.
 - **Dialogs**: `alert(text)`, `confirm(text)`, `prompt(label)`,
   `pick(title, items)`, `form(spec)`. They show the real dialog of the

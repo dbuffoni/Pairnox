@@ -98,6 +98,24 @@ fn format_date(ms: INT, pattern: &str) -> R<String> {
         .replace("ss", &two(zoned.second())))
 }
 
+/// A number from 0 up to (not including) `max`; 0 when `max` is not
+/// positive. Not for secrets: it only mixes the time and a counter.
+fn random_below(max: INT) -> INT {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    if max <= 0 {
+        return 0;
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let mut z = nanos ^ COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z % max as u64) as INT
+}
+
 fn now_ms() -> INT {
     jiff::Timestamp::now().as_millisecond()
 }
@@ -176,6 +194,7 @@ pub(crate) fn register(engine: &mut Engine, host: &Arc<Host>) {
     engine.register_fn("pad", |value: &str, width: INT| {
         format!("{value:0>width$}", width = width.max(0) as usize)
     });
+    engine.register_fn("random", |max: INT| random_below(max));
     engine.register_fn("now", now_ms);
     engine.register_fn("today", || format_date(now_ms(), "YYYY-MM-DD").unwrap_or_default());
     engine.register_fn("format_date", |ms: INT| format_date(ms, "YYYY-MM-DD"));
