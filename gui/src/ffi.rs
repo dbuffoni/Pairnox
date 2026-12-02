@@ -52,6 +52,31 @@ pub mod qobject {
         #[qinvokable]
         fn pick(self: Pin<&mut Commander>, what: &QString, index: i32);
 
+        /// A click on the control `id` of a form: `line` and `column` are
+        /// characters into its text.
+        #[qinvokable]
+        fn form_click(self: Pin<&mut Commander>, id: &QString, line: i32, column: i32);
+
+        /// A click on an option of a form (`back`: the value before).
+        #[qinvokable]
+        fn form_step(self: Pin<&mut Commander>, id: &QString, back: bool);
+
+        /// A click on a row of a list of a form (`toggle`: a double click).
+        #[qinvokable]
+        fn form_row(self: Pin<&mut Commander>, id: &QString, row: i32, toggle: bool);
+
+        /// A click on a tab of a form.
+        #[qinvokable]
+        fn form_tab(self: Pin<&mut Commander>, tab: i32);
+
+        /// A click in the field of a question, at character `column`.
+        #[qinvokable]
+        fn input_click(self: Pin<&mut Commander>, column: i32);
+
+        /// The wheel over a dialog.
+        #[qinvokable]
+        fn scroll_overlay(self: Pin<&mut Commander>, lines: i32);
+
         /// A click on a row of a panel (side 0 or 1, row from the first shown).
         #[qinvokable]
         fn click_row(self: Pin<&mut Commander>, side: i32, row: i32);

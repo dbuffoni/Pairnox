@@ -427,6 +427,54 @@ impl Form {
         self.focus = shown[next];
     }
 
+    /// The mouse: gives the focus to the control `id`, when it is shown and
+    /// can have it. Returns whether the focus is there now.
+    pub fn focus_control(&mut self, id: &str) -> bool {
+        let Some(i) = self.controls.iter().position(|c| c.id == id) else { return false };
+        if self.visible(i) && self.controls[i].focusable() {
+            self.focus = i;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The mouse: puts the cursor of the focused text control at `line` and
+    /// `column` (the first line and column are 0; both are cut to the text).
+    pub fn click_text(&mut self, line: usize, column: usize) {
+        let Some(c) = self.controls.get_mut(self.focus) else { return };
+        if !matches!(c.kind, Kind::Text | Kind::Password | Kind::Multi) {
+            return;
+        }
+        let text: Vec<char> = c.field.text().chars().collect();
+        let mut start = 0;
+        let mut row = 0;
+        while row < line {
+            match text[start..].iter().position(|ch| *ch == '\n') {
+                Some(p) => start += p + 1,
+                None => break,
+            }
+            row += 1;
+        }
+        let end = text[start..].iter().position(|ch| *ch == '\n').map_or(text.len(), |p| start + p);
+        c.field.set_cursor((start + column).min(end));
+    }
+
+    /// The mouse: puts the cursor of the focused list on row `row` (counted
+    /// from its first row, not from the first one shown).
+    pub fn click_list(&mut self, row: usize) {
+        if let Some(c) = self.controls.get_mut(self.focus)
+            && c.kind == Kind::List
+        {
+            c.selected = row.min(c.rows.len().saturating_sub(1));
+        }
+    }
+
+    /// The tab shown, and how many there are.
+    pub fn tab_state(&self) -> (usize, usize) {
+        (self.tab, self.tabs.len())
+    }
+
     /// Adds hint parts (`{: insert`) for keys the caller handles itself.
     pub fn with_extra(mut self, parts: &[&'static str]) -> Self {
         self.extra = parts.to_vec();
