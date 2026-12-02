@@ -316,9 +316,9 @@ fn plugin_columns_are_in_the_screen_description() {
     )
     .unwrap();
     std::fs::write(
-        plugin.join("main.ts"),
-        r#"if (pnxr.context!.command === "column:chars") {
-  for (const file of pnxr.context!.selection) pnxr.print(String((await pnxr.readText(file)).length));
+        plugin.join("main.rhai"),
+        r#"if context.command == "column:chars" {
+  for file in context.selection { log(read_text(file).len().to_string()); }
 }"#,
     )
     .unwrap();
