@@ -477,7 +477,7 @@ mod tests {
             ),
         )
         .unwrap();
-        fs::write(dir.join("main.ts"), "pnxr.print('hi');").unwrap();
+        fs::write(dir.join("main.rhai"), "log(\"hi\");").unwrap();
     }
 
     fn entry(name: &str, repo: &str, official: bool) -> Entry {

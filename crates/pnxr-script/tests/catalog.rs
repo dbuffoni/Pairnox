@@ -28,7 +28,7 @@ fn plugin(root: &Path, name: &str, version: &str) {
         ),
     )
     .unwrap();
-    fs::write(dir.join("main.ts"), "pnxr.print('hi');").unwrap();
+    fs::write(dir.join("main.rhai"), "log(\"hi\");").unwrap();
 }
 
 #[test]

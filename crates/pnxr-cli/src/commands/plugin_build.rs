@@ -163,7 +163,7 @@ pub fn build(dir: Option<&str>) -> CmdResult {
     let dir = PathBuf::from(dir.unwrap_or("."));
     let plugin = build_in(&dir)?;
     let m = &plugin.manifest;
-    crate::out!("{} {} (API {}): the API check passes", m.name, m.version, m.api.unwrap_or(1));
+    crate::out!("{} {} (API {}): the API check passes", m.name, m.version, m.api.unwrap_or(2));
     if let Some(hash) = &m.sha256 {
         crate::out!("{}  {}", hash, m.main);
     }

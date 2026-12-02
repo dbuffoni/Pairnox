@@ -253,7 +253,7 @@ impl App {
                     let (source, _) = Self::script_for_ai(target, state);
                     let written = tempfile::Builder::new()
                         .prefix("pnxr-current-")
-                        .suffix(".ts")
+                        .suffix(".rhai")
                         .tempfile()
                         .and_then(|mut file| {
                             use std::io::Write;

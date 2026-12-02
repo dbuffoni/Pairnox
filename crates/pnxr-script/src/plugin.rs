@@ -6,7 +6,7 @@
 //!   "name": "tidy",
 //!   "version": "1.0.0",
 //!   "description": "Moves old downloads away",
-//!   "main": "main.ts",
+//!   "main": "main.rhai",
 //!   "commands": [{ "id": "tidy", "title": "Tidy this folder", "category": "Files" }],
 //!   "permissions": { "read": ["$SELECTION"], "write": ["$PANEL"] },
 //!   "limits": { "memory": 256, "timeout": 60 }
@@ -377,7 +377,7 @@ impl Plugin {
     pub fn check_api(&self) -> Result<Vec<String>, PluginError> {
         let manifest = &self.manifest;
         let mut problems = Vec::new();
-        let api = manifest.api.unwrap_or(1);
+        let api = manifest.api.unwrap_or(crate::API_VERSION);
         let Some(spec) = pnxr_api::spec_for(api) else {
             return Ok(vec![format!("API {api} is not a version of the API")]);
         };
@@ -597,7 +597,12 @@ fn validate(manifest: &Manifest) -> Result<(), String> {
     let name_ok = !manifest.name.is_empty()
         && manifest.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     match manifest.api {
-        Some(0) => return Err("api must be 1 or more".into()),
+        Some(0) => return Err("api must be 2 or more".into()),
+        Some(1) => {
+            return Err("api 1 was the TypeScript API, removed in Pairnox 0.8.5: rewrite the plugin \
+                        for API 2 (Rhai, or Rust compiled to WASM; `pnxr run --guide`)"
+                .into());
+        }
         Some(api) if api > crate::API_VERSION => {
             return Err(format!(
                 "needs scripting API {api}; this Pairnox has API {} (update Pairnox)",
@@ -828,20 +833,22 @@ mod tests {
                 r#"{{"name":"x","version":"1","api":{api},"commands":[{{"id":"a","title":"A"}}]}}"#
             ))
         };
-        assert_eq!(with("1").unwrap().api, Some(1));
-        let newer = with("2").unwrap_err();
-        assert!(newer.contains("API 2") && newer.contains("update Pairnox"), "{newer}");
+        assert_eq!(with("2").unwrap().api, Some(2));
+        let newer = with("3").unwrap_err();
+        assert!(newer.contains("API 3") && newer.contains("update Pairnox"), "{newer}");
+        let old = with("1").unwrap_err();
+        assert!(old.contains("TypeScript"), "{old}");
         assert!(with("0").is_err());
         let none =
             manifest(r#"{"name":"x","version":"1","commands":[{"id":"a","title":"A"}]}"#).unwrap();
-        assert_eq!(none.api, None, "no api means 1");
+        assert_eq!(none.api, None, "no api means the current one");
     }
 
     #[test]
     fn a_minimal_manifest_gets_defaults() {
         let m =
             manifest(r#"{"name":"x","version":"1","commands":[{"id":"a","title":"A"}]}"#).unwrap();
-        assert_eq!(m.main, "main.ts");
+        assert_eq!(m.main, "main.rhai");
         assert_eq!(m.limits, Limits::default());
         assert_eq!(m.permissions.describe(), ["no access to files"]);
     }
@@ -852,7 +859,7 @@ mod tests {
             (r#"{"name":"Bad Name","version":"1","commands":[{"id":"a","title":"A"}]}"#, "name"),
             (r#"{"name":"x","version":"1","commands":[]}"#, "at least one"),
             (
-                r#"{"name":"x","version":"1","main":"../evil.ts","commands":[{"id":"a","title":"A"}]}"#,
+                r#"{"name":"x","version":"1","main":"../evil.rhai","commands":[{"id":"a","title":"A"}]}"#,
                 "inside",
             ),
             (
@@ -888,6 +895,7 @@ mod tests {
             selection: vec![path("/home/me/a.txt")],
             home: None,
             results: false,
+            ..Context::default()
         };
         let permissions = plugin.permissions(&context).unwrap();
         use crate::Access::{Read, Write};

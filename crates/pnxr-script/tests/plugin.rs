@@ -12,6 +12,7 @@ use tempfile::TempDir;
 const MANIFEST: &str = r#"{
   "name": "stamp",
   "version": "1.0.0",
+  "api": 2,
   "description": "Writes a list of the selection into the other panel",
   "commands": [
     { "id": "list", "title": "List the selection" },
@@ -22,13 +23,12 @@ const MANIFEST: &str = r#"{
 }"#;
 
 const MAIN: &str = r#"
-const ctx = pnxr.context!;
-if (ctx.command === "list") {
-  const names = ctx.selection.map((path: string) => pnxr.basename(path));
-  await pnxr.writeText(pnxr.join(ctx.other!, "selection.txt"), names.join("\n"));
-  pnxr.print(`listed ${names.length}`);
+if context.command == "list" {
+    let names = context.selection.map(|path| basename(path));
+    write_text(join(context.other, "selection.txt"), names.join("\n"));
+    log(`listed ${names.len()}`);
 } else {
-  await pnxr.readText(pnxr.join(ctx.panel!, "private.txt"));
+    read_text(join(context.panel, "private.txt"));
 }
 "#;
 
@@ -45,7 +45,7 @@ impl World {
             fs::create_dir(root.join(folder)).unwrap();
         }
         fs::write(root.join("source/plugin.json"), MANIFEST).unwrap();
-        fs::write(root.join("source/main.ts"), MAIN).unwrap();
+        fs::write(root.join("source/main.rhai"), MAIN).unwrap();
         fs::write(root.join("left/a.txt"), "a").unwrap();
         fs::write(root.join("left/b.txt"), "b").unwrap();
         fs::write(root.join("left/private.txt"), "p").unwrap();
@@ -64,6 +64,7 @@ impl World {
             selection: vec![local(self.path("left/a.txt")), local(self.path("left/b.txt"))],
             home: None,
             results: false,
+            ..Context::default()
         }
     }
 }
@@ -109,7 +110,7 @@ async fn an_installed_plugin_runs_its_commands_on_the_panels() {
 #[tokio::test]
 async fn the_manifest_limits_apply() {
     let w = World::new();
-    fs::write(w.path("source/main.ts"), "while (true) {}").unwrap();
+    fs::write(w.path("source/main.rhai"), "while true {}").unwrap();
     let manifest = MANIFEST.replace(r#""timeout": 5"#, r#""timeout": 1"#);
     fs::write(w.path("source/plugin.json"), manifest).unwrap();
     let installed = plugin::install(&w.path("source"), &w.path("plugins")).unwrap();

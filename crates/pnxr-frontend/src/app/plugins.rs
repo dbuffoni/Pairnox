@@ -1,7 +1,7 @@
 //! Plugin commands and scripts from the panels (Ctrl+X).
 //!
 //! Ctrl+X lists the commands of the installed plugins, and, when the cursor
-//! is on a `.ts` or `.js` file, "run this script". A plugin runs with what
+//! is on a `.rhai` file, "run this script". A plugin runs with what
 //! its manifest asks for once the user allowed it; a script from a panel
 //! may change only the folder it is in, after a confirmation each time.
 //! Both run on a thread of their own, so a stuck script never blocks the
@@ -44,7 +44,7 @@ pub enum PluginChoice {
 }
 
 /// Script file name endings.
-const SCRIPT_EXTENSIONS: [&str; 4] = [".ts", ".mts", ".js", ".mjs"];
+const SCRIPT_EXTENSIONS: [&str; 1] = [".rhai"];
 
 /// Whether `path` is a script the panels can run.
 fn is_script(path: &VfsPath) -> bool {

@@ -35,7 +35,7 @@ pub enum Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandEntry {
     /// The id shortcuts are stored under (`files.copy`, `plugin.tidy.run`,
-    /// `script.backup.ts`); empty when it cannot have shortcuts.
+    /// `script.backup.rhai`); empty when it cannot have shortcuts.
     pub id: String,
     /// Category name (`Files`, `Plugins`, ...).
     pub category: String,
