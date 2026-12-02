@@ -76,6 +76,7 @@ deno_core::extension!(
     pnxr_script,
     ops = [
         op_pnxr_version,
+        op_pnxr_api_version,
         op_pnxr_args,
         op_pnxr_context,
         op_pnxr_print,
@@ -162,8 +163,23 @@ fn display(path: &VfsPath) -> String {
     }
 }
 
+/// The stable error class (and `code`) a script sees for a provider error.
+/// The classes are defined in `js/sdk.js` and listed in ADR 0066.
+fn error_class(error: &VfsError) -> &'static str {
+    match error {
+        VfsError::NotFound(_) => "NotFound",
+        VfsError::AlreadyExists(_) | VfsError::DirectoryNotEmpty(_) => "Conflict",
+        VfsError::PermissionDenied(_) => "PermissionDenied",
+        VfsError::NotADirectory(_) | VfsError::IsADirectory(_) => "WrongKind",
+        VfsError::Unsupported { .. } | VfsError::UnknownScheme(_) => "Unsupported",
+        VfsError::InvalidPath { .. } => "InvalidArgument",
+        VfsError::Cancelled => "Cancelled",
+        _ => "Failed",
+    }
+}
+
 fn vfs_error(error: VfsError) -> JsErrorBox {
-    JsErrorBox::generic(error.to_string())
+    JsErrorBox::new(error_class(&error), error.to_string())
 }
 
 /// `C:` or `C:/...`: a Windows drive.
@@ -185,7 +201,7 @@ fn resolve(base: &Path, text: &str) -> Result<VfsPath, JsErrorBox> {
     } else {
         VfsPath::from_local(base.join(text))
     };
-    parsed.map_err(|e| JsErrorBox::type_error(e.to_string()))
+    parsed.map_err(|e| JsErrorBox::new("InvalidArgument", e.to_string()))
 }
 
 /// Resolves and checks a location; returns it with the registry.
@@ -248,6 +264,11 @@ fn op_pnxr_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
+#[op2(fast)]
+fn op_pnxr_api_version() -> u32 {
+    crate::API_VERSION
+}
+
 #[op2]
 #[serde]
 fn op_pnxr_args(state: &mut OpState) -> Vec<String> {
@@ -307,9 +328,10 @@ async fn read_text_impl(
     let mut limited = reader.take(READ_TEXT_LIMIT + 1);
     limited.read_to_end(&mut data).await.map_err(|e| vfs_error(VfsError::from_io(&path, e)))?;
     if data.len() as u64 > READ_TEXT_LIMIT {
-        return Err(JsErrorBox::generic(format!("{path}: too large for readText; use copy")));
+        return Err(JsErrorBox::new("Failed", format!("{path}: too large for readText; use copy")));
     }
-    String::from_utf8(data).map_err(|_| JsErrorBox::type_error(format!("{path}: not UTF-8 text")))
+    String::from_utf8(data)
+        .map_err(|_| JsErrorBox::new("InvalidArgument", format!("{path}: not UTF-8 text")))
 }
 
 async fn image_hash_impl(
@@ -338,7 +360,7 @@ async fn image_hash_impl(
     let name = display(&path).rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
     let info = tokio::task::spawn_blocking(move || crate::imagehash::describe(&data, &name))
         .await
-        .map_err(|e| JsErrorBox::generic(e.to_string()))?;
+        .map_err(|e| JsErrorBox::new("Failed", e.to_string()))?;
     if let (Some(key), Some(info)) = (key, &info) {
         crate::hashcache::put(&key, info);
     }
@@ -370,9 +392,10 @@ async fn rename_impl(
 ) -> Result<(), JsErrorBox> {
     let provider = provider_of(&registry, &from).await?;
     if from.provider_key() != to.provider_key() {
-        return Err(JsErrorBox::type_error(format!(
-            "{from} and {to} are in different locations: use copy, then remove"
-        )));
+        return Err(JsErrorBox::new(
+            "InvalidArgument",
+            format!("{from} and {to} are in different locations: use copy, then remove"),
+        ));
     }
     provider.rename(&from, &to).await.map_err(vfs_error)
 }
@@ -639,7 +662,12 @@ fn conflict_policy(name: &str) -> Result<ConflictPolicy, JsErrorBox> {
         "overwrite-if-different-size" => ConflictPolicy::OverwriteIfDifferentSize,
         "skip" => ConflictPolicy::Skip,
         "keep-both" => ConflictPolicy::KeepBoth,
-        _ => return Err(JsErrorBox::type_error(format!("unknown conflict policy {name:?}"))),
+        _ => {
+            return Err(JsErrorBox::new(
+                "InvalidArgument",
+                format!("unknown conflict policy {name:?}"),
+            ));
+        }
     };
     Ok(policy)
 }
@@ -688,7 +716,8 @@ fn run_folder(state: &OpState, program: &str, cwd: Option<String>) -> Result<Pat
     match cwd {
         Some(text) => {
             let path = locate_in(state, &text, Access::Read)?.1;
-            path.to_local_path().ok_or_else(|| JsErrorBox::type_error("cwd must be a local folder"))
+            path.to_local_path()
+                .ok_or_else(|| JsErrorBox::new("InvalidArgument", "cwd must be a local folder"))
         }
         None => Ok(script.base.clone()),
     }
@@ -710,9 +739,12 @@ async fn run_impl(
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                JsErrorBox::generic(format!("{program} is not installed (not found on the PATH)"))
+                JsErrorBox::new(
+                    "NotFound",
+                    format!("{program} is not installed (not found on the PATH)"),
+                )
             } else {
-                JsErrorBox::generic(format!("cannot run {program}: {e}"))
+                JsErrorBox::new("Failed", format!("cannot run {program}: {e}"))
             }
         })?;
     let text = |bytes: &[u8]| {

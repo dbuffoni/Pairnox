@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.5 (in progress)
+
+- **A version for the scripting API.** `pnxr.apiVersion` is 1, and a plugin may
+  declare `"api": 1` in `plugin.json`. A plugin that needs a later API is listed
+  as "requires newer Pairnox" instead of failing when it runs (ADR 0066).
+- **Stable error codes.** Every error of a `pnxr` function has `error.code`
+  (`PermissionDenied`, `NotFound`, `Conflict`, `WrongKind`, `Unsupported`,
+  `InvalidArgument`, `Cancelled`, `Failed`). Match on the code, not the message;
+  scripts that match on the message keep working.
+
 ## 0.8.2 (in progress)
 
 - **Scripts dialog** (Settings > Scripts…, F9 "Scripts"; replaces "Write a

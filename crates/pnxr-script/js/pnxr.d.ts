@@ -8,6 +8,22 @@
 // permissions allow (`pnxr run --allow-read`, `--allow-write`).
 
 declare namespace pnxr {
+  /**
+   * What `error.code` of a failed `pnxr` function can be. The message is for
+   * people and may change; match on the code. A `pnxr` error is `Error` (and
+   * `InvalidArgument` is also a `TypeError`). A script run from a panel or
+   * plugin may rely on these codes for the API version it declares.
+   */
+  type ErrorCode =
+    | "PermissionDenied" // outside the granted locations or programs
+    | "NotFound" // the path (or program) does not exist
+    | "Conflict" // already exists, or a folder is not empty
+    | "WrongKind" // a folder was expected and it is a file, or the reverse
+    | "Unsupported" // this location cannot do it (for example writing into an archive)
+    | "InvalidArgument" // a bad path, option or value
+    | "Cancelled" // the user stopped it
+    | "Failed"; // anything else (network, disk...)
+
   /** A file, folder or link. */
   interface Entry {
     /** Last component of the path. */
@@ -94,6 +110,8 @@ declare namespace pnxr {
 
   /** The Pairnox version running the script. */
   const version: string;
+  /** The scripting API version (`"api"` in `plugin.json`); 1 for now. */
+  const apiVersion: number;
   /** Arguments given after the script name. */
   const args: string[];
   /** In a plugin command, where it was started; `null` in `pnxr run`. */

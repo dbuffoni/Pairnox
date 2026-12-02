@@ -48,6 +48,11 @@ pub const TYPES: &str =
 /// assistants (`pnxr run --guide`).
 pub const GUIDE: &str = include_str!("../js/GUIDE.md");
 
+/// The version of the scripting API (`pnxr.apiVersion`, `"api"` in
+/// `plugin.json`). It rises only when a change could break a plugin written
+/// for the version before (ADR 0066).
+pub const API_VERSION: u32 = 1;
+
 /// Default limit of the V8 heap.
 pub const DEFAULT_HEAP_LIMIT: usize = 512 * 1024 * 1024;
 

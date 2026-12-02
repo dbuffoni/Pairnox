@@ -105,6 +105,9 @@ pub struct Manifest {
     /// The oldest `pnxr` version it works with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_pnxr: Option<String>,
+    /// The scripting API version it is written for (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<u32>,
     /// The script, relative to the plugin folder.
     #[serde(default = "default_main")]
     pub main: String,
@@ -515,6 +518,16 @@ pub struct Context {
 fn validate(manifest: &Manifest) -> Result<(), String> {
     let name_ok = !manifest.name.is_empty()
         && manifest.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    match manifest.api {
+        Some(0) => return Err("api must be 1 or more".into()),
+        Some(api) if api > crate::API_VERSION => {
+            return Err(format!(
+                "needs scripting API {api}; this Pairnox has API {} (update Pairnox)",
+                crate::API_VERSION
+            ));
+        }
+        _ => {}
+    }
     if !name_ok {
         return Err(format!("name {:?}: use lowercase letters, digits and dashes", manifest.name));
     }
@@ -714,6 +727,22 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_api_version_is_checked() {
+        let with = |api: &str| {
+            manifest(&format!(
+                r#"{{"name":"x","version":"1","api":{api},"commands":[{{"id":"a","title":"A"}}]}}"#
+            ))
+        };
+        assert_eq!(with("1").unwrap().api, Some(1));
+        let newer = with("2").unwrap_err();
+        assert!(newer.contains("API 2") && newer.contains("update Pairnox"), "{newer}");
+        assert!(with("0").is_err());
+        let none =
+            manifest(r#"{"name":"x","version":"1","commands":[{"id":"a","title":"A"}]}"#).unwrap();
+        assert_eq!(none.api, None, "no api means 1");
     }
 
     #[test]

@@ -342,3 +342,28 @@ fn every_function_the_types_declare_exists_at_run_time() {
         assert!(defined, "{name} is declared but not defined in library.js");
     }
 }
+
+#[tokio::test]
+async fn errors_carry_a_stable_code() {
+    let s = Sandbox::new();
+    write(&s.path("exists.txt"), "x");
+    let source = r#"
+        const code = async (work: () => Promise<unknown>) => {
+            try { await work(); return "none"; } catch (e) { return `${e.code}/${e.name}/${e instanceof TypeError}`; }
+        };
+        pnxr.print(pnxr.apiVersion);
+        pnxr.print(await code(() => pnxr.readText("missing.txt")));
+        pnxr.print(await code(() => pnxr.mkdir("exists.txt")));
+        pnxr.print(await code(() => pnxr.list("exists.txt")));
+        pnxr.print(await code(() => pnxr.copy(["exists.txt"], ".", { conflict: "bogus" })));
+        pnxr.print(await code(() => pnxr.readText("sftp://nowhere.invalid/x")));
+    "#;
+    s.run(source, s.own_folder()).await.unwrap();
+    let out = s.printed();
+    assert_eq!(out[0], "1");
+    assert_eq!(out[1], "NotFound/NotFound/false");
+    assert_eq!(out[2], "Conflict/Conflict/false");
+    assert_eq!(out[3], "WrongKind/WrongKind/false");
+    assert_eq!(out[4], "InvalidArgument/InvalidArgument/true");
+    assert!(out[5].starts_with("PermissionDenied/PermissionDenied/"), "{}", out[5]);
+}

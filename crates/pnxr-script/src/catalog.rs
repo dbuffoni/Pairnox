@@ -509,10 +509,20 @@ mod tests {
             r#"{"name":"newer","version":"2.0.0","description":"d","future_field":1}"#,
         )
         .unwrap();
+        // A plugin written for a later scripting API is listed the same way.
+        let later = dir.path().join("plugins/later");
+        fs::create_dir_all(&later).unwrap();
+        fs::write(
+            later.join("plugin.json"),
+            r#"{"name":"later","version":"1.0.0","description":"d","api":99,
+                "commands":[{"id":"a","title":"A"}]}"#,
+        )
+        .unwrap();
         let spec = RepositorySpec { url: "https://example.org/x.git".into(), reference: None };
         let (entries, problems) = scan(dir.path(), &spec);
         assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(entries.len(), 2);
+        assert_eq!(entries.len(), 3);
+        assert!(entries.iter().find(|e| e.name == "later").unwrap().needs_newer);
         let newer = entries.iter().find(|e| e.name == "newer").unwrap();
         assert!(newer.needs_newer);
         let row = Row { entry: newer.clone(), installed: None, update: false };
