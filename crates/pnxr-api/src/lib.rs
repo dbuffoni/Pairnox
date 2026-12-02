@@ -126,6 +126,20 @@ pub struct Asked {
     pub all: bool,
 }
 
+/// An operation name as Rhai and WASM name it: `readText` is `read_text`.
+pub fn snake_case(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('_');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// The members of the global `pnxr` that are not operations.
 pub const VALUES: &[&str] = &["version", "apiVersion", "args", "context"];
 

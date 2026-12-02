@@ -1,4 +1,4 @@
-//! Remembers the hashes of pictures between runs (`pnxr.imageHash`), so a
+//! Remembers the hashes of pictures between runs (`image_hash`), so a
 //! second look at a big folder only decodes the pictures that are new or
 //! changed. A picture is known by its location, size and modification time.
 //!

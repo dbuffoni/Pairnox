@@ -1,4 +1,4 @@
-//! The perceptual hash behind `pnxr.imageHash` (used by the image-duplicates
+//! The perceptual hash behind `image_hash` (used by the image-duplicates
 //! plugin): a "difference hash" of a 9×8 grey thumbnail. Pictures that are
 //! resized or re-encoded copies of each other have hashes that differ in a few
 //! of the 64 bits.
@@ -9,7 +9,7 @@ use image::imageops::FilterType;
 /// Pictures bigger than this are not decoded.
 pub const PICTURE_LIMIT: u64 = pnxr_picture::PICTURE_LIMIT;
 
-/// What `pnxr.imageHash` returns.
+/// What `image_hash` returns.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ImageInfo {
     /// The hash, as 16 hexadecimal digits.

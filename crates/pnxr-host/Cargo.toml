@@ -1,0 +1,29 @@
+[package]
+name = "pnxr-host"
+description = "The host of the Pairnox scripting API: every operation once, in Rust, with permissions, limits, error codes and the dialogs a script may open. Rhai and WASM are thin adapters over it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+pnxr-api.workspace = true
+pnxr-vfs.workspace = true
+pnxr-ops.workspace = true
+pnxr-config.workspace = true
+pnxr-picture.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "rt", "rt-multi-thread", "sync", "time", "net", "process"] }
+
+[dev-dependencies]
+pnxr-providers.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true
