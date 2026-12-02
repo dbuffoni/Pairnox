@@ -118,7 +118,7 @@ fn store_lines(rows: &[&StoreRow]) -> (Vec<String>, Vec<Option<RowMark>>) {
     let mut lines = Vec::new();
     let mut marks = Vec::new();
     for row in rows {
-        let head = format!("{:<10} {:<name$} {:<version$} ", row.origin, row.name, row.version);
+        let head = format!("{:<10} {:<name$}  {:<version$} ", row.origin, row.name, row.version);
         let flag = row.flag();
         marks.push(
             row.accent()

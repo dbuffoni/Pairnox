@@ -229,6 +229,41 @@ impl qobject::Commander {
         self.refresh();
     }
 
+    pub(crate) fn form_click(mut self: Pin<&mut Self>, id: &QString, line: i32, column: i32) {
+        let id = id.to_string();
+        self.as_mut()
+            .rust_mut()
+            .with_app(|app| app.form_click(&id, line.max(0) as usize, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn form_step(mut self: Pin<&mut Self>, id: &QString, back: bool) {
+        let id = id.to_string();
+        self.as_mut().rust_mut().with_app(|app| app.form_step(&id, back));
+        self.refresh();
+    }
+
+    pub(crate) fn form_row(mut self: Pin<&mut Self>, id: &QString, row: i32, toggle: bool) {
+        let id = id.to_string();
+        self.as_mut().rust_mut().with_app(|app| app.form_row(&id, row.max(0) as usize, toggle));
+        self.refresh();
+    }
+
+    pub(crate) fn form_tab(mut self: Pin<&mut Self>, tab: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.form_tab(tab.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn input_click(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.input_click(column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn scroll_overlay(mut self: Pin<&mut Self>, lines: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.scroll_overlay(lines as isize));
+        self.refresh();
+    }
+
     pub(crate) fn click_row(mut self: Pin<&mut Self>, side: i32, row: i32) {
         self.as_mut().rust_mut().with_app(|app| app.click_row(side_of(side), row.max(0) as usize));
         self.refresh();

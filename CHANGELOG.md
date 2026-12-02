@@ -10,6 +10,14 @@
   `InvalidArgument`, `Cancelled`, `Failed`). Match on the code, not the message;
   scripts that match on the message keep working.
 
+## 0.8.3 (in progress)
+
+- **The mouse in every dialog**, in the terminal and in the window: click a
+  field to focus it and put the cursor there, click a box to flip it, click
+  an option to change it, click a tab, click a list row (double-click chooses
+  it or leaves it out); the same for questions, lists, Settings and the
+  transfer queue; the wheel moves through them. The keyboard is unchanged.
+
 ## 0.8.2 (in progress)
 
 - **Scripts dialog** (Settings > Scripts…, F9 "Scripts"; replaces "Write a

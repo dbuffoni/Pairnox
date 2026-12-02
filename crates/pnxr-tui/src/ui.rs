@@ -23,7 +23,7 @@ use pnxr_frontend::view::{
     scroll_offset, size_text, tab_title,
 };
 use pnxr_frontend::{
-    Accent, App, ChooseDialog, ChoosePurpose, InputDialog, Overlay, TextField, Viewer,
+    Accent, App, ChooseDialog, ChoosePurpose, Hit, InputDialog, Overlay, Target, TextField, Viewer,
     display_location, side_index,
 };
 
@@ -50,6 +50,7 @@ fn highlight() -> Style {
 /// Draws the whole screen.
 pub fn draw(frame: &mut Frame, app: &mut App) {
     crate::graphics::use_setting(app.context().config.viewer.terminal_images);
+    app.clear_hits();
     // Documents are laid out for the width they get: the whole screen in
     // the viewer, one panel in the quick view (both inside a border).
     let width = frame.area().width as usize;
@@ -89,12 +90,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if let Some(overlay) = &app.overlay {
         match overlay {
             Overlay::Help => draw_help(frame, app),
-            Overlay::Commands(palette) => draw_commands(frame, app, palette),
+            Overlay::Commands(palette) => {
+                let hits = draw_commands(frame, app, palette);
+                app.hits.extend(hits);
+            }
             Overlay::Input(dialog) => {
                 let hint = app.with_back(dialog.hint());
                 let mut scroll = app.dialog_scroll;
-                draw_input(frame, dialog, &hint, &mut scroll);
+                let hits = draw_input(frame, dialog, &hint, &mut scroll);
                 app.dialog_scroll = scroll;
+                app.hits.extend(hits);
             }
             Overlay::Confirm(dialog) => {
                 let hint = app.with_back(dialog.hint());
@@ -103,8 +108,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 app.dialog_scroll = scroll;
             }
             Overlay::Choose(dialog) => {
-                let page = draw_choose(frame, dialog, &app.with_back(dialog.shown_footer()));
+                let (page, hits) =
+                    draw_choose(frame, dialog, &app.with_back(dialog.shown_footer()));
                 app.page = page;
+                app.hits.extend(hits);
             }
             Overlay::Message(dialog) if !dialog.is_log() => {
                 let hint = app.with_back(dialog.hint());
@@ -126,9 +133,18 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 let page = draw_viewer(frame, viewer, frame.area());
                 app.page = page;
             }
-            Overlay::Jobs(view) => draw_jobs(frame, app, view.cursor),
-            Overlay::Settings(screen) => draw_settings(frame, app, screen),
-            Overlay::Form(dialog) => draw_form(frame, &dialog.form.view()),
+            Overlay::Jobs(view) => {
+                let hits = draw_jobs(frame, app, view.cursor);
+                app.hits.extend(hits);
+            }
+            Overlay::Settings(screen) => {
+                let hits = draw_settings(frame, app, screen);
+                app.hits.extend(hits);
+            }
+            Overlay::Form(dialog) => {
+                let hits = draw_form(frame, &dialog.form.view());
+                app.hits.extend(hits);
+            }
         }
     }
     if let Some(conflict) = app.pending_conflict() {
@@ -784,7 +800,8 @@ const COMMANDS_HEIGHT: u16 = 24;
 /// Columns of the function-key column of the command list (`Shift+F5 Unpack`).
 const FKEY_COLUMN: usize = 18;
 
-fn draw_commands(frame: &mut Frame, app: &App, palette: &CommandPalette) {
+fn draw_commands(frame: &mut Frame, app: &App, palette: &CommandPalette) -> Vec<Hit> {
+    let mut hits = Vec::new();
     let view = commands_view(app, palette);
     let area = frame.area();
     let width = 96.min(area.width.saturating_sub(4)).max(20);
@@ -802,8 +819,18 @@ fn draw_commands(frame: &mut Frame, app: &App, palette: &CommandPalette) {
     frame.render_widget(block, rect);
 
     let mut buttons = Vec::new();
+    let mut button_x = inner.x;
     for (i, name) in view.categories.iter().enumerate() {
         let text = format!(" {name} ");
+        let button_width = text.chars().count() as u16;
+        hits.push(Hit::new(
+            button_x,
+            inner.y,
+            button_width,
+            1,
+            Target::Pick { what: "category", index: i },
+        ));
+        button_x += button_width + 1;
         buttons.push(if i == view.category {
             Span::styled(text, highlight())
         } else {
@@ -826,6 +853,13 @@ fn draw_commands(frame: &mut Frame, app: &App, palette: &CommandPalette) {
         lines.push(Line::styled(" Nothing matches", dim()));
     }
     for (i, row) in view.rows.iter().enumerate().skip(skip).take(visible) {
+        hits.push(Hit::new(
+            inner.x,
+            inner.y + lines.len() as u16,
+            inner.width,
+            1,
+            Target::Pick { what: "command", index: i },
+        ));
         let keys_width = row.keys.chars().count() + FKEY_COLUMN + 1;
         let name = fit(&row.name, width.saturating_sub(keys_width + 5));
         let gap = width.saturating_sub(name.chars().count() + keys_width + 4);
@@ -846,6 +880,7 @@ fn draw_commands(frame: &mut Frame, app: &App, palette: &CommandPalette) {
         );
     }
     frame.render_widget(Paragraph::new(lines), inner);
+    hits
 }
 
 /// `text` broken into lines of at most `width` characters at spaces, at
@@ -899,7 +934,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut usize) {
+fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut usize) -> Vec<Hit> {
     let screen = frame.area();
     let width = box_width(screen);
     let inner_width = width.saturating_sub(2) as usize;
@@ -959,12 +994,21 @@ fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut 
         x: inner.x + 1 + column as u16,
         y: inner.y + prompt.len() as u16,
     });
+    vec![Hit::new(
+        inner.x + 1,
+        inner.y + prompt.len() as u16,
+        field_width as u16,
+        1,
+        Target::Input { skip: dialog.field.cursor() - column },
+    )]
 }
 
 /// A form: its rows of controls, side by side when they fit (one under the
 /// other when they do not), the error under the control it belongs to, the
 /// keys below.
-fn draw_form(frame: &mut Frame, view: &FormView) {
+fn draw_form(frame: &mut Frame, view: &FormView) -> Vec<Hit> {
+    // Places to click, as (x, line, width, rows, target) inside the window.
+    let mut spots: Vec<(usize, usize, usize, usize, Target)> = Vec::new();
     let screen = frame.area();
     let width = box_width(screen);
     let inner_width = width.saturating_sub(2) as usize;
@@ -972,8 +1016,12 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
     let mut cursor: Option<(usize, usize)> = None;
     if !view.tabs.is_empty() {
         let mut spans = Vec::new();
+        let mut at = 0;
         for (i, tab) in view.tabs.iter().enumerate() {
             let text = format!(" {tab} ");
+            let tab_width = text.chars().count();
+            spots.push((at, 0, tab_width, 1, Target::Tab(i)));
+            at += tab_width + 1;
             spans.push(if i == view.tab {
                 Span::styled(text, highlight())
             } else {
@@ -991,7 +1039,14 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
             if let [control] = group
                 && control.kind == "multi"
             {
-                draw_multi(control, inner_width, screen.height, &mut lines, &mut cursor);
+                draw_multi(
+                    control,
+                    inner_width,
+                    screen.height,
+                    &mut lines,
+                    &mut cursor,
+                    &mut spots,
+                );
                 if !control.error.is_empty() {
                     lines.push(Line::styled(
                         format!("   ! {}", control.error),
@@ -1008,11 +1063,32 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
             let mut column = 1usize;
             let mut extra: Vec<Line> = Vec::new();
             for control in group {
-                let (parts, at) = draw_control(control, room);
+                let (parts, at, skip) = draw_control(control, room);
                 if let Some(at) = at {
                     cursor = Some((column + at, lines.len()));
                 }
                 let used: usize = parts.iter().map(|s| s.content.chars().count()).sum();
+                let label_width =
+                    if control.label.is_empty() { 0 } else { control.label.chars().count() + 1 };
+                let id = control.id.clone();
+                match control.kind.as_str() {
+                    "check" => spots.push((column, lines.len(), used, 1, Target::Check(id))),
+                    "option" => spots.push((
+                        column + label_width,
+                        lines.len(),
+                        used.saturating_sub(label_width),
+                        1,
+                        Target::Option(id),
+                    )),
+                    "text" | "password" => spots.push((
+                        column + label_width,
+                        lines.len(),
+                        used.saturating_sub(label_width),
+                        1,
+                        Target::Text { id, skip, top: 0 },
+                    )),
+                    _ => {}
+                }
                 spans.extend(parts);
                 spans.push(Span::raw("  "));
                 column += used + 2;
@@ -1023,6 +1099,16 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
                     ));
                 }
                 if control.kind == "list" {
+                    // The rows come after the line of the controls and the
+                    // lines of `extra` so far.
+                    let at = lines.len() + 1 + extra.len() + usize::from(control.more_above > 0);
+                    spots.push((
+                        0,
+                        at,
+                        inner_width,
+                        control.lines.len(),
+                        Target::FormRows { id: control.id.clone(), first: control.more_above },
+                    ));
                     if control.more_above > 0 {
                         extra.push(Line::styled(
                             format!("   … {} above", control.more_above),
@@ -1067,6 +1153,19 @@ fn draw_form(frame: &mut Frame, view: &FormView) {
     if let Some((x, y)) = cursor {
         frame.set_cursor_position(Position { x: inner.x + x as u16, y: inner.y + y as u16 });
     }
+    spots
+        .into_iter()
+        .filter(|(_, line, ..)| *line < usize::from(inner.height))
+        .map(|(x, line, width, rows, target)| {
+            Hit::new(
+                inner.x + x as u16,
+                inner.y + line as u16,
+                width.min(usize::from(inner.width).saturating_sub(x)) as u16,
+                rows as u16,
+                target,
+            )
+        })
+        .collect()
 }
 
 /// A multi-line field as a block of rows (a script): as many as the screen
@@ -1077,6 +1176,7 @@ fn draw_multi(
     screen_height: u16,
     lines: &mut Vec<Line<'static>>,
     cursor: &mut Option<(usize, usize)>,
+    spots: &mut Vec<(usize, usize, usize, usize, Target)>,
 ) {
     let height = usize::from(screen_height).saturating_sub(12).clamp(4, 14);
     let width = inner_width.saturating_sub(2).max(8);
@@ -1089,6 +1189,13 @@ fn draw_multi(
         let text = rows.get(top + n).copied().unwrap_or("");
         let chars: Vec<char> = text.chars().collect();
         let skip = if top + n == row { column.saturating_sub(width - 1) } else { 0 };
+        spots.push((
+            1,
+            lines.len(),
+            width,
+            1,
+            Target::Text { id: control.id.clone(), skip, top: top + n },
+        ));
         let shown: String = chars.iter().skip(skip).take(width).collect();
         lines.push(Line::styled(format!(" {shown:<width$}"), Style::new().bg(Color::DarkGray)));
     }
@@ -1121,20 +1228,20 @@ fn control_width(control: &ControlView) -> usize {
 
 /// A control as spans, in `room` columns when it stretches, and where the
 /// cursor goes in it (columns from its start) when it has the focus.
-fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Option<usize>) {
+fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Option<usize>, usize) {
     let label =
         if control.label.is_empty() { String::new() } else { format!("{} ", control.label) };
     let focus = if control.focused { highlight() } else { Style::new() };
     match control.kind.as_str() {
         "check" => {
             let mark = if control.checked { "[x]" } else { "[ ]" };
-            (vec![Span::styled(format!("{mark} {}", control.label), focus)], None)
+            (vec![Span::styled(format!("{mark} {}", control.label), focus)], None, 0)
         }
         "option" => {
-            (vec![Span::raw(label), Span::styled(format!("< {} >", control.text), focus)], None)
+            (vec![Span::raw(label), Span::styled(format!("< {} >", control.text), focus)], None, 0)
         }
-        "readonly" => (vec![Span::styled(control.text.clone(), dim())], None),
-        "list" => (Vec::new(), None),
+        "readonly" => (vec![Span::styled(control.text.clone(), dim())], None, 0),
+        "list" => (Vec::new(), None, 0),
         _ => {
             let field_width = if control.width > 0 {
                 control.width
@@ -1149,6 +1256,7 @@ fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Opti
             (
                 vec![Span::raw(label), Span::styled(format!("{shown:<field_width$}"), style)],
                 control.focused.then_some(at),
+                first,
             )
         }
     }
@@ -1201,7 +1309,7 @@ fn wrap_row(text: &str, width: usize, hang: usize) -> Vec<String> {
 }
 
 /// Draws a list dialog; returns its page height.
-fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize {
+fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> (usize, Vec<Hit>) {
     let area = frame.area();
     let longest = dialog.items.iter().map(|i| i.chars().count()).max().unwrap_or(20);
     let filtering = dialog.keeps_size();
@@ -1262,6 +1370,18 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
     // Scrolling is by visual row: the cursor's item stays in view.
     let last_of_cursor = visual.iter().rposition(|(i, _)| *i == dialog.cursor).unwrap_or(0);
     let offset = (last_of_cursor + 1).saturating_sub(rows);
+    let mut hits = Vec::new();
+    if !dialog.items.is_empty() {
+        for (n, (i, _)) in visual.iter().skip(offset).take(rows).enumerate() {
+            hits.push(Hit::new(
+                inner.x,
+                inner.y + n as u16,
+                inner.width,
+                1,
+                Target::List { what: "choose", first: *i, per: 1 },
+            ));
+        }
+    }
     let lines: Vec<Line> = if dialog.items.is_empty() {
         vec![Line::styled("(nothing yet)", dim())]
     } else {
@@ -1296,7 +1416,7 @@ fn draw_choose(frame: &mut Frame, dialog: &ChooseDialog, footer: &str) -> usize 
             .collect()
     };
     frame.render_widget(Paragraph::new(lines), inner);
-    rows
+    (rows, hits)
 }
 
 /// Draws the full-screen viewer; returns its page height.
@@ -1426,7 +1546,11 @@ fn draw_image(frame: &mut Frame, picture: &image::RgbaImage, zoom: Zoom, area: R
 }
 
 /// Draws the settings screen (Ctrl+,): options, shortcuts and commands.
-fn draw_settings(frame: &mut Frame, app: &App, screen: &pnxr_frontend::settings::SettingsScreen) {
+fn draw_settings(
+    frame: &mut Frame,
+    app: &App,
+    screen: &pnxr_frontend::settings::SettingsScreen,
+) -> Vec<Hit> {
     let area = frame.area();
     let rect =
         centered(area, area.width.saturating_sub(4).min(100), area.height.saturating_sub(2).max(8));
@@ -1453,6 +1577,23 @@ fn draw_settings(frame: &mut Frame, app: &App, screen: &pnxr_frontend::settings:
             help_row,
         );
     }
+    // The first row shown is the cursor's place less its place in the view.
+    let first = screen.cursor.saturating_sub(view.cursor);
+    let hits = view
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.kind != "header")
+        .map(|(n, _)| {
+            Hit::new(
+                inner.x,
+                inner.y + n as u16,
+                inner.width,
+                1,
+                Target::List { what: "setting", first: first + n, per: 1 },
+            )
+        })
+        .collect();
     let width = inner.width as usize;
     let value_width = (width / 3).clamp(12, 40);
     let label_width = width.saturating_sub(value_width + 3);
@@ -1484,9 +1625,11 @@ fn draw_settings(frame: &mut Frame, app: &App, screen: &pnxr_frontend::settings:
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+    hits
 }
 
-fn draw_jobs(frame: &mut Frame, app: &App, cursor: usize) {
+fn draw_jobs(frame: &mut Frame, app: &App, cursor: usize) -> Vec<Hit> {
+    let mut hits = Vec::new();
     let area = frame.area();
     let rect =
         centered(area, area.width.saturating_sub(6).max(40), area.height.saturating_sub(4).max(8));
@@ -1512,6 +1655,14 @@ fn draw_jobs(frame: &mut Frame, app: &App, cursor: usize) {
         // Three rows a job; the highlighted one stays in sight.
         let visible = (inner.height as usize / 3).max(1);
         let offset = (cursor + 1).saturating_sub(visible);
+        let shown = app.jobs.len().saturating_sub(offset).min(visible + 1);
+        hits.push(Hit::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            (shown * 3).min(inner.height as usize) as u16,
+            Target::List { what: "job", first: offset, per: 3 },
+        ));
         for (i, job) in app.jobs.iter().enumerate().skip(offset) {
             let text = fit(&job_line(job, app), inner.width as usize);
             let width = inner.width as usize;
@@ -1534,6 +1685,7 @@ fn draw_jobs(frame: &mut Frame, app: &App, cursor: usize) {
         lines
     };
     frame.render_widget(Paragraph::new(lines), inner);
+    hits
 }
 
 #[cfg(test)]
