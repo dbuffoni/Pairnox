@@ -12,17 +12,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - name: wasm and script tests
-        shell: bash
-        continue-on-error: true
-        run: cargo test -p pnxr-wasm -p pnxr-script --no-fail-fast 2>&1 | grep -E "^test |test result|panicked|error|Running" | head -150
-      - name: the failing plugin run
+      - name: wasm tests one by one, debug
         shell: bash
         continue-on-error: true
         run: |
-          cargo build -p pnxr-cli
-          mkdir -p /tmp/w/work; cp crates/pnxr-script/../../plugins/image-duplicates/plugin.json /tmp/w/ 2>/dev/null
-          export PNXR_CONFIG_DIR=/tmp/w/c PNXR_DATA_DIR=/tmp/w/d RUST_BACKTRACE=full
-          target/debug/pnxr.exe plugin install plugins/image-duplicates; echo "install exit $?"
-          target/debug/pnxr.exe plugin allow image-duplicates; echo "allow exit $?"
-          target/debug/pnxr.exe plugin run image-duplicates find --panel /tmp/w/work; echo "run exit $?"
+          cargo test -p pnxr-wasm --test run --no-run 2>&1 | tail -2
+          exe=$(ls target/debug/deps/run-*.exe | head -1)
+          for t in $($exe --list 2>/dev/null | grep ': test' | sed 's/: test//'); do
+            $exe --exact "$t" --test-threads=1 >/tmp/out.txt 2>&1; echo "$t => exit $?"
+          done
+      - name: wasm tests, release
+        shell: bash
+        continue-on-error: true
+        run: cargo test --release -p pnxr-wasm --test run 2>&1 | grep -E "^test |test result|error" | head -30
