@@ -1,0 +1,935 @@
+//! The operations of the API, once. See the crate documentation.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, UNIX_EPOCH};
+
+use serde_json::json;
+
+use pnxr_ops::{
+    ConflictPolicy, DeleteOptions, ExecuteOptions, Executor, PlanOptions, Step, delete_paths,
+    plan_copy, plan_move,
+};
+use pnxr_vfs::{
+    Entry, EntryKind, Provider, ProviderRegistry, VfsError, VfsPath, WriteOptions, collect_listing,
+};
+use serde::Serialize;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use crate::permissions::{Access, Permissions};
+use crate::ui::{Ui, UiRequest};
+
+pub use crate::imagehash::ImageInfo;
+
+/// Largest file `read_text` reads: scripts that need more should copy.
+pub const READ_TEXT_LIMIT: u64 = 256 * 1024 * 1024;
+
+/// Largest output kept from a program; the rest is dropped.
+const RUN_OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
+
+/// Receives what the script prints.
+pub type Output = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Set to stop a script: every operation and every step of the engine
+/// looks at it.
+pub type StopSignal = Arc<AtomicBool>;
+
+/// An operation failed. `code` is one of the stable codes of the spec
+/// (`PermissionDenied`, `NotFound`, `Conflict`, `WrongKind`, `Unsupported`,
+/// `InvalidArgument`, `Cancelled`, `Failed`).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct HostError {
+    /// The code, for scripts to match on.
+    pub code: &'static str,
+    /// What went wrong, for people.
+    pub message: String,
+}
+
+impl HostError {
+    /// An error with `code`.
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        HostError { code, message: message.into() }
+    }
+}
+
+/// The stable error code for a provider error.
+pub fn error_code(error: &VfsError) -> &'static str {
+    match error {
+        VfsError::NotFound(_) => "NotFound",
+        VfsError::AlreadyExists(_) | VfsError::DirectoryNotEmpty(_) => "Conflict",
+        VfsError::PermissionDenied(_) => "PermissionDenied",
+        VfsError::NotADirectory(_) | VfsError::IsADirectory(_) => "WrongKind",
+        VfsError::Unsupported { .. } | VfsError::UnknownScheme(_) => "Unsupported",
+        VfsError::InvalidPath { .. } => "InvalidArgument",
+        VfsError::Cancelled => "Cancelled",
+        _ => "Failed",
+    }
+}
+
+fn vfs_error(error: VfsError) -> HostError {
+    HostError::new(error_code(&error), error.to_string())
+}
+
+/// An entry as scripts see it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EntryInfo {
+    /// The last component.
+    pub name: String,
+    /// The whole location, local paths as plain paths.
+    pub path: String,
+    /// `file`, `dir`, `symlink` or `other`.
+    pub kind: &'static str,
+    /// Size in bytes.
+    pub size: i64,
+    /// Modification time, milliseconds since 1970.
+    pub modified: Option<i64>,
+}
+
+impl EntryInfo {
+    fn new(entry: &Entry, path: &VfsPath) -> Self {
+        EntryInfo {
+            name: entry.name.clone(),
+            path: display(path),
+            kind: match entry.kind {
+                EntryKind::File => "file",
+                EntryKind::Directory => "dir",
+                EntryKind::Symlink => "symlink",
+                EntryKind::Other => "other",
+            },
+            size: entry.size as i64,
+            modified: entry
+                .modified
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map(|age| age.as_millis() as i64),
+        }
+    }
+}
+
+/// What `copy` reports. Counts are of files (and links): folders are
+/// created as needed and not counted.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CopyReport {
+    /// Files copied.
+    pub done: usize,
+    /// Files skipped by the conflict policy.
+    pub skipped: usize,
+    /// What failed, one line each.
+    pub failed: Vec<String>,
+    /// Bytes copied.
+    pub bytes: i64,
+}
+
+/// What `run` reports.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunReport {
+    /// The exit code (-1 when killed by a signal).
+    pub code: i32,
+    /// Standard output.
+    pub stdout: String,
+    /// Standard error.
+    pub stderr: String,
+}
+
+/// Where a plugin command was started: `context` in the script.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Invocation {
+    /// The command's id from the manifest.
+    pub command: String,
+    /// The folder of the active panel.
+    pub panel: Option<String>,
+    /// The folder of the other panel.
+    pub other: Option<String>,
+    /// The selected (or current) entries of the active panel.
+    pub selection: Vec<String>,
+    /// Whether the program that started the command can show a list of
+    /// results (`show_results`); the window and the terminal can.
+    pub results: bool,
+    /// For a handler: what started it (`{ "on": "folder-changed", "path": .. }`).
+    pub event: Option<serde_json::Value>,
+}
+
+impl Invocation {
+    /// The context of `command` run with these panels and selection.
+    pub fn new(
+        command: &str,
+        panel: Option<&VfsPath>,
+        other: Option<&VfsPath>,
+        selection: &[VfsPath],
+    ) -> Self {
+        Invocation {
+            command: command.to_owned(),
+            panel: panel.map(display),
+            other: other.map(display),
+            selection: selection.iter().map(display).collect(),
+            results: std::env::var_os("PNXR_RESULTS").is_some_and(|v| v == "1"),
+            event: None,
+        }
+    }
+}
+
+/// What a job of the queue does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobKind {
+    /// Copy the sources into the destination.
+    Copy,
+    /// Move the sources into the destination.
+    Move,
+    /// Delete the sources (the destination is unused).
+    Delete,
+}
+
+/// Runs the bulk operations of a script as jobs of the program's queue, so
+/// that they show in the jobs window with their progress (and can be
+/// paused or cancelled there). The call waits for the job to end.
+pub trait Jobs: Send + Sync {
+    /// Queues the job and waits for it. `conflict` and `trash` are what the
+    /// script asked for; the queue may apply the user's settings instead.
+    fn run(
+        &self,
+        kind: JobKind,
+        sources: Vec<VfsPath>,
+        destination: Option<VfsPath>,
+        trash: bool,
+    ) -> Result<CopyReport, HostError>;
+}
+
+/// What a [`Host`] is made of.
+pub struct HostOptions {
+    /// Providers for every location the script names.
+    pub registry: Arc<ProviderRegistry>,
+    /// The folder relative paths start from.
+    pub base: PathBuf,
+    /// What the script may touch.
+    pub permissions: Permissions,
+    /// The arguments (`args`).
+    pub args: Vec<String>,
+    /// Receives `print` output, one call per print.
+    pub output: Output,
+    /// For a plugin command: where it was started (`context`).
+    pub invocation: Option<Invocation>,
+    /// Shows dialogs. `None`: dialogs fail with `Unsupported`.
+    pub ui: Option<Arc<dyn Ui>>,
+    /// Runs copy, move and delete as jobs of the queue. `None`: they run
+    /// at once, with the same engine.
+    pub jobs: Option<Arc<dyn Jobs>>,
+    /// The file the plugin's own store is kept in. `None`: no store.
+    pub store: Option<PathBuf>,
+    /// Stops the script when set.
+    pub stop: StopSignal,
+}
+
+/// The operations of the API for one running script or plugin.
+pub struct Host {
+    registry: Arc<ProviderRegistry>,
+    base: PathBuf,
+    permissions: Permissions,
+    args: Vec<String>,
+    output: Output,
+    invocation: Option<Invocation>,
+    ui: Option<Arc<dyn Ui>>,
+    jobs: Option<Arc<dyn Jobs>>,
+    store: Option<PathBuf>,
+    stop: StopSignal,
+}
+
+/// A location as a script writes it: local paths stay plain paths.
+pub fn display(path: &VfsPath) -> String {
+    if path.scheme() == "file" && path.container().is_none() {
+        // Windows paths are kept as `C:/dir`, which every function here
+        // and Windows itself read back.
+        let text = path.path();
+        match text.strip_prefix('/') {
+            Some(rest) if is_drive(rest) => rest.to_owned(),
+            _ => text.to_owned(),
+        }
+    } else {
+        path.to_string()
+    }
+}
+
+/// `C:` or `C:/...`: a Windows drive.
+fn is_drive(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes.get(2).is_none_or(|b| *b == b'/' || *b == b'\\')
+}
+
+/// Resolves `text` (a URI, an absolute path, or a path relative to `base`).
+fn resolve(base: &Path, text: &str) -> Result<VfsPath, HostError> {
+    let parsed = if text.contains("://") {
+        VfsPath::parse(text)
+    } else if cfg!(windows) && (is_drive(text) || text.strip_prefix('/').is_some_and(is_drive)) {
+        // A drive path is absolute even where `Path` does not know drives.
+        VfsPath::from_local(text.trim_start_matches('/'))
+    } else {
+        VfsPath::from_local(base.join(text))
+    };
+    parsed.map_err(|e| HostError::new("InvalidArgument", e.to_string()))
+}
+
+/// Resolves names to public addresses only: a plugin can never reach the
+/// user's own machine or network, even through a name that points there.
+struct PublicOnly {
+    /// Tests only: the local machine is fine.
+    local: bool,
+}
+
+fn is_public(address: &std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match address {
+        IpAddr::V4(a) => {
+            !(a.is_loopback()
+                || a.is_private()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || a.octets()[0] == 0
+                || (a.octets()[0] == 100 && (64..128).contains(&a.octets()[1])))
+        }
+        IpAddr::V6(a) => {
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || (a.segments()[0] & 0xfe00) == 0xfc00
+                || (a.segments()[0] & 0xffc0) == 0xfe80
+                || a.to_ipv4_mapped().is_some_and(|v4| !is_public(&IpAddr::V4(v4))))
+        }
+    }
+}
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let local = self.local;
+        Box::pin(async move {
+            let found: Vec<std::net::SocketAddr> =
+                tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            let public: Vec<std::net::SocketAddr> =
+                found.into_iter().filter(|a| local || is_public(&a.ip())).collect();
+            if public.is_empty() {
+                let error: Box<dyn std::error::Error + Send + Sync> =
+                    format!("{}: this name does not lead to a public address", name.as_str())
+                        .into();
+                return Err(error);
+            }
+            Ok(Box::new(public.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// The runtime that drives the work of the synchronous functions.
+fn runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            // Pictures are decoded on these threads, and the decoders recurse
+            // deeply in debug builds (Windows threads start with 1 MiB).
+            .thread_stack_size(64 * 1024 * 1024)
+            .worker_threads(2)
+            .thread_name("pnxr-host-io")
+            .enable_all()
+            .build()
+            .expect("the runtime of the host")
+    })
+}
+
+/// The most a fetched answer may hold.
+const FETCH_LIMIT: usize = 5 * 1024 * 1024;
+/// The most a plugin's store may hold.
+const STORE_LIMIT: usize = 1024 * 1024;
+
+/// Runs `work` on [`runtime`] and waits for it.
+fn block<T: Send + 'static>(work: impl std::future::Future<Output = T> + Send + 'static) -> T {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    runtime().spawn(async move {
+        let _ = sender.send(work.await);
+    });
+    receiver.recv().expect("the runtime of the host stopped")
+}
+
+async fn provider_of(
+    registry: &ProviderRegistry,
+    path: &VfsPath,
+) -> Result<Arc<dyn Provider>, HostError> {
+    registry.provider_for(path).await.map_err(vfs_error)
+}
+
+/// A conflict policy by its name in the API.
+pub fn conflict_policy(name: &str) -> Result<ConflictPolicy, HostError> {
+    Ok(match name {
+        "fail" => ConflictPolicy::Fail,
+        "overwrite" => ConflictPolicy::Overwrite,
+        "overwrite-if-newer" => ConflictPolicy::OverwriteIfNewer,
+        "overwrite-if-different-size" => ConflictPolicy::OverwriteIfDifferentSize,
+        "skip" => ConflictPolicy::Skip,
+        "keep-both" => ConflictPolicy::KeepBoth,
+        _ => {
+            return Err(HostError::new(
+                "InvalidArgument",
+                format!("unknown conflict policy {name:?}"),
+            ));
+        }
+    })
+}
+
+/// Joins path parts with `/` (`join`).
+pub fn join(parts: &[&str]) -> String {
+    let mut out = String::new();
+    let mut first = true;
+    for part in parts.iter().filter(|p| !p.is_empty()) {
+        if first {
+            out.push_str(part.trim_end_matches('/'));
+            first = false;
+        } else {
+            out.push('/');
+            out.push_str(part.trim_matches('/'));
+        }
+    }
+    if out.is_empty() { "/".into() } else { out }
+}
+
+/// The last component of a path (`basename`).
+pub fn basename(path: &str) -> String {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned()
+}
+
+/// Everything but the last component (`dirname`).
+pub fn dirname(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rfind('/') {
+        None => ".".into(),
+        Some(0) => "/".into(),
+        Some(at) => trimmed[..at].to_owned(),
+    }
+}
+
+impl Host {
+    /// A host for one run.
+    pub fn new(options: HostOptions) -> Self {
+        Host {
+            registry: options.registry,
+            base: options.base,
+            permissions: options.permissions,
+            args: options.args,
+            output: options.output,
+            invocation: options.invocation,
+            ui: options.ui,
+            jobs: options.jobs,
+            store: options.store,
+            stop: options.stop,
+        }
+    }
+
+    /// The signal that stops this run.
+    pub fn stop_signal(&self) -> &StopSignal {
+        &self.stop
+    }
+
+    /// Fails with `Cancelled` when the user stopped the script.
+    pub fn check_stop(&self) -> Result<(), HostError> {
+        if self.stop.load(Ordering::Relaxed) {
+            Err(HostError::new("Cancelled", "the script was stopped"))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The version of the program.
+    pub fn version(&self) -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
+    /// The version of the API.
+    pub fn api_version(&self) -> u32 {
+        pnxr_api::version()
+    }
+
+    /// The arguments of the run.
+    pub fn args(&self) -> &[String] {
+        &self.args
+    }
+
+    /// Where the command was started, if it is a plugin command.
+    pub fn context(&self) -> Option<&Invocation> {
+        self.invocation.as_ref()
+    }
+
+    /// The folder relative paths start from.
+    pub fn base(&self) -> &Path {
+        &self.base
+    }
+
+    /// `print`.
+    pub fn print(&self, text: &str) {
+        (self.output)(text);
+    }
+
+    fn locate(
+        &self,
+        text: &str,
+        access: Access,
+    ) -> Result<(Arc<ProviderRegistry>, VfsPath), HostError> {
+        self.check_stop()?;
+        let path = resolve(&self.base, text)?;
+        self.permissions.check(&path, access).map_err(|e| HostError::new("PermissionDenied", e))?;
+        Ok((self.registry.clone(), path))
+    }
+
+    /// `list`: the entries of a folder, without `.` and `..`.
+    pub fn list(&self, path: &str) -> Result<Vec<EntryInfo>, HostError> {
+        let (registry, path) = self.locate(path, Access::Read)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let entries = collect_listing(provider.as_ref(), &path).await.map_err(vfs_error)?;
+            Ok(entries.iter().map(|e| EntryInfo::new(e, &path.join(&e.name))).collect())
+        })
+    }
+
+    /// `stat`: details of one entry.
+    pub fn stat(&self, path: &str) -> Result<EntryInfo, HostError> {
+        let (registry, path) = self.locate(path, Access::Read)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let entry = provider.stat(&path).await.map_err(vfs_error)?;
+            Ok(EntryInfo::new(&entry, &path))
+        })
+    }
+
+    /// `exists`.
+    pub fn exists(&self, path: &str) -> Result<bool, HostError> {
+        let (registry, path) = self.locate(path, Access::Read)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            match provider.stat(&path).await {
+                Ok(_) => Ok(true),
+                Err(VfsError::NotFound(_)) => Ok(false),
+                Err(e) => Err(vfs_error(e)),
+            }
+        })
+    }
+
+    /// `read_text`: a whole file as UTF-8 text.
+    pub fn read_text(&self, path: &str) -> Result<String, HostError> {
+        let data = self.read_limited(path, READ_TEXT_LIMIT)?.ok_or_else(|| {
+            HostError::new("Failed", format!("{path}: too large for read_text; use copy"))
+        })?;
+        String::from_utf8(data)
+            .map_err(|_| HostError::new("InvalidArgument", format!("{path}: not UTF-8 text")))
+    }
+
+    /// `read_bytes`: a whole file.
+    pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, HostError> {
+        self.read_limited(path, READ_TEXT_LIMIT)?.ok_or_else(|| {
+            HostError::new("Failed", format!("{path}: too large for read_bytes; use copy"))
+        })
+    }
+
+    /// The content of a file, or `None` when it is bigger than `limit`.
+    fn read_limited(&self, path: &str, limit: u64) -> Result<Option<Vec<u8>>, HostError> {
+        let (registry, path) = self.locate(path, Access::Read)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let reader = provider.read(&path, 0).await.map_err(vfs_error)?;
+            let mut data = Vec::new();
+            let mut limited = reader.take(limit + 1);
+            limited
+                .read_to_end(&mut data)
+                .await
+                .map_err(|e| vfs_error(VfsError::from_io(&path, e)))?;
+            Ok((data.len() as u64 <= limit).then_some(data))
+        })
+    }
+
+    /// `image_hash`: the perceptual hash of a picture, or `None`.
+    pub fn image_hash(&self, path: &str) -> Result<Option<ImageInfo>, HostError> {
+        let (registry, path) = self.locate(path, Access::Read)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let entry = provider.stat(&path).await.map_err(vfs_error)?;
+            let size = entry.size;
+            if size > crate::imagehash::PICTURE_LIMIT {
+                return Ok(None);
+            }
+            // A picture that has not changed since an earlier run keeps its hash.
+            let key = crate::hashcache::key(&display(&path), size, entry.modified);
+            if let Some(info) = key.as_deref().and_then(crate::hashcache::get) {
+                return Ok(Some(info));
+            }
+            let reader = provider.read(&path, 0).await.map_err(vfs_error)?;
+            let mut data = Vec::new();
+            let mut limited = reader.take(crate::imagehash::PICTURE_LIMIT + 1);
+            limited
+                .read_to_end(&mut data)
+                .await
+                .map_err(|e| vfs_error(VfsError::from_io(&path, e)))?;
+            if data.len() as u64 > crate::imagehash::PICTURE_LIMIT {
+                return Ok(None);
+            }
+            let name = display(&path).rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+            let info =
+                tokio::task::spawn_blocking(move || crate::imagehash::describe(&data, &name))
+                    .await
+                    .map_err(|e| HostError::new("Failed", e.to_string()))?;
+            if let (Some(key), Some(info)) = (key, &info) {
+                crate::hashcache::put(&key, info);
+            }
+            Ok(info)
+        })
+    }
+
+    /// `write_text`.
+    pub fn write_text(&self, path: &str, text: &str) -> Result<(), HostError> {
+        self.write_bytes(path, text.as_bytes().to_vec())
+    }
+
+    /// `write_bytes`.
+    pub fn write_bytes(&self, path: &str, bytes: Vec<u8>) -> Result<(), HostError> {
+        let (registry, path) = self.locate(path, Access::Write)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let options =
+                WriteOptions { size_hint: Some(bytes.len() as u64), ..WriteOptions::truncate() };
+            let mut sink = provider.write(&path, options).await.map_err(vfs_error)?;
+            let io = |e| vfs_error(VfsError::from_io(&path, e));
+            sink.write_all(&bytes).await.map_err(io)?;
+            sink.shutdown().await.map_err(io)
+        })
+    }
+
+    /// `mkdir`.
+    pub fn mkdir(&self, path: &str) -> Result<(), HostError> {
+        let (registry, path) = self.locate(path, Access::Write)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            provider.create_dir(&path).await.map_err(vfs_error)
+        })
+    }
+
+    /// `rename`: within one location.
+    pub fn rename(&self, from: &str, to: &str) -> Result<(), HostError> {
+        let (registry, from) = self.locate(from, Access::Write)?;
+        let (_, to) = self.locate(to, Access::Write)?;
+        block(async move {
+            let provider = provider_of(&registry, &from).await?;
+            if from.provider_key() != to.provider_key() {
+                return Err(HostError::new(
+                    "InvalidArgument",
+                    format!("{from} and {to} are in different locations: use copy, then remove"),
+                ));
+            }
+            provider.rename(&from, &to).await.map_err(vfs_error)
+        })
+    }
+
+    /// `remove`: a file or an empty folder.
+    pub fn remove(&self, path: &str) -> Result<(), HostError> {
+        let (registry, path) = self.locate(path, Access::Write)?;
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let entry = provider.stat(&path).await.map_err(vfs_error)?;
+            let removed = if entry.is_dir() {
+                provider.remove_dir(&path).await
+            } else {
+                provider.remove_file(&path).await
+            };
+            removed.map_err(vfs_error)
+        })
+    }
+
+    /// `copy`: files and folders into a folder, with the panels' engine.
+    pub fn copy(
+        &self,
+        sources: &[String],
+        destination: &str,
+        conflict: &str,
+    ) -> Result<CopyReport, HostError> {
+        self.transfer(JobKind::Copy, sources, destination, conflict)
+    }
+
+    /// `move`: files and folders into a folder, across locations too.
+    pub fn move_files(
+        &self,
+        sources: &[String],
+        destination: &str,
+        conflict: &str,
+    ) -> Result<CopyReport, HostError> {
+        self.transfer(JobKind::Move, sources, destination, conflict)
+    }
+
+    /// Copy or move: a job of the program's queue when there is one, else
+    /// the same engine run at once.
+    fn transfer(
+        &self,
+        kind: JobKind,
+        sources: &[String],
+        destination: &str,
+        conflict: &str,
+    ) -> Result<CopyReport, HostError> {
+        let conflict = conflict_policy(conflict)?;
+        self.check_stop()?;
+        let access = if kind == JobKind::Move { Access::Write } else { Access::Read };
+        let mut paths = Vec::new();
+        for source in sources {
+            paths.push(self.locate(source, access)?.1);
+        }
+        let (registry, destination) = self.locate(destination, Access::Write)?;
+        if let Some(jobs) = &self.jobs {
+            return jobs.run(kind, paths, Some(destination), false);
+        }
+        block(async move {
+            let plan = if kind == JobKind::Move {
+                plan_move(&registry, &paths, &destination, PlanOptions::default()).await
+            } else {
+                plan_copy(&registry, &paths, &destination, PlanOptions::default()).await
+            }
+            .map_err(vfs_error)?;
+            let options = ExecuteOptions { conflict, ..ExecuteOptions::default() };
+            let report = Executor::new(registry, options).run(&plan).await.map_err(vfs_error)?;
+            let is_file = |index: usize| {
+                matches!(
+                    plan.steps.get(index),
+                    Some(Step::CopyFile { .. } | Step::CopySymlink { .. } | Step::Move { .. })
+                )
+            };
+            let files = (0..plan.steps.len()).filter(|&index| is_file(index)).count();
+            let failed_files = report.failed.iter().filter(|(index, _)| is_file(*index)).count();
+            let mut failed = plan.warnings.clone();
+            failed.extend(report.failed.into_iter().map(|(_, message)| message));
+            Ok(CopyReport {
+                done: files.saturating_sub(failed_files + report.skipped),
+                skipped: report.skipped,
+                failed,
+                bytes: report.bytes as i64,
+            })
+        })
+    }
+
+    /// `delete`: files and folders with everything below them, as a job.
+    pub fn delete(&self, paths: &[String], trash: bool) -> Result<(), HostError> {
+        self.check_stop()?;
+        let mut located = Vec::new();
+        for path in paths {
+            located.push(self.locate(path, Access::Write)?.1);
+        }
+        // The queue deletes for good; the trash is quick and goes at once.
+        if let (Some(jobs), false) = (&self.jobs, trash) {
+            return jobs.run(JobKind::Delete, located, None, false).map(drop);
+        }
+        let registry = self.registry.clone();
+        block(async move {
+            let options = DeleteOptions { use_trash: trash, observer: None };
+            let report = delete_paths(&registry, &located, options).await.map_err(vfs_error)?;
+            match report.failed.first() {
+                Some((_, message)) => Err(HostError::new("Failed", message.clone())),
+                None => Ok(()),
+            }
+        })
+    }
+
+    /// `run`: starts a program the plugin was granted, without a shell.
+    pub fn run(
+        &self,
+        program: &str,
+        args: &[String],
+        cwd: Option<&str>,
+    ) -> Result<RunReport, HostError> {
+        self.check_stop()?;
+        self.permissions.check_run(program).map_err(|e| HostError::new("PermissionDenied", e))?;
+        let dir = match cwd {
+            Some(text) => {
+                self.locate(text, Access::Read)?.1.to_local_path().ok_or_else(|| {
+                    HostError::new("InvalidArgument", "cwd must be a local folder")
+                })?
+            }
+            None => self.base.clone(),
+        };
+        let (program, args) = (program.to_owned(), args.to_vec());
+        block(async move {
+            let mut command = tokio::process::Command::new(&program);
+            pnxr_vfs::proc::hide_console(command.as_std_mut());
+            let output = command
+                .args(&args)
+                .current_dir(dir)
+                .stdin(std::process::Stdio::null())
+                .kill_on_drop(true)
+                .output()
+                .await
+                .map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        HostError::new(
+                            "NotFound",
+                            format!("{program} is not installed (not found on the PATH)"),
+                        )
+                    } else {
+                        HostError::new("Failed", format!("cannot run {program}: {e}"))
+                    }
+                })?;
+            let text = |bytes: &[u8]| {
+                String::from_utf8_lossy(&bytes[..bytes.len().min(RUN_OUTPUT_LIMIT)]).into_owned()
+            };
+            Ok(RunReport {
+                code: output.status.code().unwrap_or(-1),
+                stdout: text(&output.stdout),
+                stderr: text(&output.stderr),
+            })
+        })
+    }
+
+    /// `show_results`: hands a list of results to the interface (one line
+    /// the window or the terminal turns into a list, ADR 0062).
+    pub fn show_results(&self, results: &serde_json::Value) -> Result<(), HostError> {
+        if !results.is_object() {
+            return Err(HostError::new("InvalidArgument", "results must be a map"));
+        }
+        self.print(&format!("\u{1e}pnxr-results {results}"));
+        Ok(())
+    }
+
+    /// `fetch`: a web address from a host the plugin may reach.
+    pub fn fetch(
+        &self,
+        url: &str,
+        options: &serde_json::Value,
+    ) -> Result<serde_json::Value, HostError> {
+        self.check_stop()?;
+        let parsed = reqwest::Url::parse(url)
+            .map_err(|e| HostError::new("InvalidArgument", format!("{url}: {e}")))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(HostError::new("InvalidArgument", format!("{url}: only http and https")));
+        }
+        let host = parsed.host_str().unwrap_or_default().to_owned();
+        self.permissions.check_network(&host).map_err(|e| HostError::new("PermissionDenied", e))?;
+        let permissions = self.permissions.clone();
+        let local = permissions.local_network();
+        let method = options.get("method").and_then(|m| m.as_str()).unwrap_or("GET").to_owned();
+        let method = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
+            .map_err(|_| HostError::new("InvalidArgument", format!("{method}: not a method")))?;
+        let timeout =
+            options.get("timeout").and_then(|t| t.as_f64()).unwrap_or(30.0).clamp(1.0, 120.0);
+        let headers: Vec<(String, String)> = options
+            .get("headers")
+            .and_then(|h| h.as_object())
+            .map(|h| {
+                h.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let body = options.get("body").and_then(|b| b.as_str()).map(str::to_owned);
+        let url = parsed.to_string();
+        block(async move {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            // A redirect to another host needs that host's permission too.
+            let policy = reqwest::redirect::Policy::custom(move |attempt| {
+                let allowed =
+                    attempt.url().host_str().is_some_and(|h| permissions.check_network(h).is_ok());
+                if attempt.previous().len() >= 5 || !allowed {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
+            });
+            let client = reqwest::Client::builder()
+                .redirect(policy)
+                .dns_resolver(std::sync::Arc::new(PublicOnly { local }))
+                .timeout(Duration::from_secs_f64(timeout))
+                .user_agent(concat!("pairnox-plugin/", env!("CARGO_PKG_VERSION")))
+                .build()
+                .map_err(|e| HostError::new("Failed", e.to_string()))?;
+            let mut request = client.request(method, &url);
+            for (name, value) in headers {
+                request = request.header(name, value);
+            }
+            if let Some(body) = body {
+                request = request.body(body);
+            }
+            let mut response = request
+                .send()
+                .await
+                .map_err(|e| HostError::new("Failed", format!("{url}: {e}")))?;
+            let status = response.status().as_u16();
+            let mut map = serde_json::Map::new();
+            for (name, value) in response.headers() {
+                map.insert(name.as_str().to_owned(), json!(value.to_str().unwrap_or_default()));
+            }
+            let mut bytes = Vec::new();
+            while let Some(chunk) =
+                response.chunk().await.map_err(|e| HostError::new("Failed", e.to_string()))?
+            {
+                bytes.extend_from_slice(&chunk);
+                if bytes.len() > FETCH_LIMIT {
+                    return Err(HostError::new("Failed", "the answer is bigger than 5 MiB"));
+                }
+            }
+            Ok(json!({
+                "status": status,
+                "headers": map,
+                "text": String::from_utf8_lossy(&bytes),
+            }))
+        })
+    }
+
+    fn store_file(&self) -> Result<&Path, HostError> {
+        self.store.as_deref().ok_or_else(|| {
+            HostError::new("Unsupported", "this run has no store (it is not a plugin)")
+        })
+    }
+
+    fn read_store(&self) -> Result<serde_json::Map<String, serde_json::Value>, HostError> {
+        let file = self.store_file()?;
+        match std::fs::read_to_string(file) {
+            Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+            Err(e) => Err(HostError::new("Failed", format!("{}: {e}", file.display()))),
+        }
+    }
+
+    fn write_store(
+        &self,
+        map: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<(), HostError> {
+        let file = self.store_file()?;
+        let text =
+            serde_json::to_string(map).map_err(|e| HostError::new("Failed", e.to_string()))?;
+        if text.len() > STORE_LIMIT {
+            return Err(HostError::new("Failed", "the store holds up to 1 MiB"));
+        }
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| HostError::new("Failed", e.to_string()))?;
+        }
+        let temporary = file.with_extension("tmp");
+        std::fs::write(&temporary, text)
+            .and_then(|()| std::fs::rename(&temporary, file))
+            .map_err(|e| HostError::new("Failed", format!("{}: {e}", file.display())))
+    }
+
+    /// `store_get`: what the plugin kept under `key`, or null.
+    pub fn store_get(&self, key: &str) -> Result<serde_json::Value, HostError> {
+        Ok(self.read_store()?.remove(key).unwrap_or(serde_json::Value::Null))
+    }
+
+    /// `store_set`: keeps `value` under `key`.
+    pub fn store_set(&self, key: &str, value: serde_json::Value) -> Result<(), HostError> {
+        let mut map = self.read_store()?;
+        map.insert(key.to_owned(), value);
+        self.write_store(&map)
+    }
+
+    /// `store_remove`: forgets `key`.
+    pub fn store_remove(&self, key: &str) -> Result<(), HostError> {
+        let mut map = self.read_store()?;
+        map.remove(key);
+        self.write_store(&map)
+    }
+
+    /// Shows a dialog and waits for the answer (`ui_*`).
+    pub fn ask(&self, request: UiRequest) -> Result<serde_json::Value, HostError> {
+        self.check_stop()?;
+        match &self.ui {
+            Some(ui) => ui.ask(request),
+            None => Err(HostError::new("Unsupported", "this program cannot show dialogs")),
+        }
+    }
+}

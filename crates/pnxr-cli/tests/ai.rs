@@ -86,7 +86,6 @@ fn pnxr(dir: &TempDir, url: &str) -> Command {
         .env("PNXR_CONFIG_DIR", dir.path().join("config"))
         .env("PNXR_DATA_DIR", dir.path().join("data"))
         .env("PNXR_AI_URL", url)
-        .env("PNXR_TSC", "no-such-tsc")
         .env("ANTHROPIC_API_KEY", "test-key");
     command
 }
@@ -95,16 +94,16 @@ fn pnxr(dir: &TempDir, url: &str) -> Command {
 fn a_failing_script_is_fixed_then_saved() {
     let broken = json!({
         "summary": "Removes empty files.",
-        "files": [{ "path": "remove-empty.ts", "content": "throw new Error('not yet');" }]
+        "files": [{ "path": "remove-empty.rhai", "content": "throw \"not yet\";" }]
     });
     let fixed = json!({
         "summary": "Removes empty files.",
-        "files": [{ "path": "remove-empty.ts", "content": r#"
-            const folder = pnxr.context?.panel ?? pnxr.args[0];
-            for (const entry of await pnxr.list(folder)) {
-              if (entry.kind === "file" && entry.size === 0) await pnxr.remove(entry.path);
+        "files": [{ "path": "remove-empty.rhai", "content": r#"
+            let folder = if args.len() > 0 { dir(args[0]) } else { panel };
+            for f in folder.files() {
+              if f.size == 0 { f.remove(); }
             }
-            pnxr.print("done");
+            log("done");
         "# }]
     });
     let (url, seen) = fake_api(vec![broken, fixed]);
@@ -115,7 +114,7 @@ fn a_failing_script_is_fixed_then_saved() {
             .and(contains("removed panel/empty.log"))
             .and(contains("(F9, Scripts)")),
     );
-    assert!(dir.path().join("data/scripts/remove-empty.ts").exists());
+    assert!(dir.path().join("data/scripts/remove-empty.rhai").exists());
 
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2);
@@ -126,7 +125,7 @@ fn a_failing_script_is_fixed_then_saved() {
     assert_eq!(first["fallbacks"], "default");
     assert_eq!(first["output_config"]["format"]["type"], "json_schema");
     assert!(first["messages"][0]["content"].as_str().unwrap().contains("remove empty files"));
-    assert!(first["system"].as_str().unwrap().contains("declare namespace pnxr"));
+    assert!(first["system"].as_str().unwrap().contains("Pairnox scripting API"));
     // The second request carries Claude's first answer unchanged and the
     // failed test report.
     let messages = seen[1].1["messages"].as_array().unwrap();
@@ -137,7 +136,7 @@ fn a_failing_script_is_fixed_then_saved() {
     // The same name again is refused unless --force.
     let again = json!({
         "summary": "s",
-        "files": [{ "path": "remove-empty.ts", "content": "pnxr.print('x');" }]
+        "files": [{ "path": "remove-empty.rhai", "content": "log(\"x\");" }]
     });
     let (url, _) = fake_api(vec![again]);
     pnxr(&dir, &url)
@@ -171,7 +170,7 @@ fn plugins_are_installed_when_they_pass() {
             { "path": "plugin.json", "content": r#"{ "name": "count-selected", "version": "1.0.0",
                 "commands": [{ "id": "count", "title": "Count selected", "category": "Select" }],
                 "permissions": { "read": ["$SELECTION"] } }"# },
-            { "path": "main.ts", "content": "pnxr.print(`${pnxr.context!.selection.length} selected`);" }
+            { "path": "main.rhai", "content": "log(`${context.selection.len()} selected`);" }
         ]
     });
     let (url, _) = fake_api(vec![plugin]);
@@ -182,6 +181,36 @@ fn plugins_are_installed_when_they_pass() {
         .success()
         .stdout(contains("5 selected").and(contains("installed plugin count-selected")));
     assert!(dir.path().join("data/plugins/count-selected/plugin.json").exists());
+}
+
+/// A plugin draft that uses more than it asked for is sent back with what the
+/// API check found, and the fixed one is installed (the same check every
+/// engine's plugin goes through, ADR 0067).
+#[test]
+fn a_plugin_that_asks_for_too_little_is_fixed_by_the_api_check() {
+    let draft = |permissions: &str| {
+        json!({
+            "summary": "Writes a note.",
+            "files": [
+                { "path": "plugin.json", "content": format!(r#"{{ "name": "note-writer", "version": "1.0.0",
+                    "commands": [{{ "id": "note", "title": "Write a note", "category": "Files" }}],
+                    "permissions": {permissions} }}"#) },
+                { "path": "main.rhai", "content": "write_text(join(context.panel, \"note.txt\"), \"hi\"); log(\"written\");" }
+            ]
+        })
+    };
+    let (url, seen) =
+        fake_api(vec![draft(r#"{ "read": ["$PANEL"] }"#), draft(r#"{ "write": ["$PANEL"] }"#)]);
+    let dir = TempDir::new().unwrap();
+    pnxr(&dir, &url)
+        .args(["ai", "new", "--plugin", "write", "a", "note"])
+        .assert()
+        .success()
+        .stdout(contains("try 2 of 3").and(contains("installed plugin note-writer")));
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    let report = seen[1].1["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+    assert!(report.contains("write_text"), "the report names the call: {report}");
 }
 
 /// `pnxr ai rename` asks for a rule, checks it on the files, sends the error
@@ -226,7 +255,7 @@ fn rename_rules_are_written_and_checked() {
 fn an_openai_compatible_provider_writes_a_script() {
     let script = json!({
         "summary": "Prints hello.",
-        "files": [{ "path": "hello.ts", "content": "pnxr.print('hello');" }]
+        "files": [{ "path": "hello.rhai", "content": "log(\"hello\");" }]
     });
     let (url, seen) = fake_openai(vec![script]);
     let dir = TempDir::new().unwrap();
@@ -245,7 +274,7 @@ fn an_openai_compatible_provider_writes_a_script() {
         .assert()
         .success()
         .stdout(contains("asking vendor/some-model").and(contains("Prints hello.")));
-    assert!(dir.path().join("data/scripts/hello.ts").exists());
+    assert!(dir.path().join("data/scripts/hello.rhai").exists());
     let seen = seen.lock().unwrap();
     let (headers, body) = &seen[0];
     assert!(headers.starts_with("POST /chat/completions"), "{headers}");
@@ -359,7 +388,7 @@ fn searches_are_filled_and_checked() {
 fn a_draft_prints_json_and_saves_nothing() {
     let answer = json!({
         "summary": "Prints the names.",
-        "files": [{ "path": "names.ts", "content": "pnxr.print('x');" }]
+        "files": [{ "path": "names.rhai", "content": "log(\"x\");" }]
     });
     let (url, _) = fake_api(vec![answer]);
     let dir = TempDir::new().unwrap();
@@ -368,9 +397,9 @@ fn a_draft_prints_json_and_saves_nothing() {
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let line = text.lines().rev().find(|l| l.trim_start().starts_with('{')).unwrap_or(&text);
     let value: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {text}"));
-    assert_eq!(value["name"], "names.ts");
-    assert!(value["code"].as_str().unwrap().contains("pnxr.print"));
-    assert!(!dir.path().join("data/scripts/names.ts").exists());
+    assert_eq!(value["name"], "names.rhai");
+    assert!(value["code"].as_str().unwrap().contains("log("));
+    assert!(!dir.path().join("data/scripts/names.rhai").exists());
 }
 
 #[test]
@@ -392,7 +421,7 @@ fn a_draft_can_say_the_job_is_not_a_script() {
 
 /// A script written as a fixture: what a model would answer.
 fn script_answer(content: &str) -> Value {
-    json!({ "summary": "A fixture.", "files": [{ "path": "fixture.ts", "content": content }] })
+    json!({ "summary": "A fixture.", "files": [{ "path": "fixture.rhai", "content": content }] })
 }
 
 /// Every try fails: it asks exactly `--tries` times, each request carries the
@@ -400,9 +429,9 @@ fn script_answer(content: &str) -> Value {
 #[test]
 fn it_gives_up_after_the_tries_and_keeps_the_drafts() {
     let answers = vec![
-        script_answer("throw new Error('first problem');"),
-        script_answer("throw new Error('second problem');"),
-        script_answer("throw new Error('third problem');"),
+        script_answer("throw \"first problem\";"),
+        script_answer("throw \"second problem\";"),
+        script_answer("throw \"third problem\";"),
     ];
     let (url, seen) = fake_api(answers);
     let dir = TempDir::new().unwrap();
@@ -414,7 +443,7 @@ fn it_gives_up_after_the_tries_and_keeps_the_drafts() {
         .stderr(
             contains("no version passed `pnxr test` in 3 tries").and(contains("the drafts are in")),
         );
-    assert!(!dir.path().join("data/scripts/fixture.ts").exists());
+    assert!(!dir.path().join("data/scripts/fixture.rhai").exists());
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 3, "no fourth request");
     let report =
@@ -429,9 +458,9 @@ fn it_gives_up_after_the_tries_and_keeps_the_drafts() {
 #[test]
 fn it_saves_a_script_that_passes_on_the_last_try() {
     let answers = vec![
-        script_answer("throw new Error('one');"),
-        script_answer("this is not typescript ((("),
-        script_answer("pnxr.print('finally');"),
+        script_answer("throw \"one\";"),
+        script_answer("this is not rhai ((("),
+        script_answer("log(\"finally\");"),
     ];
     let (url, seen) = fake_api(answers);
     let dir = TempDir::new().unwrap();
@@ -440,7 +469,7 @@ fn it_saves_a_script_that_passes_on_the_last_try() {
         .assert()
         .success()
         .stdout(contains("try 3 of 3").and(contains("saved")));
-    assert!(dir.path().join("data/scripts/fixture.ts").exists());
+    assert!(dir.path().join("data/scripts/fixture.rhai").exists());
     assert_eq!(seen.lock().unwrap().len(), 3);
 }
 
@@ -449,7 +478,7 @@ fn it_saves_a_script_that_passes_on_the_last_try() {
 #[test]
 fn an_answer_with_the_wrong_files_is_sent_back() {
     let wrong = json!({ "summary": "x", "files": [] });
-    let (url, seen) = fake_api(vec![wrong, script_answer("pnxr.print('ok');")]);
+    let (url, seen) = fake_api(vec![wrong, script_answer("log(\"ok\");")]);
     let dir = TempDir::new().unwrap();
     pnxr(&dir, &url).args(["ai", "new", "--tries", "2", "x"]).assert().success();
     let seen = seen.lock().unwrap();
@@ -474,8 +503,7 @@ fn an_unreadable_answer_stops_with_a_message() {
 /// marked `passed: false`, so the dialog can show them.
 #[test]
 fn a_draft_that_never_passes_returns_the_last_version() {
-    let answers =
-        vec![script_answer("throw new Error('a');"), script_answer("throw new Error('b');")];
+    let answers = vec![script_answer("throw \"a\";"), script_answer("throw \"b\";")];
     let (url, seen) = fake_api(answers);
     let dir = TempDir::new().unwrap();
     let out =
@@ -485,6 +513,6 @@ fn a_draft_that_never_passes_returns_the_last_version() {
     let line = text.lines().rev().find(|l| l.trim_start().starts_with('{')).unwrap();
     let value: Value = serde_json::from_str(line).unwrap();
     assert_eq!(value["passed"], false);
-    assert!(value["code"].as_str().unwrap().contains("'b'"));
+    assert!(value["code"].as_str().unwrap().contains("\"b\""));
     assert_eq!(seen.lock().unwrap().len(), 2);
 }

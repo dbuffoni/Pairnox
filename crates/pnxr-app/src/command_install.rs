@@ -303,6 +303,7 @@ pub fn remove_profile_line(shell: ProfileShell, home: &Path) -> Result<bool, Str
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn image() -> Program {
         Program::AppImage(PathBuf::from("/opt/Pairnox's.AppImage"))
     }

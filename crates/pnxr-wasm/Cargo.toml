@@ -1,0 +1,27 @@
+[package]
+name = "pnxr-wasm"
+description = "The WebAssembly engine for Pairnox plugins: wasmi, one host import over the API of pnxr-host, lazy loading, memory and fuel limits, validation against the API spec."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+pnxr-api.workspace = true
+pnxr-host.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+wasmi = { version = "2.0.5", default-features = false, features = ["std", "validate"] }
+
+[dev-dependencies]
+wat = "1"
+tempfile.workspace = true
+pnxr-providers.workspace = true
+pnxr-vfs.workspace = true
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

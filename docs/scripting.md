@@ -1,19 +1,22 @@
 # Scripts and plugins
 
-Pairnox runs TypeScript (and JavaScript) on a built-in V8 engine:
-nothing else to install. Scripts see one global, `pnxr`, whose functions use
-the same locations, providers and copy engine as the panels, so a script
-works the same on local folders, SFTP, S3, WebDAV, SMB, agents and inside
-archives.
+Pairnox runs scripts written in [Rhai](https://rhai.rs) (a small language
+that looks like JavaScript or Rust) and compiled plugins built to WebAssembly
+(WASM): nothing else to install. Both use **one** API, written once in Rust
+(`pnxr-host`, declared in `api/pnxr-api.toml`, ADR 0068), so a script and a
+plugin see the same functions, locations, providers and copy engine as the
+panels. They work the same on local folders, SFTP, S3, WebDAV, SMB, agents
+and inside archives.
 
 The server build of `pnxr` (for `pnxr agent` and `pnxr serve`) does not include
-scripts.
+scripts. Old TypeScript scripts and plugins (API 1) are not run any more:
+Pairnox tells you once, at first start, which ones it found.
 
 ## Scripts: `pnxr run`
 
 ```sh
-pnxr run --types > pnxr.d.ts          # declarations for your editor
-pnxr run tidy.ts --allow-write ~/Downloads -- ~/Downloads --dry-run
+pnxr run --types > api.rhai           # the whole API, for you or your assistant
+pnxr run tidy.rhai --allow-write ~/Downloads -- ~/Downloads --dry-run
 ```
 
 A script starts with **no access** to files. Grant it locations:
@@ -26,58 +29,47 @@ A script starts with **no access** to files. Grant it locations:
 | `--memory MIB` | memory limit (default 512) |
 | `--timeout SECONDS` | time limit (default none) |
 
-Arguments after `--` are `pnxr.args`. A refused access throws a
-`PermissionDenied` error the script can catch.
+Arguments after `--` are `args`. A refused access raises a `PermissionDenied`
+error the script can catch.
 
-```ts
-for (const entry of await pnxr.list(pnxr.args[0])) {
-  if (entry.kind === "file" && entry.size === 0) {
-    await pnxr.remove(entry.path);
-    pnxr.print(`removed ${entry.name}`);
+```rhai
+for entry in list(args[0]) {
+  if entry.kind == "file" && entry.size == 0 {
+    remove(entry.path);
+    log(`removed ${entry.name}`);
   }
 }
 ```
 
-The API (see `pnxr run --types`): `print`, `list`, `stat`, `exists`,
-`readText`, `writeText`, `writeBytes`, `mkdir`, `rename`, `remove`, `copy` (with a
-conflict policy, through the copy engine), `join`, `basename`, `dirname`,
-`args`, `version`, `apiVersion` and, in plugins, `context`.
+The operations (the names are the spec's in snake_case, `read_text` for
+`readText`): `print`, `list`, `stat`, `exists`, `read_text`, `read_bytes`,
+`write_text`, `write_bytes`, `mkdir`, `rename`, `remove`, `copy`, `move`,
+`delete` (copy, move and delete are jobs of the queue: they show in the jobs
+window), `run` (programs named in `permissions.run`), `fetch` (hosts named in
+`permissions.network`), `store_get`/`store_set`/`store_remove` (a small store
+each plugin has for itself), and, when a window is there, the dialogs `alert`,
+`confirm`, `prompt`, `pick`, `form`, `progress`, `status`, `set_clipboard`,
+`navigate`, `select` and `show_results`. `join`, `basename` and `dirname`
+work on paths. `pnxr run --types` lists every one with its arguments, and
+[`crates/pnxr-rhai/GUIDE.md`](../crates/pnxr-rhai/GUIDE.md) is the guide.
 
 Every error of these functions has a stable `error.code`: `PermissionDenied`,
 `NotFound`, `Conflict`, `WrongKind`, `Unsupported`, `InvalidArgument`,
 `Cancelled` or `Failed`. Match on the code; the message is for people.
 
-```ts
-try { await pnxr.readText("notes.txt"); }
-catch (e) { if (e.code !== "NotFound") throw e; }
+```rhai
+try { read_text("notes.txt"); }
+catch (e) { if e.code != "NotFound" { throw e; } }
 ```
 
 ## Plugins
 
-A plugin is a folder with a `plugin.json` and a script. See
-[`plugins/sort-by-type`](../plugins/sort-by-type).
-To start your own, copy [`plugins/random-file`](../plugins/random-file):
-a template that creates a file with random content (json, xml, txt or png)
-and explains every part in comments, with `TEMPLATE` marking what to replace.
-
-```json
-{
-  "name": "sort-by-type",
-  "version": "1.0.0",
-  "description": "Moves the selected files into folders named after their extension",
-  "main": "main.ts",
-  "commands": [
-    { "id": "sort", "title": "Sort selected files into folders by type", "category": "Files" }
-  ],
-  "permissions": { "write": ["$PANEL"] },
-  "limits": { "memory": 64, "timeout": 120 }
-}
-```
-
-Permissions list locations to `read` and to `write` (or `"all": true`).
-Besides absolute paths and URIs, these placeholders are filled in at each
-run: `$PANEL` (the active panel's folder), `$OTHER` (the other panel's
-folder), `$SELECTION` (each selected entry) and `$HOME`.
+A plugin is a folder with a `plugin.json` and a main file: a Rhai script
+(`main.rhai`) or a WebAssembly module (`plugin.wasm`, built from Rust with
+the SDK `pnxr-sdk`). See [plugins.md](plugins.md) for the manifest, the
+permissions, events, `pnxr plugin new/build/pack` and the catalogue. Two
+examples: [`plugins/sort-by-type`](../plugins/sort-by-type) (Rhai) and
+[`plugins/image-duplicates`](../plugins/image-duplicates) (Rust, WASM).
 
 ```sh
 pnxr plugin install plugins/sort-by-type
@@ -91,7 +83,7 @@ is optional: one of the built-in categories (`Files`, `Select`, `Navigate`,
 `View`, `Tools`, `Pairnox`) puts it among those commands; without it,
 or with another name, it goes under `Plugins`. Any command can get a
 shortcut there (Ctrl+K); it is saved in `[keys]` as
-`"plugin.NAME.COMMAND" = ["Alt+T"]`.
+`"plugin.NAME.COMMAND" = ["Shift+F9"]`.
 
 Scripts you put in the `scripts` folder of the data folder
 (`~/.local/share/pairnox/scripts` on Linux, or `$PNXR_DATA_DIR/scripts`)
@@ -103,12 +95,12 @@ the active panel's folder and read the other one.
 Ctrl+N creates, Ctrl+A creates with the AI, Delete removes (the file goes to
 `scripts/.removed`). A script describes itself in its first comment lines:
 
-```ts
+```rhai
 // title: Date prefix
 // description: Adds the date to the names
 // category: Files
 // short: DatePfx
-// id: date-prefix.ts
+// id: date-prefix.rhai
 ```
 
 `id` is the file name when the script was first saved; it stays when the
@@ -116,13 +108,13 @@ file is renamed, so shortcuts keep working. The edit form has Code, Metadata
 and Sandbox test tabs; Ctrl+T tests the code like `pnxr test`.
 
 In the terminal UI and the window, **Ctrl+X** (Tools, "Plugins and
-scripts…") lists the plugin commands, and offers to run the `.ts` or `.js`
+scripts…") lists the plugin commands, and offers to run the `.rhai`
 file under the cursor (it may change the folder it is in, after a
 confirmation). The first time a plugin runs you are asked to allow what its
 manifest requests; an update asking for more asks again.
 
-In a plugin, `pnxr.context` holds the command id, both panels' folders and
-the selection.
+In a plugin, `context` holds the command id, both panels' folders, the
+selection and, for an event handler, what happened (`context.event`).
 
 ## Testing, and writing with an AI assistant
 
@@ -131,14 +123,14 @@ a temporary folder with `panel/` (sample files, or a copy of
 `--fixture DIR`) and `other/` (empty), runs the script there, or each
 plugin command, and reports:
 
-- checks: the manifest, the syntax and, when the TypeScript compiler
-  (`tsc`) is installed, the types against `pnxr.d.ts`;
-- for each run: whether it passed, the error, what it printed, and the
-  files it created, removed and changed.
+- checks: the manifest, the syntax and the API (every call exists in the
+  declared version and has the permission it needs);
+- for each run: whether it passed, the error, what it printed, the dialogs
+  it asked for, and the files it created, removed and changed.
 
 ```sh
-pnxr test tidy.ts                                  # pnxr.args = [the test panel]
-pnxr test tidy.ts --fixture ./samples -- '$PANEL' --dry-run
+pnxr test tidy.rhai                                  # pnxr.args = [the test panel]
+pnxr test tidy.rhai --fixture ./samples -- '$PANEL' --dry-run
 pnxr test plugins/sort-by-type --select photo.JPG --json
 ```
 
@@ -153,7 +145,7 @@ This is what lets an AI coding assistant (Claude Code, for example) write
 scripts and plugins on its own: give it the API and the guide,
 
 ```sh
-pnxr run --types > pnxr.d.ts
+pnxr run --types > api.rhai
 pnxr run --guide > AGENTS.md     # or CLAUDE.md
 ```
 

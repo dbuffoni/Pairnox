@@ -111,7 +111,18 @@ impl App {
 
     /// Applies the result of background work.
     pub fn handle_event(&mut self, event: AppEvent) {
+        let plugins_changed = matches!(
+            event,
+            AppEvent::PluginInstalled { .. }
+                | AppEvent::PluginUninstalled { .. }
+                | AppEvent::ScriptDone { plugin: Some(_), .. }
+        );
         self.apply_event(event);
+        if plugins_changed {
+            self.forget_event_handlers();
+        }
+        self.sync_event_watchers();
+        self.show_next_plugin_ask();
         self.ask_archive_password();
     }
 
@@ -129,6 +140,15 @@ impl App {
             self.tasks = self.tasks.saturating_sub(1);
         }
         match event {
+            AppEvent::PluginEvent(event) => self.plugin_event(event),
+            AppEvent::PluginHandlerDone { dir, title, lines, error } => {
+                self.plugin_handler_done(dir, title, lines, error)
+            }
+            AppEvent::PluginAsk { request, reply } => self.plugin_asked(request, reply),
+            AppEvent::PluginJob { kind, sources, destination, reply } => {
+                self.plugin_job(kind, sources, destination, reply)
+            }
+            AppEvent::PluginSay(reply, request) => self.plugin_said(reply, request),
             AppEvent::PluginCells(cells) => self.set_plugin_cells(*cells),
             AppEvent::FolderText { path, blocks } => {
                 for side in [SideId::Left, SideId::Right] {
@@ -230,6 +250,8 @@ impl App {
                     clock.started.get_or_insert_with(std::time::Instant::now);
                 }
                 if state.is_final() {
+                    self.plugin_job_ended(id, &format!("{state:?}"));
+                    let clock = self.job_clock.entry(id).or_insert_with(JobClock::new);
                     clock.ended.get_or_insert_with(std::time::Instant::now);
                     self.readouts.forget(&format!("job{}", id.0));
                 }
@@ -404,6 +426,7 @@ impl App {
                             logo: false,
                             busy: false,
                             fixed: false,
+                            reply: None,
                         }));
                     }
                 }

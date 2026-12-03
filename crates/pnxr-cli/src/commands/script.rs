@@ -1,4 +1,4 @@
-//! `pnxr run`: TypeScript scripts with the `pnxr` API (ADR 0015).
+//! `pnxr run`: Rhai scripts with the API of `pnxr-host` (ADR 0068).
 
 #[cfg(feature = "scripting")]
 use std::process::ExitCode;
@@ -16,7 +16,7 @@ pub async fn run(context: &AppContext, args: RunArgs) -> CmdResult {
     use pnxr_script::{Permissions, ScriptOptions};
 
     if args.types {
-        print!("{}", pnxr_script::TYPES);
+        print!("{}", pnxr_rhai::reference());
         return Ok(ExitCode::SUCCESS);
     }
     if args.guide {
@@ -49,16 +49,17 @@ pub async fn run(context: &AppContext, args: RunArgs) -> CmdResult {
         )),
         None => None,
     };
-    let options = ScriptOptions {
-        registry: context.registry.clone(),
-        base: std::env::current_dir()?,
+    let mut options = ScriptOptions::new(
+        context.registry.clone(),
+        std::env::current_dir()?,
         permissions,
-        args: args.args,
-        output: Arc::new(|line| crate::out!("{line}")),
-        heap_limit: args.memory.max(16) * 1024 * 1024,
-        time_limit,
-        invocation,
-    };
+        Arc::new(|line| crate::out!("{line}")),
+    );
+    options.args = args.args;
+    options.heap_limit = args.memory.max(16) * 1024 * 1024;
+    options.time_limit = time_limit;
+    options.invocation = invocation;
+    options.ui = Some(super::script_test::answers_ui(args.answers.as_deref())?);
     pnxr_script::run(&name, &source, options).await?;
     Ok(ExitCode::SUCCESS)
 }
@@ -73,6 +74,12 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
 
     use crate::cli::PluginAction;
 
+    let args = match args.action {
+        PluginAction::New { name, rust, dir } => return super::plugin_build::new(&name, rust, dir),
+        PluginAction::Build { dir } => return super::plugin_build::build(dir.as_deref()),
+        PluginAction::Pack { dir, out } => return super::plugin_build::pack(dir.as_deref(), out),
+        action => PluginArgs { action },
+    };
     let plugins_dir = context.paths.plugins_dir();
     let mut grants = Grants::load(&context.paths.plugin_grants_file())?;
     let mut lock = pnxr_script::source::Lock::load(&context.paths.plugin_lock_file())?;
@@ -224,6 +231,9 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
                 return Ok(ExitCode::from(1));
             }
         }
+        PluginAction::New { .. } | PluginAction::Build { .. } | PluginAction::Pack { .. } => {
+            unreachable!("handled above")
+        }
         PluginAction::Remove { name } => {
             let plugin = installed(&name)?;
             std::fs::remove_dir_all(&plugin.dir)?;
@@ -259,6 +269,8 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
                 selection: crate::location::parse_all(&selection)?,
                 home: home_dir(),
                 results: false,
+                data_dir: Some(context.paths.data_dir.clone()),
+                ..Context::default()
             };
             let output: pnxr_script::Output = Arc::new(|line| crate::out!("{line}"));
             plugin.run(&command, &invocation, context.registry.clone(), output).await?;

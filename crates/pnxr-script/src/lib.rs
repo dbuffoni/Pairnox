@@ -1,74 +1,52 @@
 //! # pnxr-script
 //!
-//! TypeScript scripts for Pairnox (ADR 0015): `pnxr run script.ts`.
-//!
-//! A script is one `.ts` (or `.js`) file. It is transpiled to JavaScript
-//! with `deno_ast` and runs as an ES module (top-level `await` works) on V8
-//! through `deno_core`: no Node, nothing to install. The script sees one
-//! global, `pnxr` (types in `js/pnxr.d.ts`, printed by `pnxr run --types`), whose
-//! functions are Rust operations over the same providers and copy engine
-//! as the panels. TypeScript orchestrates, Rust moves the bytes.
-//!
-//! Scripts start with no access: the user grants locations ([`Permissions`]).
-//! The V8 heap is limited ([`ScriptOptions::heap_limit`]), and a script
-//! cannot import other modules.
-
-//!
-//! Without the `engine` feature (on by default) the crate has no V8: only
-//! plugin manifests, grants and permissions, for an interface that runs
-//! scripts through the `pnxr` program (the desktop window does).
+//! Plugins for Pairnox (ADR 0068): the manifest (`plugin.json`), what a plugin
+//! may touch ([`Permissions`], granted by the user), the catalogue and the
+//! sources they come from, and running a plugin command on its engine: Rhai
+//! for `main.rhai`, WASM for a compiled plugin. The engines themselves are
+//! `pnxr-rhai` and `pnxr-wasm`; the operations they offer are `pnxr-host`.
 
 pub mod catalog;
-#[cfg(feature = "engine")]
-mod engine;
-#[cfg(feature = "engine")]
-mod hashcache;
-#[cfg(feature = "engine")]
-mod imagehash;
-#[cfg(feature = "engine")]
-mod ops;
-pub mod permissions;
 pub mod plugin;
 pub mod source;
 
-use std::time::Duration;
-
-#[cfg(feature = "engine")]
-pub use engine::{ScriptOptions, run, transpile};
-#[cfg(feature = "engine")]
-pub use ops::{Invocation, Output, READ_TEXT_LIMIT};
-pub use permissions::{Access, Permissions};
-
-/// The TypeScript declarations of the script library and of the older
-/// `pnxr` API, for editors and for the AI.
-pub const TYPES: &str =
-    concat!(include_str!("../js/library.d.ts"), "\n", include_str!("../js/pnxr.d.ts"));
+pub use pnxr_host::permissions;
+pub use pnxr_host::{
+    Access, CopyReport, DEFAULT_HEAP_LIMIT, HostError, Invocation, JobKind, Jobs, Output,
+    Permissions, READ_TEXT_LIMIT, ScriptError, ScriptOptions, Scripted, Ui, UiRequest,
+};
 
 /// How to write and test scripts and plugins, for people and AI
 /// assistants (`pnxr run --guide`).
-pub const GUIDE: &str = include_str!("../js/GUIDE.md");
+pub const GUIDE: &str = pnxr_rhai::GUIDE;
 
-/// The version of the scripting API (`pnxr.apiVersion`, `"api"` in
-/// `plugin.json`). It rises only when a change could break a plugin written
-/// for the version before (ADR 0066).
-pub const API_VERSION: u32 = 1;
+/// The version of the scripting API (`"api"` in `plugin.json`).
+pub const API_VERSION: u32 = 2;
 
-/// Default limit of the V8 heap.
-pub const DEFAULT_HEAP_LIMIT: usize = 512 * 1024 * 1024;
+/// Runs a script (Rhai) to the end on a thread of its own.
+pub async fn run(name: &str, source: &str, options: ScriptOptions) -> Result<(), ScriptError> {
+    pnxr_rhai::run(name, source, options).await
+}
 
-/// Why a script did not complete.
-#[derive(Debug, thiserror::Error)]
-pub enum ScriptError {
-    /// The source is not valid TypeScript or JavaScript.
-    #[error("{0}")]
-    Syntax(String),
-    /// The script threw (or a promise it awaited rejected).
-    #[error("{0}")]
-    Failed(String),
-    /// The script used more memory than allowed and was stopped.
-    #[error("the script used more than {} MiB of memory and was stopped", .0 / (1024 * 1024))]
-    OutOfMemory(usize),
-    /// The script ran longer than allowed and was stopped.
-    #[error("the script ran longer than {} s and was stopped", .0.as_secs_f64())]
-    TimedOut(Duration),
+/// Runs the main file of a script or plugin, by its kind: `.rhai` on the
+/// Rhai engine.
+pub async fn run_main(path: &std::path::Path, options: ScriptOptions) -> Result<(), ScriptError> {
+    let name = path.display().to_string();
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("rhai") => {
+            let source = std::fs::read_to_string(path)
+                .map_err(|e| ScriptError::Failed(format!("{name}: {e}")))?;
+            run(&name, &source, options).await
+        }
+        Some("wasm") => {
+            let bytes =
+                std::fs::read(path).map_err(|e| ScriptError::Failed(format!("{name}: {e}")))?;
+            let id = options.invocation.as_ref().map(|i| i.command.clone()).unwrap_or_default();
+            let entry = pnxr_wasm::command_entry(&id, options.invocation.as_ref());
+            pnxr_wasm::run(bytes, entry, options).await
+        }
+        _ => Err(ScriptError::Failed(format!(
+            "{name}: scripts are Rhai (.rhai) files; TypeScript was removed in API 2"
+        ))),
+    }
 }

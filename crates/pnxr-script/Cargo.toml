@@ -1,6 +1,6 @@
 [package]
 name = "pnxr-script"
-description = "Pairnox's TypeScript scripting: V8 through deno_core, the `pnxr` API over the copy engine and providers, and per-script permissions."
+description = "Pairnox plugins: manifests, grants, the catalogue and sources, and running a plugin command on the Rhai or WASM engine."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,35 +8,25 @@ repository.workspace = true
 license.workspace = true
 authors.workspace = true
 
-# V8 adds about 60 MB to a program: only `pnxr` turns on `engine` (with its
-# `scripting` feature, which agent builds leave out); the window runs
-# scripts through `pnxr` (ADR 0020).
-
 [dependencies]
 pnxr-api.workspace = true
+pnxr-hash.workspace = true
+pnxr-host.workspace = true
+pnxr-rhai.workspace = true
+pnxr-wasm.workspace = true
 pnxr-vfs.workspace = true
-pnxr-ops.workspace = true
 pnxr-config.workspace = true
-deno_core = { version = "0.413.0", optional = true }
-deno_error = { version = "0.7.1", optional = true }
-deno_ast = { version = "0.53.3", features = ["transpiling"], optional = true }
-image = { workspace = true, optional = true }
-pnxr-picture = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util", "rt", "sync", "time", "net", "process"] }
-
-[features]
-default = ["engine"]
-# V8 and the `pnxr` API: running scripts. Without it, only plugin manifests,
-# grants and permissions (pnxr-gui runs scripts through the `pnxr` program).
-engine = ["dep:deno_core", "dep:deno_error", "dep:deno_ast", "dep:image", "dep:pnxr-picture"]
+tokio = { workspace = true, features = ["rt", "sync", "time", "process"] }
 
 [dev-dependencies]
 pnxr-providers.workspace = true
 tokio = { workspace = true, features = ["full"] }
+image.workspace = true
+wat = "1"
 
 [lints]
 workspace = true

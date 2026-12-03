@@ -164,7 +164,7 @@ impl App {
     /// (an answer of the AI).
     pub(super) fn new_script(&mut self, source: Option<(String, String)>) {
         let (name, source) = source.unwrap_or_else(|| {
-            let name = self.free_script_name("new-script.ts");
+            let name = self.free_script_name("new-script.rhai");
             (name, scripts::template("New script"))
         });
         let state = ScriptState { file: None, id: String::new(), testing: None };
@@ -178,9 +178,9 @@ impl App {
         if !dir.join(wanted).exists() {
             return wanted.to_owned();
         }
-        let stem = wanted.strip_suffix(".ts").unwrap_or(wanted);
+        let stem = wanted.strip_suffix(".rhai").unwrap_or(wanted);
         (2..)
-            .map(|n| format!("{stem}-{n}.ts"))
+            .map(|n| format!("{stem}-{n}.rhai"))
             .find(|name| !dir.join(name).exists())
             .unwrap_or_else(|| wanted.to_owned())
     }
@@ -382,7 +382,7 @@ impl App {
                 return None;
             }
         };
-        let file = scratch.path().join(if name.is_empty() { "script.ts" } else { &name });
+        let file = scratch.path().join(if name.is_empty() { "script.rhai" } else { &name });
         if let Err(e) = std::fs::write(&file, source) {
             form.set_line("testline", &format!("Cannot prepare the test: {e}"));
             return None;
@@ -435,7 +435,7 @@ impl App {
             self.set_error("Plugins and scripts are not part of this build");
             return;
         }
-        let name = self.free_script_name("new-script.ts");
+        let name = self.free_script_name("new-script.rhai");
         let state = ScriptState { file: None, id: String::new(), testing: None };
         let form = Self::script_form(&name, "", &state);
         self.open_ai(AiTarget::Script(Box::new(form), Box::new(state)));
@@ -522,7 +522,7 @@ impl App {
 
 /// The report of a test, one row per line, the failed ones marked.
 fn fill_log(form: &mut Form, lines: &[String], passed: bool) {
-    let mut rows: Vec<ListRow> = lines
+    let rows: Vec<ListRow> = lines
         .iter()
         .map(|line| {
             let tone = if line.contains("FAILED") || line.contains("error:") {
@@ -535,15 +535,6 @@ fn fill_log(form: &mut Form, lines: &[String], passed: bool) {
             ListRow { text: line.clone(), tone }
         })
         .collect();
-    if lines.iter().any(|l| l.contains("skipped") && l.contains("tsc"))
-        || lines.iter().any(|l| l.contains("tsc not found"))
-    {
-        rows.push(ListRow {
-            text: "tsc not found: install TypeScript (npm i -g typescript) for the type check."
-                .into(),
-            tone: Tone::Dim,
-        });
-    }
     let total = rows.len();
     form.set_rows("log", rows, Vec::new(), 0);
     let _ = total;
@@ -559,14 +550,14 @@ fn fill_log(form: &mut Form, lines: &[String], passed: bool) {
 
 fn script_help_lines() -> Vec<String> {
     [
-        "A script is an automation on your files, written in TypeScript with the script library:",
+        "A script is an automation on your files, written in Rhai (rhai.rs) with the script library:",
         "panel, other, selection(), file() and dir(). It cannot open windows or reach the network.",
         "",
         "  Code            the script; every step is commented",
         "  Metadata        title and description (shown in the list and in F9), category,",
         "                  the name of its bottom bar button and the file name",
         "  Sandbox test    Ctrl+T runs it on sample files in a scratch folder and reports",
-        "                  syntax, types, run time, output and the files it read or changed",
+        "                  syntax, run time, output and the files it read or changed",
         "",
         "  Ctrl+PgUp/PgDn  change tab        Ctrl+S  save        Ctrl+A  change it with the AI",
         "  Nothing is written before Save. Shortcuts and function keys are given in F9.",

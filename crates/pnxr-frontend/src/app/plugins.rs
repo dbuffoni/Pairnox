@@ -1,15 +1,14 @@
 //! Plugin commands and scripts from the panels (Ctrl+X).
 //!
 //! Ctrl+X lists the commands of the installed plugins, and, when the cursor
-//! is on a `.ts` or `.js` file, "run this script". A plugin runs with what
+//! is on a `.rhai` file, "run this script". A plugin runs with what
 //! its manifest asks for once the user allowed it; a script from a panel
 //! may change only the folder it is in, after a confirmation each time.
 //! Both run on a thread of their own, so a stuck script never blocks the
 //! interface; their printed lines are shown when they end.
 //!
-//! Built without `script-engine` (the desktop window), there is no V8 here:
-//! the chosen command runs in the `pnxr` program installed next to this one,
-//! which has the same settings folders.
+//! Scripts and plugins run in this process, on the Rhai and WASM engines
+//! (ADR 0068): the window, the terminal and `pnxr` all use the same path.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,6 +23,21 @@ use crate::commands::{CommandEntry, SCRIPTS, Target, plugin_category};
 use crate::dialogs::{ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, Overlay};
 use crate::input::KeyPress;
 use pnxr_config::Key;
+
+/// What queues the copies, moves and deletes of a script.
+#[cfg(feature = "scripting")]
+pub(super) type JobsHandle = Option<Arc<dyn pnxr_script::Jobs>>;
+/// Without scripting there is nothing to queue for.
+#[cfg(not(feature = "scripting"))]
+pub(super) type JobsHandle = Option<()>;
+
+/// What shows the dialogs of a script: the interface's own, or none (columns
+/// and previews never ask).
+#[cfg(feature = "scripting")]
+pub(super) type UiHandle = Option<Arc<dyn pnxr_script::Ui>>;
+/// Without scripting there is nothing to show dialogs for.
+#[cfg(not(feature = "scripting"))]
+pub(super) type UiHandle = Option<()>;
 
 /// One row of the Ctrl+X list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +59,7 @@ pub enum PluginChoice {
 }
 
 /// Script file name endings.
-const SCRIPT_EXTENSIONS: [&str; 4] = [".ts", ".mts", ".js", ".mjs"];
+const SCRIPT_EXTENSIONS: [&str; 1] = [".rhai"];
 
 /// Whether `path` is a script the panels can run.
 fn is_script(path: &VfsPath) -> bool {
@@ -223,21 +237,106 @@ impl App {
             PluginChoice::Command { dir, .. } => Some(dir.clone()),
             _ => None,
         };
+        #[cfg(feature = "scripting")]
+        let who = match &choice {
+            PluginChoice::Command { dir, .. } => dir.file_name(),
+            PluginChoice::Script(script) | PluginChoice::UserScript(script) => script.file_name(),
+            PluginChoice::Store => None,
+        }
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+        #[cfg(feature = "scripting")]
+        let ui: UiHandle = Some(Arc::new(super::AppUi::new(self.events.clone(), &who)));
+        #[cfg(not(feature = "scripting"))]
+        let ui: UiHandle = None;
+        #[cfg(feature = "scripting")]
+        let jobs: JobsHandle = Some(Arc::new(super::AppJobs::new(self.events.clone())));
+        #[cfg(not(feature = "scripting"))]
+        let jobs: JobsHandle = None;
         self.spawn_task(async move {
             let printed = Arc::new(Mutex::new(Vec::<String>::new()));
             let sink = printed.clone();
             let output: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |line| {
                 sink.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_owned())
             });
-            let (title, result) =
-                run_choice(choice, panel, other, selection, registry, output, &paths).await;
+            let (title, result) = run_choice(
+                choice, panel, other, selection, registry, output, &paths, ui, jobs, None,
+            )
+            .await;
             let lines = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
             AppEvent::ScriptDone { title, lines, error: result.err(), plugin }
         });
     }
 }
 
+/// What is left of the TypeScript era in the data folder: plugins whose
+/// `main` is `.ts` or `.js`, and scripts of those kinds.
+fn old_scripts(paths: &AppPaths) -> Vec<String> {
+    let mut found = Vec::new();
+    if let Ok(read) = std::fs::read_dir(paths.plugins_dir()) {
+        for entry in read.flatten() {
+            let manifest = entry.path().join("plugin.json");
+            let Ok(text) = std::fs::read_to_string(&manifest) else { continue };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+            let main = value.get("main").and_then(|v| v.as_str()).unwrap_or("main.rhai");
+            if main.ends_with(".ts") || main.ends_with(".js") {
+                found.push(format!("plugin {}", entry.file_name().to_string_lossy()));
+            }
+        }
+    }
+    if let Ok(read) = std::fs::read_dir(paths.scripts_dir()) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".ts") || name.ends_with(".js") {
+                found.push(format!("script {name}"));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
 impl App {
+    /// Says once that TypeScript scripts and plugins are not run any more
+    /// (API 1 ended with the move to Rhai and WASM, ADR 0068).
+    pub(super) fn note_old_scripts(&mut self) {
+        let marker = self.context.paths.data_dir.join("old-scripts-noted");
+        if marker.exists() {
+            return;
+        }
+        let found = old_scripts(&self.context.paths);
+        if found.is_empty() {
+            return;
+        }
+        let _ = std::fs::write(&marker, found.join("\n"));
+        let mut lines = vec![
+            "Scripts and plugins in TypeScript or JavaScript do not run any more:".to_owned(),
+            "Pairnox now runs Rhai scripts and WASM plugins (API 2).".to_owned(),
+            String::new(),
+        ];
+        lines.extend(found.iter().take(8).map(|f| format!("  {f}")));
+        if found.len() > 8 {
+            lines.push(format!("  and {} more", found.len() - 8));
+        }
+        lines.push(String::new());
+        lines.push(
+            "They were left in place. docs/scripting.md says how to rewrite them.".to_owned(),
+        );
+        self.overlay = Some(Overlay::Message(crate::MessageDialog {
+            title: "Old scripts".to_owned(),
+            lines,
+            then: None,
+            then_choose: None,
+            back: false,
+            back_to_settings: None,
+            back_stash: false,
+            logo: false,
+            busy: false,
+            fixed: false,
+            reply: None,
+        }));
+    }
+
     /// Shows what a plugin command found as a list to sort and mark.
     pub(super) fn show_results(
         &mut self,
@@ -426,7 +525,8 @@ fn permission_question(_dir: &Path, _grants: &Path) -> Result<Option<Vec<String>
 }
 
 /// Runs a choice to its end: its title for messages, and its result.
-#[cfg(feature = "script-engine")]
+#[cfg(feature = "scripting")]
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_choice(
     choice: PluginChoice,
     panel: VfsPath,
@@ -435,6 +535,9 @@ pub(super) async fn run_choice(
     registry: Arc<pnxr_vfs::ProviderRegistry>,
     output: pnxr_script::Output,
     paths: &AppPaths,
+    ui: UiHandle,
+    jobs: JobsHandle,
+    event: Option<serde_json::Value>,
 ) -> (String, Result<(), String>) {
     use pnxr_script::plugin::{Context, Grants, Plugin};
     use pnxr_script::{Invocation, Permissions, ScriptOptions};
@@ -463,6 +566,11 @@ pub(super) async fn run_choice(
                 selection,
                 home: home.map(PathBuf::from),
                 results: true,
+                ui,
+                jobs,
+                event,
+                data_dir: Some(paths.data_dir.clone()),
+                ..Context::default()
             };
             let result = plugin.run(&command, &context, registry, output).await;
             (title, result.map_err(|e| e.to_string()))
@@ -475,67 +583,21 @@ pub(super) async fn run_choice(
             };
             let mut permissions = Permissions::none();
             permissions.allow_write(panel.clone()).allow_read(other.clone());
-            let options = ScriptOptions {
+            let mut options = ScriptOptions::new(
                 registry,
-                base: panel.to_local_path().unwrap_or_default(),
+                panel.to_local_path().unwrap_or_default(),
                 permissions,
-                args: Vec::new(),
                 output,
-                heap_limit: pnxr_script::DEFAULT_HEAP_LIMIT,
-                time_limit: None,
-                invocation: Some(Invocation::new("run", Some(&panel), Some(&other), &selection)),
-            };
+            );
+            options.invocation =
+                Some(Invocation::new("run", Some(&panel), Some(&other), &selection));
+            options.ui = ui;
+            options.jobs = jobs;
             let result = pnxr_script::run(&script.display().to_string(), &source, options).await;
             (name, result.map_err(|e| e.to_string()))
         }
         PluginChoice::Store => ("Plugins".into(), Ok(())),
     }
-}
-
-/// Runs a choice with the `pnxr` program: what it prints is the output,
-/// what it reports on failure the error.
-#[cfg(all(feature = "scripting", not(feature = "script-engine")))]
-pub(super) async fn run_choice(
-    choice: PluginChoice,
-    panel: VfsPath,
-    other: VfsPath,
-    selection: Vec<VfsPath>,
-    _registry: Arc<pnxr_vfs::ProviderRegistry>,
-    output: Arc<dyn Fn(&str) + Send + Sync>,
-    paths: &AppPaths,
-) -> (String, Result<(), String>) {
-    use pnxr_script::plugin::{Grants, Plugin};
-
-    let title = match &choice {
-        PluginChoice::Command { dir, command } => {
-            let plugin = match Plugin::load(dir) {
-                Ok(plugin) => plugin,
-                Err(e) => return (dir.display().to_string(), Err(e.to_string())),
-            };
-            // The user allowed it (or had already): `pnxr` checks the grant.
-            let granted = Grants::load(&paths.plugin_grants_file()).and_then(|mut grants| {
-                if !grants.is_granted(&plugin) {
-                    grants.grant(&plugin)?;
-                }
-                Ok(())
-            });
-            let title = plugin.command(command).map(|c| c.title.clone()).unwrap_or(command.clone());
-            if let Err(e) = granted {
-                return (title, Err(e.to_string()));
-            }
-            title
-        }
-        PluginChoice::Script(script) | PluginChoice::UserScript(script) => {
-            script.file_name().unwrap_or_default().to_string_lossy().into_owned()
-        }
-        // Opens the plugin list, it runs nothing.
-        PluginChoice::Store => return ("Plugins".into(), Ok(())),
-    };
-    let script = matches!(choice, PluginChoice::Script(_) | PluginChoice::UserScript(_));
-    let folder = if script { panel.to_local_path() } else { None };
-    let args = pnxr_arguments(&choice, &panel, &other, &selection);
-    let result = run_pnxr(args, paths, folder, output).await;
-    (title, result)
 }
 
 /// Runs the `pnxr` program with `args` (in `folder`, if given), with this
@@ -611,36 +673,8 @@ fn pnxr_program() -> PathBuf {
         .unwrap_or_else(|| name.into())
 }
 
-/// The command line of `pnxr` that runs `choice` from these panels.
-#[cfg(all(feature = "scripting", not(feature = "script-engine")))]
-fn pnxr_arguments(
-    choice: &PluginChoice,
-    panel: &VfsPath,
-    other: &VfsPath,
-    selection: &[VfsPath],
-) -> Vec<String> {
-    let mut args: Vec<String> = Vec::new();
-    match choice {
-        PluginChoice::Command { dir, command } => {
-            let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            args.extend(["plugin".into(), "run".into(), name, command.clone()]);
-            args.extend(selection.iter().map(VfsPath::to_string));
-        }
-        PluginChoice::Script(script) | PluginChoice::UserScript(script) => {
-            args.extend(["run".into(), script.display().to_string()]);
-            args.extend(["--allow-write".into(), panel.to_string()]);
-            args.extend(["--allow-read".into(), other.to_string()]);
-            for selected in selection {
-                args.extend(["--selected".into(), selected.to_string()]);
-            }
-        }
-        PluginChoice::Store => {}
-    }
-    args.extend(["--panel".into(), panel.to_string(), "--other".into(), other.to_string()]);
-    args
-}
-
 #[cfg(not(feature = "scripting"))]
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_choice(
     _choice: PluginChoice,
     _panel: VfsPath,
@@ -649,44 +683,11 @@ pub(super) async fn run_choice(
     _registry: Arc<pnxr_vfs::ProviderRegistry>,
     _output: Arc<dyn Fn(&str) + Send + Sync>,
     _paths: &AppPaths,
+    _ui: UiHandle,
+    _jobs: JobsHandle,
+    _event: Option<serde_json::Value>,
 ) -> (String, Result<(), String>) {
     ("Plugins".into(), Err("Plugins are not part of this build".into()))
-}
-
-#[cfg(all(test, feature = "scripting", not(feature = "script-engine")))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pnxr_gets_the_panels_on_its_command_line() {
-        let panel = VfsPath::parse("/work").unwrap();
-        let other = VfsPath::parse("sftp://host/srv").unwrap();
-        let selection = vec![panel.join("a.txt")];
-        let script = PluginChoice::Script(PathBuf::from("/work/tidy.ts"));
-        assert_eq!(
-            pnxr_arguments(&script, &panel, &other, &selection),
-            [
-                "run",
-                "/work/tidy.ts",
-                "--allow-write",
-                "file:///work",
-                "--allow-read",
-                "sftp://host/srv",
-                "--selected",
-                "file:///work/a.txt",
-                "--panel",
-                "file:///work",
-                "--other",
-                "sftp://host/srv"
-            ]
-        );
-        let command =
-            PluginChoice::Command { dir: PathBuf::from("/p/rename-all"), command: "go".into() };
-        assert_eq!(
-            pnxr_arguments(&command, &panel, &other, &selection)[..5],
-            ["plugin", "run", "rename-all", "go", "file:///work/a.txt"]
-        );
-    }
 }
 
 #[cfg(all(test, feature = "scripting"))]
@@ -713,5 +714,27 @@ mod default_key_tests {
         let ctrl_f7: pnxr_config::KeyChord = "Shift+F9".parse().unwrap();
         assert_eq!(keymap.extra_for(&ctrl_f7), Some("plugin.image-duplicates.find"));
         assert_eq!(keymap.bar_label(&ctrl_f7).as_deref(), Some("Similar"));
+    }
+}
+
+#[cfg(test)]
+mod old_script_tests {
+    use super::*;
+
+    #[test]
+    fn typescript_plugins_and_scripts_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
+        let plugin = paths.plugins_dir().join("old");
+        let fresh = paths.plugins_dir().join("fresh");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::create_dir_all(&fresh).unwrap();
+        std::fs::create_dir_all(paths.scripts_dir()).unwrap();
+        std::fs::write(plugin.join("plugin.json"), r#"{"name":"old","main":"main.ts"}"#).unwrap();
+        std::fs::write(fresh.join("plugin.json"), r#"{"name":"fresh","main":"main.rhai"}"#)
+            .unwrap();
+        std::fs::write(paths.scripts_dir().join("tidy.ts"), "").unwrap();
+        std::fs::write(paths.scripts_dir().join("keep.rhai"), "").unwrap();
+        assert_eq!(old_scripts(&paths), ["plugin old", "script tidy.ts"]);
     }
 }

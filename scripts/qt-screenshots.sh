@@ -18,6 +18,11 @@ home="$(mktemp -d)"; chmod 700 "$home"; trap 'rm -rf "$home"' EXIT
 mkdir -p "$home/left/docs" "$home/right" "$home/cfg" "$home/data"
 echo hi > "$home/left/notes.txt"; echo x > "$home/right/a.md"
 
+# A plugin that asks every kind of dialog.
+mkdir -p "$home/data/plugins/demo-dialogs" "$home/data/scripts"
+cp "$root/scripts/demo-plugin-dialogs.json" "$home/data/plugins/demo-dialogs/plugin.json"
+cp "$root/scripts/demo-plugin-dialogs.rhai" "$home/data/plugins/demo-dialogs/main.rhai"
+
 shot() { # NAME THEME SIZE KEYS
   local env=(HOME="$home" PNXR_CONFIG_DIR="$home/cfg" PNXR_DATA_DIR="$home/data"
              XDG_RUNTIME_DIR="$home" QT_QPA_PLATFORM=offscreen PNXR_TEST_PALETTE="$2")
@@ -29,6 +34,11 @@ shot() { # NAME THEME SIZE KEYS
     warned=1
   fi
 }
+# The question to allow the plugin comes once; the pictures below come after it.
+shot plugin-allow dark 1280x800 "Ctrl+X Enter"
+shot plugin-allowed dark 1280x800 "Ctrl+X Enter Enter"
+echo "// old" > "$home/data/scripts/tidy.ts"   # the note is shown once, at the next start
+shot plugin-old-scripts dark 1280x800 "Down"
 for theme in dark light; do
   for size in 1280x800 700x440; do
     shot panels $theme $size "Down"
@@ -46,6 +56,12 @@ for theme in dark light; do
     shot viewer $theme $size "Down Down F3"
     shot properties $theme $size "Down Down Ctrl+E"
     shot copy $theme $size "Down Down F5"
+    # Dialogs a plugin asks for (the first Ctrl+X Enter allows the plugin).
+    shot plugin-confirm $theme $size "Ctrl+X Enter"
+    shot plugin-prompt $theme $size "Ctrl+X Enter Enter"
+    shot plugin-pick $theme $size "Ctrl+X Enter Enter Enter"
+    shot plugin-form $theme $size "Ctrl+X Enter Enter Enter Enter"
+    shot plugin-alert $theme $size "Ctrl+X Enter Enter Enter Enter Enter"
   done
 done
 echo "pictures in $out"

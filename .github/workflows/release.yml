@@ -38,11 +38,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: appimage
-      # rust-cache can restore v8's build output without the prebuilt
-      # library its build script downloaded; make the script run again.
-      - name: Let v8 fetch its library
-        shell: bash
-        run: rm -rf target/*/build/v8-* target/*/.fingerprint/v8-* target/*/deps/libv8-* target/*/deps/v8-*
       # A recent Qt from the Qt project (the system one is too old here); the
       # AppImage bundles it.
       - name: Install Qt
@@ -62,7 +57,7 @@ jobs:
         run: |
           echo "QMAKE=$QT_ROOT_DIR/bin/qmake" >> "$GITHUB_ENV"
           # Two builds: built together, Cargo would unify features and give
-          # pnxr-gui pnxr's script engine (V8) as well.
+          # pnxr-gui pnxr's other features as well.
           cargo build --release --locked -p pnxr-cli --features rar
           QMAKE="$QT_ROOT_DIR/bin/qmake" cargo build --release --locked -p pnxr-gui --features rar
       - name: Smoke test

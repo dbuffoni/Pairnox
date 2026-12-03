@@ -51,6 +51,8 @@ mod mask_form;
 mod message_log;
 mod option_forms;
 mod palette;
+mod plugin_dialogs;
+mod plugin_events;
 mod plugin_store;
 mod plugin_views;
 mod plugins;
@@ -67,6 +69,9 @@ mod terminal;
 pub use ai_providers::{AiField, AiThen};
 pub use checksums::ChecksumJob;
 pub use install_command::InstallRow;
+#[cfg(feature = "scripting")]
+pub use plugin_dialogs::{AppJobs, AppUi};
+pub use plugin_events::PluginEventKind;
 pub use plugin_store::{PluginStoreState, RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
@@ -111,6 +116,28 @@ pub enum AppEvent {
         /// Its status.
         status: Option<Box<crate::git::GitStatus>>,
     },
+    /// A script or plugin asks for a dialog and waits for the answer.
+    PluginAsk {
+        /// The dialog, as the API's `ui_*` request in JSON.
+        request: serde_json::Value,
+        /// Where the answer goes.
+        reply: crate::dialogs::PluginReply,
+    },
+    /// A script queues a copy, a move or a delete and waits for it.
+    PluginJob {
+        /// What to do.
+        kind: JobKind,
+        /// The items.
+        sources: Vec<VfsPath>,
+        /// Where they go (not for a delete).
+        destination: Option<VfsPath>,
+        /// Where the end of the job is told (`"Completed"`, `"Failed"`, ...).
+        reply: crate::dialogs::PluginReply,
+    },
+    /// Something happened that plugins may react to.
+    PluginEvent(PluginEventKind),
+    /// A script or plugin says how far it is, or what it is doing.
+    PluginSay(crate::dialogs::PluginReply, serde_json::Value),
     /// A background task wants to show a window.
     Show(Box<Overlay>),
     /// A line for the log window titled `title`, which is still open while
@@ -229,6 +256,17 @@ pub enum AppEvent {
         /// actions run its commands.
         plugin: Option<std::path::PathBuf>,
     },
+    /// A plugin's event handler ended (it runs without a window).
+    PluginHandlerDone {
+        /// The plugin's folder.
+        dir: std::path::PathBuf,
+        /// What ran, for messages.
+        title: String,
+        /// What it printed.
+        lines: Vec<String>,
+        /// Why it failed, if it did.
+        error: Option<String>,
+    },
 }
 
 impl AppEvent {
@@ -250,6 +288,7 @@ impl AppEvent {
                 | AppEvent::Loaded { .. }
                 | AppEvent::Rendered { .. }
                 | AppEvent::ScriptDone { .. }
+                | AppEvent::PluginHandlerDone { .. }
                 | AppEvent::PluginStore { .. }
                 | AppEvent::PluginInstalled { .. }
                 | AppEvent::PluginUninstalled { .. }
@@ -323,6 +362,11 @@ fn scrolled_dialog(
 /// `None` for windows that are not steps (viewer, lists of commands...).
 fn step_of(overlay: &Overlay) -> Option<(u8, String, String)> {
     match overlay {
+        // A question of a script is asked once: going back to a copy of it
+        // would leave the script waiting.
+        Overlay::Input(InputDialog { purpose: InputPurpose::PluginAsk(_), .. })
+        | Overlay::Choose(ChooseDialog { purpose: ChoosePurpose::PluginAsk(_), .. })
+        | Overlay::Confirm(ConfirmDialog { purpose: ConfirmPurpose::PluginAsk(..), .. }) => None,
         Overlay::Input(d) if d.purpose.settings_screen().is_none() => {
             Some((0, d.title.clone(), d.prompt.clone()))
         }
@@ -512,6 +556,10 @@ pub struct App {
     search_cancel: Option<CancellationToken>,
     /// The search results, set aside while a hit is in the viewer.
     results_back: Option<ChooseDialog>,
+    /// Dialogs scripts asked for while another window was open.
+    plugin_events: plugin_events::PluginEvents,
+    plugin_jobs: HashMap<JobId, crate::dialogs::PluginReply>,
+    plugin_asks: VecDeque<(serde_json::Value, crate::dialogs::PluginReply)>,
     external: Option<External>,
     running: bool,
     /// `pnxr pick`: the application is a chooser (see [`PickMode`]).
@@ -866,6 +914,9 @@ impl App {
             tasks: 0,
             search_cancel: None,
             results_back: None,
+            plugin_events: plugin_events::PluginEvents::default(),
+            plugin_jobs: HashMap::new(),
+            plugin_asks: VecDeque::new(),
             external: None,
             running: true,
             picker: None,
@@ -876,6 +927,7 @@ impl App {
             app.load(request);
         }
         app.refresh_jobs();
+        app.note_old_scripts();
         Ok((app, receiver))
     }
 
@@ -975,6 +1027,21 @@ impl App {
         if self.conflict_help { None } else { self.conflicts.front().map(|p| &p.conflict) }
     }
 
+    /// Whether a plugin has put a dialog on the screen and waits for the user:
+    /// the application is busy, but only the user can go on (the self test
+    /// of the window takes its picture then).
+    pub fn waits_for_the_user(&self) -> bool {
+        use crate::{ChoosePurpose, ConfirmPurpose, FormPurpose, InputPurpose};
+        match &self.overlay {
+            Some(Overlay::Confirm(d)) => matches!(d.purpose, ConfirmPurpose::PluginAsk(..)),
+            Some(Overlay::Input(d)) => matches!(d.purpose, InputPurpose::PluginAsk(..)),
+            Some(Overlay::Choose(d)) => matches!(d.purpose, ChoosePurpose::PluginAsk(..)),
+            Some(Overlay::Form(d)) => matches!(d.purpose, FormPurpose::Plugin(..)),
+            Some(Overlay::Message(d)) => d.reply.is_some(),
+            _ => false,
+        }
+    }
+
     /// Whether background work is still going on: listings, tasks or jobs
     /// that are queued or running. Tests wait for this to become `false`.
     pub fn is_busy(&self) -> bool {
@@ -1047,6 +1114,7 @@ impl App {
                 logo: false,
                 busy: false,
                 fixed: false,
+                reply: None,
             })))
         });
     }
@@ -1457,6 +1525,9 @@ impl App {
         let here = self.workspace.active().location().clone();
         let registry = self.context.registry.clone();
         match dialog.purpose {
+            InputPurpose::PluginAsk(reply) => {
+                reply.send(serde_json::Value::String(dialog.field.text().to_owned()))
+            }
             InputPurpose::CopyTo(paths) | InputPurpose::MoveTo(paths) if text.is_empty() => {
                 let _ = paths;
                 self.set_error("No destination given");
@@ -1646,6 +1717,7 @@ impl App {
                     logo: false,
                     busy: false,
                     fixed: false,
+                    reply: None,
                 })));
             }
             lines.push(format!("Rename {changed} items?"));
@@ -1714,6 +1786,7 @@ impl App {
             ConfirmPurpose::GitDiscard(dir, files) => self.git_discard(dir, files),
             ConfirmPurpose::ChecksumOverwrite(job) => self.write_checksum_files(*job, true),
             ConfirmPurpose::Forget(what) => self.forget(what),
+            ConfirmPurpose::PluginAsk(reply, _) => reply.send(serde_json::Value::Bool(true)),
             ConfirmPurpose::RunPlugin(choice) => self.run_plugin_choice(choice),
             ConfirmPurpose::UninstallPlugin(name) => self.uninstall_plugin(&name),
             ConfirmPurpose::ReplaceScript(form, state) => self.replace_script(*form, *state),
@@ -1787,6 +1860,7 @@ impl App {
                 }
             }
             ChoosePurpose::PluginRepos(rows) => self.plugin_repo_chosen(&rows, cursor),
+            ChoosePurpose::PluginAsk(reply) => reply.send(serde_json::json!(cursor)),
             ChoosePurpose::Plugin(mut choices) => {
                 if cursor < choices.len() {
                     self.plugin_chosen(choices.swap_remove(cursor));

@@ -1,11 +1,12 @@
 # Plugins
 
 A plugin adds commands, panel columns or viewers to Pairnox. It is a
-folder with a `plugin.json` and a TypeScript script. This page explains how to
+folder with a `plugin.json` and a main file: a Rhai script or a WebAssembly
+module. This page explains how to
 install plugins, how to write one, and how to publish your own repository of
 plugins. The scripting API itself is in [scripting.md](scripting.md)
 (`pnxr run --types` prints it, `pnxr run --guide` prints a guide for AI
-assistants).
+assistants). The decisions behind it are in ADR 0068.
 
 ## Installing plugins
 
@@ -68,12 +69,29 @@ system's `git` does the fetching.
 
 ## Writing a plugin
 
-Copy [`plugins/random-file`](../plugins/random-file), a template that explains
-every part in comments, and try it with `pnxr test`:
+Start with the tool, which makes the folder for you:
 
 ```sh
+pnxr plugin new my-plugin            # a Rhai script (main.rhai)
+pnxr plugin new my-plugin --rust     # a Rust crate built to WASM
 pnxr test ./my-plugin --select photo.JPG --json
+pnxr plugin build ./my-plugin        # builds a Rust plugin and checks it against the API
+pnxr plugin pack ./my-plugin         # my-plugin-1.0.0.zip and its sha256
 ```
+
+[`plugins/random-file`](../plugins/random-file) (Rhai) is a template that
+explains every part in comments; [`plugins/image-duplicates`](../plugins/image-duplicates)
+is a Rust plugin with the SDK (`crates/pnxr-sdk`).
+
+**Rhai or WASM?** A Rhai script is one readable file: the right start for
+most plugins, and what an assistant writes best. A WASM plugin is Rust (or
+any language that builds to `wasm32`) compiled with the SDK, for plugins that
+compute a lot; it runs in a sandbox with fuel and an exact memory limit, and
+reaches the host only through the same operations. Its `plugin.json` must carry
+the `sha256` of `plugin.wasm` (`pnxr plugin build` writes it): the module is
+checked against it before each run, so a changed file does not run. The
+catalogue lists the plugins built in CI, with that hash, so what you install
+is what was built from the source.
 
 ### plugin.json
 
@@ -85,9 +103,9 @@ pnxr test ./my-plugin --select photo.JPG --json
   "author": "Your Name",
   "license": "MIT",
   "homepage": "https://example.com/sort-by-type",
-  "min_pnxr": "0.4.0",
-  "api": 1,
-  "main": "main.ts",
+  "min_pnxr": "0.8.5",
+  "api": 2,
+  "main": "main.rhai",
   "commands": [
     { "id": "sort", "title": "Sort selected files by type", "short": "SortType", "category": "Files" }
   ],
@@ -99,12 +117,13 @@ pnxr test ./my-plugin --select photo.JPG --json
 - `name`: lowercase letters, digits and dashes; unique among installed plugins.
 - `version`, `description`: shown in the catalogue. `author`, `license`
   (an SPDX name), `homepage`, `min_pnxr` are optional.
-- `api`: the scripting API version the plugin is written for (1 when missing,
-  `pnxr.apiVersion` in a script). A Pairnox with an older API lists the plugin
+- `api`: the scripting API version the plugin is written for (2: API 1 was
+  TypeScript and is gone). A Pairnox with an older API lists the plugin
   as "requires newer Pairnox". It rises only when a change could break
   plugins (ADR 0066).
-- `main`: the script, inside the plugin folder (default `main.ts`).
-- `commands`: each has an `id` (given to the script as `pnxr.context.command`),
+- `main`: the script (`main.rhai`, the default) or the module (`plugin.wasm`),
+  inside the plugin folder. `sha256` is required for a module.
+- `commands`: each has an `id` (given to the script as `context.command`),
   a `title`, a `short` name and an optional `category` (`Files`, `Select`, `Navigate`, `View`,
   `Tools`, `Pairnox`; anything else goes under `Plugins`).
 - `short`: 1 to 8 characters, no control characters: what the command's
@@ -112,6 +131,7 @@ pnxr test ./my-plugin --select photo.JPG --json
   word of the title is used, and `pnxr plugin install` and `pnxr test` warn.
 - `columns` and `previewers`: panel columns and viewers for kinds of files
   (see the manual, "Panel columns and viewers from plugins").
+- `events`: commands that start by themselves (see Events below).
 - `limits`: memory in MiB and time in seconds.
 
 ### Permissions
@@ -124,7 +144,9 @@ allow it once:
 | `read` | locations the plugin may read |
 | `write` | locations it may read and change |
 | `all` | every file you can reach |
-| `run` | programs it may start (`pnxr.run`) |
+| `run` | programs it may start (`run`) |
+| `network` | hosts it may fetch from (`fetch`: https, by name, never local addresses) |
+| `events` | it may start by itself when a folder changes (needs your yes) |
 
 Locations are absolute paths or URIs, or placeholders filled in at each run:
 `$PANEL` (the active panel's folder), `$OTHER` (the other panel's), `$SELECTION`
@@ -135,9 +157,9 @@ up on your PATH, never paths and never a shell. The permission is shown in
 words (“may run: bsdtar, 7z”) and a change of the list asks again. In the
 script:
 
-```ts
-const result = await pnxr.run("bsdtar", ["-tf", archive]);
-if (result.code !== 0) pnxr.print(result.stderr);
+```rhai
+let result = run("bsdtar", ["-tf", archive]);
+if result.code != 0 { log(result.stderr); }
 ```
 
 The arguments are a list and reach the program unchanged (spaces and quotes
@@ -145,11 +167,39 @@ included). A program that is not in the list is refused; one that is not
 installed gives a clear error the script can show. The plugin's time limit
 applies, and `cwd` (a folder the plugin may read) can be given as an option.
 
+### Events
+
+A command can start by itself when a folder shown in a panel changes:
+
+```json
+"events": [{ "on": "folder-changed", "command": "tidy", "debounce": 1500, "per_minute": 6 }],
+"permissions": { "write": ["$PANEL"], "events": true }
+```
+
+Local folders are watched; remote ones are looked at every 30 seconds. A
+change waits `debounce` milliseconds (at least 200) for more changes, the
+handler runs at most `per_minute` times a minute, never twice at once, and
+the changes it makes itself do not start it again. It runs without a
+window: what it prints goes to the status line, and what it asks (dialogs)
+waits its turn like any plugin's. `context.event` tells why (`{ on, path }`).
+It only runs after you allowed the plugin, and the permission is shown in
+words.
+
+### Dialogs, jobs, the clipboard and the store
+
+A command can ask the user (`alert`, `confirm`, `prompt`, `pick`, `form`),
+show progress, put text on the clipboard (it can never read it), open a
+folder or select entries in the active panel. Copy, move and delete are
+jobs of the queue. Each plugin has a small private store (`store_get`,
+`store_set`, up to 1 MiB) for settings that outlive a run. Closing a dialog
+cancels the call (the script gets nothing), and the footer of every dialog
+says which keys work.
+
 ## Developing a plugin with AI
 
 Any AI assistant can write a plugin if it is given the right facts. Pairnox
-prints them for you: `pnxr run --types` is the scripting API as TypeScript
-declarations and `pnxr run --guide` is a guide for AI assistants (what a script
+prints them for you: `pnxr run --types` is the scripting API
+reference and `pnxr run --guide` is a guide for AI assistants (what a script
 may do, the limits, the mistakes to avoid). Paste both, the prompt below and
 what you want, into your assistant (Claude, ChatGPT, a local model, an editor
 agent). Pairnox itself does not write plugins and has no button for it: the
@@ -159,29 +209,30 @@ Ready-to-paste prompt (replace the last line):
 
 ```text
 You write a plugin for Pairnox, a dual-pane file manager. A plugin is a
-folder with two files: plugin.json (the manifest) and main.ts (a TypeScript
-script run in a sandbox with a global `pnxr` object).
+folder with two files: plugin.json (the manifest) and main.rhai (a Rhai
+script run in a sandbox).
 
 plugin.json fields: name (lowercase letters, digits, dashes), version,
-description, author, license, min_pnxr, api (1), main (default "main.ts"), commands
+description, author, license, min_pnxr, api (2), main (default "main.rhai"), commands
 (each: id, title, short of 1 to 8 characters, category), optional columns and
 previewers, permissions and limits. The script receives the command id in
-pnxr.context.command and the panels and selection in pnxr.context.
+context.command and the panels and selection in context.
 
 Permissions start empty and are shown to the user, who allows them once:
   read:  locations the plugin may read
   write: locations it may read and change
   all:   every file the user can reach (avoid)
-  run:   programs it may start with pnxr.run (names only, never a shell)
+  run:   programs it may start with run (names only, never a shell)
+  network: hosts it may fetch from (https, by name)
 Locations are paths or the placeholders $PANEL, $OTHER, $SELECTION, $HOME.
 Ask for the smallest permissions that work.
 
 The API is in the declarations I paste below (output of `pnxr run --types`)
 and the rules in the guide (output of `pnxr run --guide`). Use only what
 they define. Do not invent functions. Handle errors and report results with
-pnxr.print or pnxr.showResults. Keep to the time and memory limits.
+log or show_results. Keep to the time and memory limits.
 
-Give me: plugin.json, main.ts, and the command to test it:
+Give me: plugin.json, main.rhai, and the command to test it:
   pnxr test ./my-plugin --select FILE --json
 Then the steps to install it: pnxr plugin install ./my-plugin
 
@@ -216,11 +267,11 @@ under `plugins/`:
 plugins/
   tidy/
     plugin.json
-    main.ts
+    main.rhai
     README.md        (optional)
   rename-photos/
     plugin.json
-    main.ts
+    main.rhai
 ```
 
 There is no index to maintain: the list is built from the `plugin.json` files.

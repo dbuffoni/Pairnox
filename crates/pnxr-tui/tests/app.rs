@@ -860,7 +860,7 @@ async fn scripts_and_plugin_commands_are_listed_and_take_keys() {
     let mut h = Harness::new().await;
     let scripts = h.app.context().paths.scripts_dir();
     fs::create_dir_all(&scripts).unwrap();
-    fs::write(scripts.join("hello.ts"), "pnxr.print('hello from a script');").unwrap();
+    fs::write(scripts.join("hello.rhai"), "log(\"hello from a script\");").unwrap();
     let plugin = h.app.context().paths.plugins_dir().join("tidy");
     fs::create_dir_all(&plugin).unwrap();
     let manifest = r#"{
@@ -872,7 +872,7 @@ async fn scripts_and_plugin_commands_are_listed_and_take_keys() {
         ]
     }"#;
     fs::write(plugin.join("plugin.json"), manifest).unwrap();
-    fs::write(plugin.join("main.ts"), "pnxr.print(pnxr.context!.command);").unwrap();
+    fs::write(plugin.join("main.rhai"), "log(context.command);").unwrap();
 
     h.key("F9");
     let screen = h.screen();
@@ -882,10 +882,10 @@ async fn scripts_and_plugin_commands_are_listed_and_take_keys() {
     h.type_text("statistics");
     assert!(h.screen().contains("Plugins/Folder statistics"));
     h.type_text("hello");
-    assert!(h.screen().contains("Scripts/hello.ts"));
+    assert!(h.screen().contains("Scripts/hello.rhai"));
     h.key("Ctrl+K");
     h.key("Alt+H");
-    assert_eq!(h.app.context().config.keys["script.hello.ts"], ["Alt+H"]);
+    assert_eq!(h.app.context().config.keys["script.hello.rhai"], ["Alt+H"]);
     assert!(h.screen().contains("Alt+H"), "the new key is listed");
     h.key("Esc");
     h.key("Esc");
@@ -1611,18 +1611,19 @@ async fn a_desktop_window_does_not_use_terminal_editors() {
 async fn the_script_under_the_cursor_runs_after_a_confirmation() {
     let mut h = Harness::new().await;
     let script = r#"
-        const names = (await pnxr.list(pnxr.context!.panel!)).map((e) => e.name).sort();
-        await pnxr.writeText("listing.txt", names.join(","));
-        pnxr.print(`listed ${names.length}`);
-        pnxr.print("second line");
+        let names = list(context.panel).map(|e| e.name);
+        names.sort();
+        write_text("listing.txt", names.join(","));
+        log(`listed ${names.len()}`);
+        log("second line");
     "#;
-    fs::write(h.path("left/list.ts"), script).unwrap();
+    fs::write(h.path("left/list.rhai"), script).unwrap();
     h.key("Ctrl+R");
     h.settle().await;
-    h.focus("list.ts");
+    h.focus("list.rhai");
     h.key("Ctrl+X");
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("a list") };
-    assert_eq!(dialog.items[0], "Run script list.ts");
+    assert_eq!(dialog.items[0], "Run script list.rhai");
     h.key("Enter");
     let Some(Overlay::Confirm(confirm)) = h.app.overlay() else { panic!("a confirmation") };
     assert!(confirm.lines[1].contains("left"), "{:?}", confirm.lines);
@@ -1630,7 +1631,7 @@ async fn the_script_under_the_cursor_runs_after_a_confirmation() {
     h.settle().await;
     assert_eq!(
         fs::read_to_string(h.path("left/listing.txt")).unwrap(),
-        "a.txt,docs,list.ts,notes.txt"
+        "a.txt,docs,list.rhai,notes.txt"
     );
     let Some(Overlay::Message(message)) = h.app.overlay() else { panic!("the output") };
     assert_eq!(message.lines, ["listed 4", "second line"]);
@@ -1655,14 +1656,13 @@ async fn plugin_commands_ask_once_then_run_on_the_selection() {
     }"#;
     fs::write(plugin.join("plugin.json"), manifest).unwrap();
     let main = r#"
-        const ctx = pnxr.context!;
-        for (const path of ctx.selection) {
-          const text = await pnxr.readText(path);
-          await pnxr.writeText(pnxr.join(ctx.other!, pnxr.basename(path)), text.toUpperCase());
+        for path in context.selection {
+          let text = read_text(path);
+          write_text(join(context.other, basename(path)), text.to_upper());
         }
-        pnxr.print(`${ctx.selection.length} copied`);
+        log(`${context.selection.len()} copied`);
     "#;
-    fs::write(plugin.join("main.ts"), main).unwrap();
+    fs::write(plugin.join("main.rhai"), main).unwrap();
 
     h.focus("a.txt");
     h.key("Ctrl+X");
@@ -1686,6 +1686,118 @@ async fn plugin_commands_ask_once_then_run_on_the_selection() {
     assert!(h.app.overlay().is_none(), "no second question");
     h.settle().await;
     assert_eq!(fs::read_to_string(h.path("right/notes.txt")).unwrap(), "THE NEEDLE IS HERE\n");
+}
+
+/// The key row of the dialog a plugin asked for follows the convention, never
+/// offers the AI key, and the screen is saved for the visual check.
+#[cfg(feature = "scripting")]
+fn plugin_dialog_hint(h: &mut Harness, name: &str) {
+    let hint = dialog_hint(h).unwrap_or_else(|| panic!("{name}: no key row"));
+    pnxr_frontend::hints::check(&hint).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert!(!hint.contains("Ctrl+A"), "{name}: {hint}");
+    save_screen(&format!("plugin-dialog-{name}"), &h.screen());
+}
+
+/// The dialogs of a script are the program's own: each waits for its answer,
+/// and closing one cancels it (ADR 0068).
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn a_plugin_asks_for_dialogs_and_gets_the_answers() {
+    let mut h = Harness::new().await;
+    let plugin = h.path("settings/data/plugins/asker");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "name": "asker", "version": "1.0.0",
+             "commands": [{ "id": "ask", "title": "Ask things" }] }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        r#"
+        if !confirm("Go on?") { log("declined"); } else {
+            let name = prompt("Name?", #{ initial: "x" });
+            let kind = pick("Kind", ["a", "b", "c"]);
+            let v = form(#{ title: "Options", fields: [
+                #{ name: "n", type: "text", label: "N", value: "1" },
+                #{ name: "on", type: "checkbox", label: "On", value: false },
+            ] });
+            let again = prompt("Last?");
+            log(`${name}|${kind}|${v.n}|${v.on}|${again}`);
+        }
+        "#,
+    )
+    .unwrap();
+
+    h.focus("a.txt");
+    h.key("Ctrl+X");
+    h.key("Enter");
+    h.key("Enter"); // allow
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Confirm(_)))).await;
+    plugin_dialog_hint(&mut h, "confirm");
+    let Some(Overlay::Confirm(question)) = h.app.overlay() else { panic!("the question") };
+    assert_eq!(question.lines, ["Go on?"]);
+    assert_eq!(question.title, "asker: Question", "the dialog says who asks");
+    h.key("Enter"); // yes
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Input(_)))).await;
+    plugin_dialog_hint(&mut h, "prompt");
+    h.type_text("Zed");
+    h.key("Enter");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Choose(_)))).await;
+    plugin_dialog_hint(&mut h, "pick");
+    h.key("Down");
+    h.key("Enter");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Form(_)))).await;
+    plugin_dialog_hint(&mut h, "form");
+    h.type_text("7");
+    h.key("Tab");
+    h.key("Space");
+    h.key("Enter");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Input(_)))).await;
+    h.key("Esc"); // cancelled: the script gets ()
+    h.settle().await;
+    assert_eq!(h.status(), "Ask things: Zed|b|7|true|");
+}
+
+/// Copy, move and delete from a plugin are jobs of the queue: they show in
+/// the jobs window, and the plugin goes on when they end.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn bulk_operations_of_a_plugin_are_jobs_of_the_queue() {
+    let mut h = Harness::new().await;
+    let plugin = h.path("settings/data/plugins/mover");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "name": "mover", "version": "1.0.0",
+             "commands": [{ "id": "go", "title": "Move and delete" }],
+             "permissions": { "write": ["$PANEL", "$OTHER"] } }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        r#"
+        let copied = copy([join(context.panel, "a.txt")], context.other, #{ conflict: "overwrite" });
+        let moved = move([join(context.panel, "notes.txt")], context.other, #{ conflict: "overwrite" });
+        delete([join(context.other, "a.txt")]);
+        log(`${copied.done} ${moved.done}`);
+        "#,
+    )
+    .unwrap();
+    h.focus("a.txt");
+    h.key("Ctrl+X");
+    h.key("Enter");
+    h.key("Enter"); // allow
+    h.settle().await;
+    assert_eq!(h.status(), "Move and delete: 1 1");
+    assert!(h.path("right/notes.txt").exists() && !h.path("left/notes.txt").exists());
+    assert!(!h.path("right/a.txt").exists() && h.path("left/a.txt").exists());
+    assert_eq!(
+        h.app.jobs.len(),
+        3,
+        "{:?}",
+        h.app.jobs.iter().map(|j| j.spec.title()).collect::<Vec<_>>()
+    );
 }
 
 #[tokio::test]
@@ -1749,7 +1861,7 @@ fn plugin_repository(root: &std::path::Path, plugins: &[(&str, &str, &str)]) -> 
             ),
         )
         .unwrap();
-        fs::write(dir.join("main.ts"), "pnxr.print('hi');").unwrap();
+        fs::write(dir.join("main.rhai"), "log(\"hi\");").unwrap();
     }
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "plugins"]);
@@ -4354,13 +4466,13 @@ async fn plugins_add_columns_and_previewers() {
     }"#;
     fs::write(plugin.join("plugin.json"), manifest).unwrap();
     fs::write(
-        plugin.join("main.ts"),
-        r##"const command = pnxr.context!.command;
-const files = pnxr.context!.selection;
-if (command === "column:chars") {
-  for (const file of files) pnxr.print(String((await pnxr.readText(file)).length));
-} else if (command === "preview:shout") {
-  pnxr.print("# Shouted\n\n" + (await pnxr.readText(files[0])).toUpperCase());
+        plugin.join("main.rhai"),
+        r##"let command = context.command;
+let files = context.selection;
+if command == "column:chars" {
+  for file in files { log(read_text(file).len().to_string()); }
+} else if command == "preview:shout" {
+  log("# Shouted\n\n" + read_text(files[0]).to_upper());
 }"##,
     )
     .unwrap();
@@ -4529,7 +4641,7 @@ async fn install_test_pack_and_plugin_dialogs_follow_the_convention() {
              "permissions": { "read": ["$SELECTION"] } }"#,
     )
     .unwrap();
-    fs::write(plugin.join("main.ts"), "pnxr.print('hi');").unwrap();
+    fs::write(plugin.join("main.rhai"), "log(\"hi\");").unwrap();
     let steps: &[(&str, &[&str])] = &[
         ("install-question", &["F9", "i", "n", "s", "t", "a", "l", "l", "Enter"]),
         ("install-help", &["F1"]),
@@ -5046,7 +5158,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     assert_eq!(form.form.tabs, ["Code", "Metadata", "Sandbox test"]);
     save_screen("scripts-form-code", &h.screen());
     h.key("Ctrl+PageDown");
-    h.type_text("sort-photos.ts");
+    h.type_text("sort-photos.rhai");
     h.key("Tab");
     h.type_text("Sort photos");
     h.key("Tab");
@@ -5054,36 +5166,36 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     save_screen("scripts-form-metadata", &h.screen());
     h.key("Ctrl+PageDown");
     save_screen("scripts-form-test", &h.screen());
-    assert!(!dir.join("sort-photos.ts").exists(), "nothing is written before Save");
+    assert!(!dir.join("sort-photos.rhai").exists(), "nothing is written before Save");
     h.key("Ctrl+S");
     assert!(h.status().contains("Saved as command \"Sort photos\""), "{}", h.status());
-    let text = fs::read_to_string(dir.join("sort-photos.ts")).unwrap();
+    let text = fs::read_to_string(dir.join("sort-photos.rhai")).unwrap();
     assert!(text.starts_with("// title: Sort photos\n// description: Moves photos"), "{text}");
 
     // The command list shows the title, under Scripts.
-    let found = h.app.commands().into_iter().find(|e| e.id == "script.sort-photos.ts");
+    let found = h.app.commands().into_iter().find(|e| e.id == "script.sort-photos.rhai");
     assert_eq!(found.map(|e| e.label).as_deref(), Some("Sort photos"));
     // A key given there stays with the command when the file is renamed.
-    h.app.context.config.keys.insert("script.sort-photos.ts".into(), vec!["Ctrl+Shift+Y".into()]);
+    h.app.context.config.keys.insert("script.sort-photos.rhai".into(), vec!["Ctrl+Shift+Y".into()]);
     let Some(Overlay::Choose(list)) = h.app.overlay() else { panic!("the list again") };
     assert!(list.items[0].contains("Sort photos"), "{:?}", list.items);
     assert!(list.footer.starts_with("Enter: run    F4: edit"), "{}", list.footer);
     save_screen("scripts-list", &h.screen());
     h.key("F4");
     h.key("Ctrl+PageDown");
-    h.type_text("photos-by-year.ts");
+    h.type_text("photos-by-year.rhai");
     h.key("Ctrl+S");
-    assert!(dir.join("photos-by-year.ts").exists() && !dir.join("sort-photos.ts").exists());
+    assert!(dir.join("photos-by-year.rhai").exists() && !dir.join("sort-photos.rhai").exists());
     assert!(
         h.app
             .commands()
             .iter()
-            .any(|e| e.id == "script.sort-photos.ts" && e.label == "Sort photos")
+            .any(|e| e.id == "script.sort-photos.rhai" && e.label == "Sort photos")
     );
     // A bad name is refused where it is typed.
     h.key("F4");
     h.key("Ctrl+PageDown");
-    h.type_text("Bad Name.ts");
+    h.type_text("Bad Name.rhai");
     h.key("Ctrl+S");
     let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still the form") };
     assert!(form.form.control("name").unwrap().error.is_some());
@@ -5094,7 +5206,52 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     h.key("Delete");
     save_screen("scripts-remove-question", &h.screen());
     h.key("y");
-    assert!(!dir.join("photos-by-year.ts").exists());
-    assert!(dir.join(".removed/photos-by-year.ts").exists());
-    assert!(!h.app.context().config.keys.contains_key("script.sort-photos.ts"));
+    assert!(!dir.join("photos-by-year.rhai").exists());
+    assert!(dir.join(".removed/photos-by-year.rhai").exists());
+    assert!(!h.app.context().config.keys.contains_key("script.sort-photos.rhai"));
+}
+
+/// A plugin with an `events` handler starts by itself when a folder shown in
+/// a panel changes, once the user allowed it (ADR 0068).
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn a_plugin_handler_runs_when_the_folder_changes() {
+    let mut h = Harness::new().await;
+    let plugin = h.path("settings/data/plugins/watcher");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "name": "watcher", "version": "1.0.0",
+             "commands": [{ "id": "seen", "title": "Note the change" }],
+             "events": [{ "on": "folder-changed", "command": "seen", "debounce": 200 }],
+             "permissions": { "write": ["$PANEL"], "events": true } }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        r#"
+        if context.event == () { log("manual"); }
+        else if !exists(join(context.panel, "seen.flag")) {
+            write_text(join(context.panel, "seen.flag"), context.event.on);
+            log("noted");
+        }
+        "#,
+    )
+    .unwrap();
+
+    // Allow it by running it once by hand.
+    h.focus("a.txt");
+    h.key("Ctrl+X");
+    h.key("Enter");
+    h.key("Enter");
+    h.settle().await;
+    assert_eq!(h.status(), "Note the change: manual");
+
+    // A change in the folder starts the handler.
+    fs::write(h.path("left/new.txt"), "x").unwrap();
+    let flag = h.path("left/seen.flag");
+    // The file exists a moment before its text is written.
+    let written = || fs::read_to_string(&flag).is_ok_and(|t| !t.is_empty());
+    h.settle_until(|_| written()).await;
+    assert_eq!(fs::read_to_string(&flag).unwrap(), "folder-changed");
 }

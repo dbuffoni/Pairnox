@@ -52,7 +52,7 @@ impl AppPaths {
         self.config_dir.join("tls")
     }
 
-    /// Installed TypeScript plugins, one folder each.
+    /// Installed plugins, one folder each.
     pub fn plugins_dir(&self) -> PathBuf {
         self.data_dir.join("plugins")
     }
@@ -68,7 +68,7 @@ impl AppPaths {
         self.data_dir.join("plugin-catalog")
     }
 
-    /// The user's own scripts (`.ts`, `.js`), listed in the command list.
+    /// The user's own scripts (`.rhai`, `.js`), listed in the command list.
     pub fn scripts_dir(&self) -> PathBuf {
         self.data_dir.join("scripts")
     }

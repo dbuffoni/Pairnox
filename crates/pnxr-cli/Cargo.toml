@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 pnxr-vfs.workspace = true
 pnxr-hash.workspace = true
+toml.workspace = true
 pnxr-ops.workspace = true
 pnxr-transfer.workspace = true
 pnxr-index.workspace = true
@@ -26,7 +27,8 @@ pnxr-app = { workspace = true, default-features = false }
 pnxr-tui = { workspace = true, optional = true }
 pnxr-agent.workspace = true
 pnxr-tls.workspace = true
-pnxr-script = { workspace = true, optional = true, features = ["engine"] }
+pnxr-script = { workspace = true, optional = true }
+pnxr-rhai = { workspace = true, optional = true }
 pnxr-mcp = { workspace = true, optional = true }
 async-trait.workspace = true
 clap.workspace = true
@@ -35,6 +37,7 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["full"] }
 tokio-util.workspace = true
 tempfile = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
 # `pnxr ai`: the same HTTP client and TLS as WebDAV and S3 (already in `pnxr`).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"], optional = true }
 rustls = { version = "0.23.4", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
@@ -49,9 +52,9 @@ remote = ["pnxr-app/remote"]
 # The terminal UI started by `pnxr` without a command. Agent-only server
 # builds leave it out.
 tui = ["dep:pnxr-tui"]
-# `pnxr run`: TypeScript scripts on V8 (adds 30-40 MB). Agent-only server
+# `pnxr run`: Rhai scripts and WASM plugins (ADR 0068). Agent-only server
 # builds leave it out.
-scripting = ["dep:pnxr-script", "dep:tempfile", "pnxr-tui?/scripting"]
+scripting = ["dep:pnxr-script", "dep:pnxr-rhai", "dep:tempfile", "dep:zip", "pnxr-tui?/scripting"]
 # `pnxr ai`: scripts written by Claude with the user's API key, tested with
 # `pnxr test`. Agent-only server builds leave it out.
 ai = ["scripting", "dep:reqwest", "dep:rustls"]

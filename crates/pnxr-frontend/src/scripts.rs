@@ -1,4 +1,4 @@
-//! The user's scripts as the Scripts dialog sees them (SC-258): one `.ts`
+//! The user's scripts as the Scripts dialog sees them (SC-258): one `.rhai`
 //! file each in the scripts folder, described by a header comment.
 //!
 //! ```text
@@ -6,7 +6,7 @@
 //! // description: Adds the date to the names
 //! // category: Files
 //! // short: DatePfx
-//! // id: date-prefix.ts
+//! // id: date-prefix.rhai
 //! ```
 //!
 //! The `id` is the name of the file when the script was first saved, and it
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 pub const REMOVED: &str = ".removed";
 
 /// File name endings of a script.
-pub const EXTENSIONS: [&str; 4] = [".ts", ".mts", ".js", ".mjs"];
+pub const EXTENSIONS: [&str; 1] = [".rhai"];
 
 /// The header keys, in the order they are written.
 const KEYS: [&str; 5] = ["title", "description", "category", "short", "id"];
@@ -109,7 +109,7 @@ pub fn with_meta(source: &str, meta: &Meta) -> String {
 pub struct Script {
     /// Its file.
     pub file: PathBuf,
-    /// The name of the file (`date-prefix.ts`).
+    /// The name of the file (`date-prefix.rhai`).
     pub name: String,
     /// Its header.
     pub meta: Meta,
@@ -151,7 +151,7 @@ pub fn list(dir: &Path) -> Vec<Script> {
 /// (lower case letters, digits and single dashes) and a script ending.
 pub fn check_name(name: &str) -> Result<(), String> {
     let Some(ext) = EXTENSIONS.iter().find(|ext| name.ends_with(*ext)) else {
-        return Err("The name ends with .ts".into());
+        return Err("The name ends with .rhai".into());
     };
     let stem = &name[..name.len() - ext.len()];
     let ok = !stem.is_empty()
@@ -162,12 +162,12 @@ pub fn check_name(name: &str) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err("Use lower case letters, digits and single dashes (my-script.ts)".into())
+        Err("Use lower case letters, digits and single dashes (my-script.rhai)".into())
     }
 }
 
 /// A file name for a script called `title`: `Date prefix` is
-/// `date-prefix.ts`.
+/// `date-prefix.rhai`.
 pub fn name_from_title(title: &str) -> String {
     let mut stem = String::new();
     for c in title.trim().chars() {
@@ -178,7 +178,7 @@ pub fn name_from_title(title: &str) -> String {
         }
     }
     let stem = stem.trim_end_matches('-');
-    format!("{}.ts", if stem.is_empty() { "script" } else { stem })
+    format!("{}.rhai", if stem.is_empty() { "script" } else { stem })
 }
 
 /// Puts `file` in the `.removed` folder next to it (a number is added when
@@ -229,7 +229,7 @@ mod tests {
     fn writing_the_header_round_trips_and_keeps_the_rest() {
         let mut meta = parse(SOURCE);
         meta.short = "DatePfx".into();
-        meta.id = "date-prefix.ts".into();
+        meta.id = "date-prefix.rhai".into();
         let text = with_meta(SOURCE, &meta);
         assert_eq!(parse(&text), meta);
         assert!(text.contains("// note: kept"), "{text}");
@@ -243,32 +243,40 @@ mod tests {
 
     #[test]
     fn names_are_kebab_case_with_a_script_ending() {
-        for good in ["date-prefix.ts", "a1.js", "x.mts"] {
+        for good in ["date-prefix.rhai", "a1.rhai", "x.rhai"] {
             assert!(check_name(good).is_ok(), "{good}");
         }
-        for bad in ["Date.ts", "my script.ts", "-a.ts", "a--b.ts", "a-.ts", ".ts", "name", "a_b.ts"]
-        {
+        for bad in [
+            "Date.rhai",
+            "my script.rhai",
+            "-a.rhai",
+            "a--b.rhai",
+            "a-.rhai",
+            ".rhai",
+            "name",
+            "a_b.rhai",
+        ] {
             assert!(check_name(bad).is_err(), "{bad}");
         }
-        assert_eq!(name_from_title("Date prefix"), "date-prefix.ts");
-        assert_eq!(name_from_title("  Sort by year! "), "sort-by-year.ts");
-        assert_eq!(name_from_title("???"), "script.ts");
+        assert_eq!(name_from_title("Date prefix"), "date-prefix.rhai");
+        assert_eq!(name_from_title("  Sort by year! "), "sort-by-year.rhai");
+        assert_eq!(name_from_title("???"), "script.rhai");
     }
 
     #[test]
     fn the_list_is_sorted_by_title_and_skips_removed_files() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("b.ts"), "// title: Alpha\n").unwrap();
-        std::fs::write(dir.path().join("a.ts"), "// title: Zulu\n").unwrap();
-        std::fs::write(dir.path().join("c.ts"), "").unwrap();
+        std::fs::write(dir.path().join("b.rhai"), "// title: Alpha\n").unwrap();
+        std::fs::write(dir.path().join("a.rhai"), "// title: Zulu\n").unwrap();
+        std::fs::write(dir.path().join("c.rhai"), "").unwrap();
         std::fs::write(dir.path().join("notes.txt"), "").unwrap();
-        let removed = remove(&dir.path().join("c.ts")).unwrap();
+        let removed = remove(&dir.path().join("c.rhai")).unwrap();
         assert!(removed.starts_with(dir.path().join(REMOVED)));
         let titles: Vec<String> = list(dir.path()).iter().map(|s| s.title().to_owned()).collect();
         assert_eq!(titles, ["Alpha", "Zulu"]);
         // A second one with the same name does not overwrite the first.
-        std::fs::write(dir.path().join("c.ts"), "x").unwrap();
-        let again = remove(&dir.path().join("c.ts")).unwrap();
+        std::fs::write(dir.path().join("c.rhai"), "x").unwrap();
+        let again = remove(&dir.path().join("c.rhai")).unwrap();
         assert_ne!(again, removed);
         assert!(removed.exists() && again.exists());
     }
@@ -276,13 +284,13 @@ mod tests {
     #[test]
     fn the_id_is_the_file_name_until_the_header_says_otherwise() {
         let mut script = Script {
-            file: PathBuf::from("/s/new-name.ts"),
-            name: "new-name.ts".into(),
+            file: PathBuf::from("/s/new-name.rhai"),
+            name: "new-name.rhai".into(),
             meta: Meta::default(),
         };
-        assert_eq!(script.id(), "new-name.ts");
-        assert_eq!(script.title(), "new-name.ts");
-        script.meta.id = "old-name.ts".into();
-        assert_eq!(script.id(), "old-name.ts");
+        assert_eq!(script.id(), "new-name.rhai");
+        assert_eq!(script.title(), "new-name.rhai");
+        script.meta.id = "old-name.rhai".into();
+        assert_eq!(script.id(), "old-name.rhai");
     }
 }

@@ -1,0 +1,30 @@
+[package]
+name = "pnxr-rhai"
+description = "The Rhai engine for Pairnox scripts and plugins: the API of pnxr-host as Rhai functions and objects, with limits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+pnxr-api.workspace = true
+pnxr-host.workspace = true
+
+jiff.workspace = true
+rhai = { version = "1.27.0", default-features = false, features = ["sync", "no_module", "no_custom_syntax", "metadata", "internals", "serde"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+
+[dev-dependencies]
+pnxr-providers.workspace = true
+tempfile.workspace = true
+image.workspace = true
+serde_json.workspace = true
+pnxr-vfs.workspace = true
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

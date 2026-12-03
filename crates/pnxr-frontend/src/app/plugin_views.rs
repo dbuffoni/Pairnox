@@ -114,9 +114,19 @@ mod run {
             sink.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_owned())
         });
         let choice = PluginChoice::Command { dir: plugin.dir.clone(), command };
-        let (_, result) =
-            run_choice(choice, folder.clone(), folder.clone(), selection, registry, output, paths)
-                .await;
+        let (_, result) = run_choice(
+            choice,
+            folder.clone(),
+            folder.clone(),
+            selection,
+            registry,
+            output,
+            paths,
+            None,
+            None,
+            None,
+        )
+        .await;
         result?;
         let lines = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
         Ok(lines)

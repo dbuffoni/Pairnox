@@ -14,6 +14,8 @@ pub async fn test(
 }
 
 #[cfg(feature = "scripting")]
+pub(crate) use engine::answers_ui;
+#[cfg(feature = "scripting")]
 pub use engine::test;
 #[cfg(feature = "ai")]
 pub(crate) use engine::{report, summary};
@@ -85,7 +87,6 @@ mod engine {
     enum Status {
         Passed,
         Failed,
-        Skipped,
     }
 
     #[derive(Serialize)]
@@ -96,6 +97,9 @@ mod engine {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
         output: Vec<String>,
+        /// The dialogs the script asked for (it got the answers of `--answers`).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        ui: Vec<serde_json::Value>,
         seconds: f64,
         /// Paths relative to the run's folder (`panel/...`, `other/...`).
         created: Vec<String>,
@@ -188,72 +192,31 @@ mod engine {
         }
     }
 
-    /// Syntax (always) and types (with `tsc`, when installed).
-    fn check_source(target: &Target, root: &Path, report: &mut Report) {
+    /// Syntax and the API: Rhai is compiled (an undefined name is an error)
+    /// and a plugin is checked against the spec.
+    fn check_source(target: &Target, _root: &Path, report: &mut Report) {
         let name = target.main.display().to_string();
-        let source = match fs::read_to_string(&target.main) {
-            Ok(source) => source,
-            Err(error) => {
-                report.checks.push(failed("syntax", format!("{name}: {error}")));
-                return;
-            }
-        };
-        match pnxr_script::transpile(&name, &source) {
-            Ok(_) => report.checks.push(passed("syntax")),
-            Err(error) => {
-                report.checks.push(failed("syntax", error.to_string()));
-                return;
+        if target.main.extension().is_some_and(|ext| ext == "rhai") {
+            let source = match fs::read_to_string(&target.main) {
+                Ok(source) => source,
+                Err(error) => {
+                    report.checks.push(failed("syntax", format!("{name}: {error}")));
+                    return;
+                }
+            };
+            match pnxr_rhai::check(&name, &source) {
+                Ok(()) => report.checks.push(passed("syntax")),
+                Err(error) => {
+                    report.checks.push(failed("syntax", error.to_string()));
+                    return;
+                }
             }
         }
-        report.checks.push(type_check(&target.main, &root.join("types")));
-    }
-
-    /// Checks the script against the `pnxr` declarations with the
-    /// TypeScript compiler; skipped when there is none (`PNXR_TSC` names
-    /// another program).
-    fn type_check(script: &Path, folder: &Path) -> Check {
-        let program = std::env::var("PNXR_TSC")
-            .unwrap_or_else(|_| if cfg!(windows) { "tsc.cmd" } else { "tsc" }.into());
-        let prepare = || -> std::io::Result<PathBuf> {
-            fs::create_dir_all(folder)?;
-            let declarations = folder.join("pnxr.d.ts");
-            fs::write(&declarations, pnxr_script::TYPES)?;
-            let config = serde_json::json!({
-                "compilerOptions": {
-                    "noEmit": true, "strict": true, "target": "es2022", "lib": ["es2022"],
-                    "module": "esnext", "moduleDetection": "force", "types": [],
-                    "skipLibCheck": true, "allowJs": true
-                },
-                "files": [declarations, fs::canonicalize(script)?],
-            });
-            let path = folder.join("tsconfig.json");
-            fs::write(&path, config.to_string())?;
-            Ok(path)
-        };
-        let config = match prepare() {
-            Ok(config) => config,
-            Err(error) => return failed("types", error.to_string()),
-        };
-        let output = std::process::Command::new(&program)
-            .arg("-p")
-            .arg(&config)
-            .arg("--pretty")
-            .arg("false")
-            .output();
-        match output {
-            Err(_) => Check {
-                name: "types",
-                status: Status::Skipped,
-                message: format!("{program} not found (npm install -g typescript)"),
-            },
-            Ok(output) if output.status.success() => passed("types"),
-            Ok(output) => {
-                let text = format!(
-                    "{}{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                failed("types", text.trim().to_owned())
+        if let Some(plugin) = &target.plugin {
+            match plugin.check_api() {
+                Ok(problems) if problems.is_empty() => report.checks.push(passed("api")),
+                Ok(problems) => report.checks.push(failed("api", problems.join("; "))),
+                Err(error) => report.checks.push(failed("api", error.to_string())),
             }
         }
     }
@@ -266,8 +229,6 @@ mod engine {
         root: &Path,
         report: &mut Report,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let source = fs::read_to_string(&target.main)?;
-        let name = target.main.display().to_string();
         let commands: Vec<Option<String>> = match &target.plugin {
             None => vec![None],
             Some(plugin) if args.command.is_empty() => {
@@ -336,24 +297,26 @@ mod engine {
             };
             let printed: Arc<Mutex<Vec<String>>> = Arc::default();
             let sink = printed.clone();
-            let options = ScriptOptions {
-                registry: context.registry.clone(),
-                base: panel.clone(),
+            let scripted = scripted_ui(args.answers.as_deref())?;
+            let mut options = ScriptOptions::new(
+                context.registry.clone(),
+                panel.clone(),
                 permissions,
-                args: script_args,
-                output: Arc::new(move |line| sink.lock().expect("output").push(line.to_owned())),
-                heap_limit,
-                time_limit: Some(time_limit),
-                invocation: Some(Invocation::new(
-                    command.as_deref().unwrap_or("run"),
-                    Some(&panel_path),
-                    Some(&other_path),
-                    &selection,
-                )),
-            };
+                Arc::new(move |line| sink.lock().expect("output").push(line.to_owned())),
+            );
+            options.args = script_args;
+            options.heap_limit = heap_limit;
+            options.time_limit = Some(time_limit);
+            options.ui = Some(scripted.clone());
+            options.invocation = Some(Invocation::new(
+                command.as_deref().unwrap_or("run"),
+                Some(&panel_path),
+                Some(&other_path),
+                &selection,
+            ));
             let before = snapshot(&folder);
             let started = Instant::now();
-            let outcome = pnxr_script::run(&name, &source, options).await;
+            let outcome = pnxr_script::run_main(&target.main, options).await;
             let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
             let after = snapshot(&folder);
             let output = printed.lock().expect("output").clone();
@@ -362,6 +325,7 @@ mod engine {
                 passed: outcome.is_ok(),
                 error: outcome.err().map(|e| e.to_string()),
                 output,
+                ui: scripted.asked(),
                 seconds,
                 created: Vec::new(),
                 removed: Vec::new(),
@@ -418,6 +382,24 @@ mod engine {
             }
         }
         notes
+    }
+
+    /// The dialogs' answers from the file of `--answers` (a JSON list).
+    fn scripted_ui(file: Option<&str>) -> Result<Arc<pnxr_script::Scripted>, String> {
+        let answers: Vec<serde_json::Value> = match file {
+            None => Vec::new(),
+            Some(file) => {
+                let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+                serde_json::from_str(&text)
+                    .map_err(|e| format!("{file}: expected a JSON list of answers: {e}"))?
+            }
+        };
+        Ok(Arc::new(pnxr_script::Scripted::new(answers)))
+    }
+
+    /// The `Ui` of `pnxr run`: answers from `--answers`, else safe defaults.
+    pub(crate) fn answers_ui(file: Option<&str>) -> Result<Arc<dyn pnxr_script::Ui>, String> {
+        Ok(scripted_ui(file)? as Arc<dyn pnxr_script::Ui>)
     }
 
     fn write_samples(panel: &Path) -> std::io::Result<()> {
@@ -498,7 +480,6 @@ mod engine {
             let status = match check.status {
                 Status::Passed => "passed",
                 Status::Failed => "FAILED",
-                Status::Skipped => "skipped",
             };
             match check.message.as_str() {
                 "" => lines.push(format!("  {:<9} {status}", check.name)),
