@@ -7,6 +7,7 @@ mod find;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod pick;
+#[cfg(feature = "scripting")]
 mod plugin_build;
 mod rename;
 mod script;
