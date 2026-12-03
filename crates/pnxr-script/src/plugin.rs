@@ -128,6 +128,12 @@ pub struct Manifest {
     /// Viewers the plugin adds for kinds of files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previewers: Vec<PreviewerSpec>,
+    /// Functions the plugin provides to scripts and other plugins
+    /// (`call_api("namespace.name", [..])`). The function runs as the
+    /// command `api:namespace.name`; it reads `context.api.args` and
+    /// answers with `reply(value)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apis: Vec<pnxr_api::Provided>,
     /// What the plugin may touch.
     #[serde(default)]
     pub permissions: Requested,
@@ -335,6 +341,11 @@ pub struct Requested {
     /// The plugin reacts to events (`events` of the manifest).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub events: bool,
+    /// Functions of other plugins it may call: `namespace.name`, or
+    /// `namespace.*`. The provider answers with its own permissions, narrowed
+    /// to what this plugin may touch too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apis: Vec<String>,
 }
 
 impl Requested {
@@ -349,6 +360,9 @@ impl Requested {
         }
         if self.events {
             lines.push("starts by itself when the folders you look at change".into());
+        }
+        if !self.apis.is_empty() {
+            lines.push(format!("may call functions of other plugins: {}", self.apis.join(", ")));
         }
         lines
     }
@@ -367,7 +381,12 @@ impl Requested {
         let mut lines: Vec<String> =
             self.read.iter().map(|l| format!("read {}", words(l))).collect();
         lines.extend(self.write.iter().map(|l| format!("read and change {}", words(l))));
-        if lines.is_empty() && self.run.is_empty() && self.network.is_empty() && !self.events {
+        if lines.is_empty()
+            && self.run.is_empty()
+            && self.network.is_empty()
+            && !self.events
+            && self.apis.is_empty()
+        {
             lines.push("no access to files".into());
         }
         lines
@@ -447,7 +466,9 @@ impl Plugin {
             run: !wanted.run.is_empty(),
             network: !wanted.network.is_empty(),
             all: wanted.all,
+            apis: !wanted.apis.is_empty(),
         };
+        problems.extend(pnxr_api::check_provided(spec, manifest.api, &manifest.apis));
         if path.extension().is_some_and(|e| e == "wasm") {
             if let Err(error) = self.verify() {
                 problems.push(error.to_string());
@@ -469,6 +490,12 @@ impl Plugin {
         } else {
             let source = fs::read_to_string(&path).map_err(unreadable)?;
             problems.extend(pnxr_api::check_source_rhai(spec, manifest.api, asked, &source));
+            problems.extend(pnxr_api::check_api_calls(
+                spec,
+                manifest.api,
+                &wanted.apis,
+                &pnxr_api::api_calls_in_rhai(&source),
+            ));
         }
         Ok(problems)
     }
@@ -508,6 +535,11 @@ impl Plugin {
         self.manifest.columns.iter().find(|column| column.id == id)
     }
 
+    /// The function `namespace.name`, if the plugin provides it.
+    pub fn provided(&self, name: &str) -> Option<&pnxr_api::Provided> {
+        self.manifest.apis.iter().find(|api| api.name == name)
+    }
+
     /// The previewer `id`, if the plugin has it.
     pub fn previewer(&self, id: &str) -> Option<&PreviewerSpec> {
         self.manifest.previewers.iter().find(|previewer| previewer.id == id)
@@ -521,6 +553,9 @@ impl Plugin {
         }
         if let Some(id) = command.strip_prefix("preview:") {
             return self.previewer(id).is_some();
+        }
+        if let Some(name) = command.strip_prefix("api:") {
+            return self.provided(name).is_some();
         }
         self.command(command).is_some()
     }
@@ -539,6 +574,9 @@ impl Plugin {
         }
         if requested.events {
             permissions.allow_events();
+        }
+        for name in &requested.apis {
+            permissions.allow_api(name);
         }
         if requested.all {
             return Ok(permissions);
@@ -619,6 +657,20 @@ impl Plugin {
             .as_ref()
             .map(|dir| dir.join("plugin-data").join(format!("{}.json", self.name())));
         options.stop = context.stop.clone();
+        if let Some(limit) = &context.limit {
+            options.permissions = std::mem::take(&mut options.permissions).limited_by(limit);
+        }
+        if let Some(setup) = &context.apis {
+            options.apis = Some(std::sync::Arc::new(crate::apis::PluginApis::new(
+                setup.clone(),
+                context,
+                options.registry.clone(),
+                options.output.clone(),
+            )));
+        }
+        if let Some(reply) = &context.reply {
+            options.reply = reply.clone();
+        }
         options.invocation = Some({
             let mut invocation = crate::Invocation::new(
                 command,
@@ -628,6 +680,7 @@ impl Plugin {
             );
             invocation.results |= context.results;
             invocation.event = context.event.clone();
+            invocation.api = context.api_call.clone();
             invocation
         });
         crate::run_main(&main, options).await.map_err(failed)
@@ -657,6 +710,15 @@ pub struct Context {
     pub home: Option<PathBuf>,
     /// The front end can show a list of results (`show_results`).
     pub results: bool,
+    /// Where the other plugins are, so that a plugin may call their
+    /// functions (`call_api`). `None`: it cannot.
+    pub apis: Option<crate::apis::ApiSetup>,
+    /// Set when the command is a function answering a call (`api:NAME`).
+    pub api_call: Option<crate::ApiCall>,
+    /// Where the answer of that function goes.
+    pub reply: Option<crate::ReplySlot>,
+    /// What the caller may touch: the function may touch only that too.
+    pub limit: Option<Permissions>,
 }
 
 fn validate(manifest: &Manifest) -> Result<(), String> {
@@ -682,6 +744,26 @@ fn validate(manifest: &Manifest) -> Result<(), String> {
     if !name_ok {
         return Err(format!("name {:?}: use lowercase letters, digits and dashes", manifest.name));
     }
+    let mut seen = std::collections::BTreeSet::new();
+    for api in &manifest.apis {
+        if !pnxr_api::valid_function_name(&api.name) {
+            return Err(format!(
+                "apis: {:?} is not namespace.name (lowercase letters, digits and _)",
+                api.name
+            ));
+        }
+        if !seen.insert(&api.name) {
+            return Err(format!("apis: {} is declared twice", api.name));
+        }
+    }
+    for allowed in &manifest.permissions.apis {
+        let name = allowed.strip_suffix(".*").map_or(allowed.clone(), |ns| format!("{ns}.x"));
+        if !pnxr_api::valid_function_name(&name) {
+            return Err(format!(
+                "permissions.apis: {allowed:?} is neither namespace.name nor namespace.*"
+            ));
+        }
+    }
     let main = Path::new(&manifest.main);
     if main.extension().is_some_and(|e| e == "wasm") {
         match &manifest.sha256 {
@@ -700,9 +782,12 @@ fn validate(manifest: &Manifest) -> Result<(), String> {
     if main.is_absolute() || main.components().any(|c| c == std::path::Component::ParentDir) {
         return Err(format!("main {:?} must be inside the plugin folder", manifest.main));
     }
-    if manifest.commands.is_empty() && manifest.columns.is_empty() && manifest.previewers.is_empty()
+    if manifest.commands.is_empty()
+        && manifest.columns.is_empty()
+        && manifest.previewers.is_empty()
+        && manifest.apis.is_empty()
     {
-        return Err("a plugin needs at least one command, column or previewer".into());
+        return Err("a plugin needs at least one command, column, previewer or function".into());
     }
     for (kind, ids) in [
         ("column", manifest.columns.iter().map(|c| (&c.id, &c.patterns)).collect::<Vec<_>>()),
@@ -878,6 +963,18 @@ mod tests {
         let manifest: Manifest = serde_json::from_str(json).map_err(|e| e.to_string())?;
         validate(&manifest)?;
         Ok(manifest)
+    }
+
+    #[test]
+    fn the_question_names_the_functions_a_plugin_calls() {
+        let m = manifest(
+            r#"{"name":"x","version":"1","commands":[{"id":"a","title":"A","short":"A"}],
+                "permissions":{"apis":["text.stats","mine.*"]}}"#,
+        )
+        .unwrap();
+        let lines = m.permissions.describe();
+        assert_eq!(lines, ["may call functions of other plugins: text.stats, mine.*"]);
+        assert!(manifest(r#"{"name":"x","version":"1","commands":[{"id":"a","title":"A"}],"permissions":{"apis":["nodot"]}}"#).is_err());
     }
 
     #[test]

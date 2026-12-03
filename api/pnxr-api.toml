@@ -56,6 +56,9 @@ meaning = "programs the plugin may start, by bare name"
 name = "network"
 meaning = "hosts the plugin may fetch from (https, by name; never local addresses)"
 [[permission]]
+name = "apis"
+meaning = "functions of other plugins the plugin may call (`namespace.name`, or `namespace.*`)"
+[[permission]]
 name = "all"
 meaning = "everything the user can reach (programs not included)"
 
@@ -375,4 +378,49 @@ summary = "Selects entries of the active panel by name or path (replaces the sel
 access = "ui"
 args = [{ name = "names", type = "string[]" }]
 returns = "void"
+since = 2
+
+# ---- Functions that plugins provide (0.8.7)
+#
+# A plugin declares functions in `apis` of plugin.json (`namespace.name`, with
+# arguments, result and a version of its own). A script or another plugin
+# calls one with `call_api("namespace.name", [arguments])`. The function runs
+# in the plugin that provides it, with that plugin's own permissions, narrowed
+# to what the caller may touch; it answers with `reply(value)`. A caller names
+# the functions it uses in `permissions.apis`.
+#
+# A namespace declared below is a standard one: its functions have the
+# contract written here, every plugin that provides one must follow it, and
+# the contract follows the lifecycle of this file. Any other namespace belongs
+# to the plugin author and is checked for form only.
+
+[[operation]]
+name = "callApi"
+summary = "Calls a function another plugin provides (namespace.name, or namespace.name@2 for at least its version 2); the answer is its reply."
+access = "apis"
+args = [
+  { name = "name", type = "string" },
+  { name = "args", type = "any[]", optional = true },
+]
+returns = "any"
+since = 2
+
+[[operation]]
+name = "reply"
+summary = "Sets the answer of the function being run (the last call wins); nothing means unit/null."
+access = "none"
+args = [{ name = "value", type = "any" }]
+returns = "void"
+since = 2
+
+[[namespace]]
+name = "text"
+summary = "Facts about text files."
+since = 2
+
+[[namespace.function]]
+name = "stats"
+summary = "The number of lines, words and characters of a text file."
+args = [{ name = "path", type = "string" }]
+returns = "TextStats"
 since = 2

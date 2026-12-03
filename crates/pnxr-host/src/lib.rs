@@ -22,9 +22,9 @@ pub mod ui;
 use std::time::Duration;
 
 pub use host::{
-    CopyReport, EntryInfo, Host, HostError, HostOptions, ImageInfo, Invocation, JobKind, JobReport,
-    JobRequest, Jobs, Output, READ_TEXT_LIMIT, RunReport, StopSignal, basename, conflict_policy,
-    dirname, display, error_code, join,
+    ApiCall, Apis, CopyReport, EntryInfo, Host, HostError, HostOptions, ImageInfo, Invocation,
+    JobKind, JobReport, JobRequest, Jobs, Output, READ_TEXT_LIMIT, ReplySlot, RunReport,
+    StopSignal, basename, conflict_policy, dirname, display, error_code, join,
 };
 pub use permissions::{Access, Permissions};
 pub use ui::{Scripted, Ui, UiRequest};
@@ -84,6 +84,10 @@ pub struct ScriptOptions {
     pub store: Option<std::path::PathBuf>,
     /// Stops the script when set.
     pub stop: StopSignal,
+    /// Answers calls of functions other plugins provide.
+    pub apis: Option<std::sync::Arc<dyn Apis>>,
+    /// Where `reply` puts the answer of a function this script provides.
+    pub reply: ReplySlot,
 }
 
 impl ScriptOptions {
@@ -107,6 +111,8 @@ impl ScriptOptions {
             jobs: None,
             store: None,
             stop: StopSignal::default(),
+            apis: None,
+            reply: ReplySlot::default(),
         }
     }
 
@@ -123,6 +129,8 @@ impl ScriptOptions {
             jobs: self.jobs,
             store: self.store,
             stop: self.stop,
+            apis: self.apis,
+            reply: self.reply,
         });
         (host, self.heap_limit, self.time_limit)
     }

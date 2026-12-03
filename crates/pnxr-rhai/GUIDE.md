@@ -111,7 +111,10 @@ for photo in panel.files().filter(|f| ["jpg", "png"].contains(f.ext.to_lower()))
   `job(kind, #{sources, destination, conflict, trash, format, level, password})`
   (kind: copy, move, delete, pack or unpack; returns `#{done, skipped, failed, bytes}`),
   `image_hash`, `run(program, args)`, `show_results(map)`, `join`,
-  `basename`, `dirname`.
+  `basename`, `dirname`, `call_api("namespace.name", [args])` (a function another
+  plugin provides; needs its name in `permissions.apis`), `reply(value)` (the
+  answer of a function this plugin provides, run as the command
+  `api:namespace.name` with the call in `context.api`).
 - **Helpers that run natively** (use them instead of loops over many files):
   `sort_by(items, |x| key)`, `group_by(items, |x| key)`, `unique(items)`,
   `slug(text)`, `pad(7, 3)`, `today()`, `now()`, `random(max)`, `format_date(ms, "YYYY-MM-DD")`.

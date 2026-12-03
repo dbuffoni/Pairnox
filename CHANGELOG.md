@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.7 (in progress)
+
+- **Plugins can provide functions that scripts and other plugins call**
+  (ADR 0070). A plugin lists them in `apis` of `plugin.json` (`namespace.name`,
+  arguments, result, a version) and implements each as the command
+  `api:namespace.name`, answering with `reply(value)`; a script calls one with
+  `call_api("namespace.name", [args])` (`name@2` asks for at least version 2),
+  on Rhai and on WASM. API 2 gains the operations `callApi` and `reply`, the
+  `apis` permission and standard namespaces in `api/pnxr-api.toml` (first
+  `text.stats`), which follow the API lifecycle: the changelog of the API lists
+  them and a breaking change needs a new version.
+- **Permissions.** A plugin names the functions it calls in `permissions.apis`
+  (shown in the question you answer); the provider must be allowed by you, and
+  runs with its own permissions narrowed to what the caller may touch too.
+  `pnxr run --allow-api NAME` gives a script the same. Calls nest at most 4 deep.
+- **Checks.** `pnxr plugin build`, `pnxr test` and the CI test of the bundled
+  plugins check the functions a plugin declares (form, standard contract) and
+  the calls it makes (declared in `permissions.apis`). New bundled plugin
+  `text-tools` (provides `text.stats`).
+- The version of the program, About and the artifacts say 0.8.7 (the workspace
+  still said 0.7.2). The size budget of `pnxr-gui` in the release workflow is
+  50 MB (was 35). The static (musl) agent builds again: the plugin build code
+  is only compiled with scripting.
+
 ## 0.8.6 (in progress)
 
 - **One queue for every file operation** (ADR 0069). Pack and unpack are jobs

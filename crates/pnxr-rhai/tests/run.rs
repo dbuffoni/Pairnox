@@ -386,6 +386,7 @@ async fn the_selection_and_the_panels_come_from_the_context() {
         selection: vec![format!("{left}/one.txt"), format!("{left}/two.txt")],
         results: false,
         event: None,
+        api: None,
     });
     let source = r#"
         log(context.command, context.results);

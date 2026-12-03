@@ -147,6 +147,7 @@ allow it once:
 | `run` | programs it may start (`run`) |
 | `network` | hosts it may fetch from (`fetch`: https, by name, never local addresses) |
 | `events` | it may start by itself when a folder changes (needs your yes) |
+| `apis` | functions of other plugins it may call (`text.stats`, or `text.*`) |
 
 Locations are absolute paths or URIs, or placeholders filled in at each run:
 `$PANEL` (the active panel's folder), `$OTHER` (the other panel's), `$SELECTION`
@@ -184,6 +185,70 @@ window: what it prints goes to the status line, and what it asks (dialogs)
 waits its turn like any plugin's. `context.event` tells why (`{ on, path }`).
 It only runs after you allowed the plugin, and the permission is shown in
 words.
+
+### Functions that plugins provide
+
+A plugin can offer functions to scripts and to other plugins. It lists them in
+`apis` and implements each as the command `api:NAME`:
+
+```json
+"apis": [{
+  "name": "text.stats",
+  "summary": "The number of lines, words and characters of a text file.",
+  "args": [{ "name": "path", "type": "string" }],
+  "returns": "TextStats",
+  "version": 1
+}]
+```
+
+```rhai
+if context.command == "api:text.stats" {
+    let text = read_text(context.api.args[0]);
+    reply(#{ lines: text.split("\n").len(), words: text.split().len(), chars: text.len() });
+}
+```
+
+`context.api` holds the `name` and the `args` of the call; `reply(value)`
+sets the answer (the last call wins; none means `()`). A function can be
+written in Rhai or in WASM (`reply` is the operation `reply`).
+
+Another plugin or script calls it:
+
+```rhai
+let s = call_api("text.stats", [file.path]);   // #{ lines, words, chars }
+let s = call_api("text.stats@1", [file.path]); // at least version 1
+```
+
+- **Names.** `namespace.name`: lowercase letters, digits and `_` on both sides.
+  Pick a namespace of your own (`exif.read`). A few namespaces are *standard*:
+  `api/pnxr-api.toml` declares their functions, a plugin that provides one must
+  match it exactly (`text.stats`), and `pnxr plugin build` checks that. `pnxr`
+  is reserved.
+- **Versions.** A function has its own `version` (1 at first). Raise it for
+  an optional argument or a new field of the result; callers can ask for a
+  minimum with `name@2` and get `Unsupported` from an older plugin. A change
+  that breaks callers needs a new name.
+- **Permissions.** The caller names the functions it uses in
+  `permissions.apis` (`["text.stats"]` or `["text.*"]`), the user sees them in
+  words when allowing it, and a call to any other function fails with
+  `PermissionDenied`. The plugin that provides the function must be allowed too
+  (`NotFound` when no installed plugin provides it, `PermissionDenied` when you
+  have not allowed the provider yet). The function runs with its provider's own
+  permissions, **narrowed to what the caller may touch as well**: a plugin that
+  can read only `$PANEL` cannot make `text.stats` read the other panel, even
+  though `text-tools` may read both. Programs and hosts a provider may use stay
+  its own. Your own scripts (from the Scripts window) may call any function of
+  an allowed plugin; `pnxr run --allow-api NAME` does the same on the command
+  line.
+- **Limits.** Calls nest at most 4 deep. The provider has its own limits;
+  the caller waits for it. A provider's error reaches the caller as an error it
+  can catch (`try { .. } catch (e) { e.code }`).
+- **Checks.** `pnxr plugin build` and `pnxr test` check that your functions
+  are well-formed, follow a standard namespace's contract, and that every
+  literal `call_api("name")` is in `permissions.apis`.
+
+`text-tools` in `plugins/` is the small example: it provides `text.stats` and
+uses it for its command.
 
 ### Dialogs, jobs, the clipboard and the store
 

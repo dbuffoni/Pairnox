@@ -163,7 +163,38 @@ pub struct Invocation {
     pub results: bool,
     /// For a handler: what started it (`{ "on": "folder-changed", "path": .. }`).
     pub event: Option<serde_json::Value>,
+    /// For a function the plugin provides: the call it answers
+    /// (`context.api`: `name`, `args`).
+    pub api: Option<ApiCall>,
 }
+
+/// A call of a function a plugin provides, as the provider sees it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ApiCall {
+    /// The function, `namespace.name`.
+    pub name: String,
+    /// The arguments of the call.
+    pub args: Vec<serde_json::Value>,
+    /// How many calls are nested above this one (0 for a call from a command).
+    pub depth: u32,
+}
+
+/// Answers calls of functions that plugins provide. `caller` is what the
+/// calling script may touch: the provider may touch only what both may.
+pub trait Apis: Send + Sync {
+    /// Runs the function `name` (it may end with `@version`) and returns
+    /// its reply. `depth` is the depth of the new call.
+    fn call(
+        &self,
+        name: &str,
+        args: Vec<serde_json::Value>,
+        caller: &Permissions,
+        depth: u32,
+    ) -> Result<serde_json::Value, HostError>;
+}
+
+/// Where the function being run puts its answer.
+pub type ReplySlot = Arc<std::sync::Mutex<Option<serde_json::Value>>>;
 
 impl Invocation {
     /// The context of `command` run with these panels and selection.
@@ -180,6 +211,7 @@ impl Invocation {
             selection: selection.iter().map(display).collect(),
             results: std::env::var_os("PNXR_RESULTS").is_some_and(|v| v == "1"),
             event: None,
+            api: None,
         }
     }
 }
@@ -280,6 +312,10 @@ pub struct HostOptions {
     pub store: Option<PathBuf>,
     /// Stops the script when set.
     pub stop: StopSignal,
+    /// Answers `call_api`. `None`: it fails with `Unsupported`.
+    pub apis: Option<Arc<dyn Apis>>,
+    /// Where `reply` puts its value.
+    pub reply: ReplySlot,
 }
 
 /// The operations of the API for one running script or plugin.
@@ -294,6 +330,8 @@ pub struct Host {
     jobs: Option<Arc<dyn Jobs>>,
     store: Option<PathBuf>,
     stop: StopSignal,
+    apis: Option<Arc<dyn Apis>>,
+    reply: ReplySlot,
 }
 
 /// A location as a script writes it: local paths stay plain paths.
@@ -481,7 +519,44 @@ impl Host {
             jobs: options.jobs,
             store: options.store,
             stop: options.stop,
+            apis: options.apis,
+            reply: options.reply,
         }
+    }
+
+    /// `call_api`: runs a function another plugin provides.
+    pub fn call_api(
+        &self,
+        name: &str,
+        args: Vec<serde_json::Value>,
+    ) -> Result<serde_json::Value, HostError> {
+        self.check_stop()?;
+        let invalid = |m: String| HostError::new("InvalidArgument", m);
+        let (plain, _) = pnxr_api::split_call(name).map_err(invalid)?;
+        if !pnxr_api::valid_function_name(plain) {
+            return Err(invalid(format!("{plain:?}: a function is named namespace.name")));
+        }
+        self.permissions.check_api(plain).map_err(|e| HostError::new("PermissionDenied", e))?;
+        let Some(apis) = &self.apis else {
+            return Err(HostError::new("Unsupported", "this program cannot call plugin functions"));
+        };
+        let depth = self.invocation.as_ref().and_then(|i| i.api.as_ref()).map_or(0, |c| c.depth);
+        if depth + 1 > pnxr_api::MAX_API_DEPTH {
+            return Err(HostError::new(
+                "Failed",
+                format!(
+                    "{plain}: functions call functions more than {} deep",
+                    pnxr_api::MAX_API_DEPTH
+                ),
+            ));
+        }
+        apis.call(name, args, &self.permissions, depth + 1)
+    }
+
+    /// `reply`: the answer of the function being run.
+    pub fn reply(&self, value: serde_json::Value) -> Result<(), HostError> {
+        *self.reply.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
+        Ok(())
     }
 
     /// The signal that stops this run.

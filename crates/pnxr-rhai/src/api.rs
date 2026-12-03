@@ -43,6 +43,14 @@ fn strings(items: Array, what: &str) -> R<Vec<String>> {
         .collect()
 }
 
+/// The reply of a function as a script's value (`null` is `()`).
+fn api_answer(answer: Result<Value, HostError>) -> R<Dynamic> {
+    match answer.map_err(error)? {
+        Value::Null => Ok(Dynamic::UNIT),
+        value => to_dynamic(value).map_err(|e| invalid(e.to_string())),
+    }
+}
+
 /// A file or a folder a script holds: the path, and what is known of it.
 #[derive(Clone)]
 pub struct File {
@@ -263,6 +271,12 @@ fn register_files(engine: &mut Engine, host: &Arc<Host>) {
         h.store_set(key, json_of(value)?).map_err(error)
     });
     op!("store_remove", |h, key: &str| -> R<()> { h.store_remove(key).map_err(error) });
+    op!("call_api", |h, name: &str| -> R<Dynamic> { api_answer(h.call_api(name, Vec::new())) });
+    op!("call_api", |h, name: &str, args: Array| -> R<Dynamic> {
+        let args = args.into_iter().map(json_of).collect::<R<Vec<Value>>>()?;
+        api_answer(h.call_api(name, args))
+    });
+    op!("reply", |h, value: Dynamic| -> R<()> { h.reply(json_of(value)?).map_err(error) });
     op!("set_clipboard", |h, text: &str| -> R<()> {
         h.ask(UiRequest::SetClipboard { text: text.to_owned() }).map_err(error)?;
         Ok(())

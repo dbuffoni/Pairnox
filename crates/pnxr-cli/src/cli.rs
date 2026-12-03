@@ -563,6 +563,12 @@ pub struct RunArgs {
     /// Let the script read and write everything this user can.
     #[arg(long)]
     pub allow_all: bool,
+    /// Let the script call this function of an installed plugin
+    /// (`namespace.name`, `namespace.*` or `*`; repeatable). The plugin
+    /// must be allowed (`pnxr plugin allow`) and answers with what both
+    /// it and the script may touch.
+    #[arg(long, value_name = "NAME")]
+    pub allow_api: Vec<String>,
     /// Limit of the script's memory, in MiB.
     #[arg(long, value_name = "MIB", default_value_t = 512)]
     pub memory: usize,

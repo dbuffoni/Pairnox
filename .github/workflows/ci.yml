@@ -103,6 +103,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      # The spec, the plugins of plugins/ and the engines must agree (ADR
+      # 0067, 0070): the functions plugins provide follow the standard
+      # namespaces of the spec, the calls plugins make are declared, and
+      # every operation runs the same on Rhai and on WASM.
+      - name: The spec, the bundled plugins and the engines agree
+        run: |
+          cargo test -p pnxr-api
+          cargo test -p pnxr-script --test bundled --test apis --test engines
       # The changelog of the API is made from the spec files (ADR 0067); a
       # breaking change without a new version fails here.
       - name: Compare the API with the last release tag

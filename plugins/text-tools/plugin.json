@@ -1,0 +1,23 @@
+{
+  "name": "text-tools",
+  "version": "1.0.0",
+  "description": "Counts lines, words and characters. Provides text.stats to scripts and other plugins; a template for plugins that provide functions.",
+  "api": 2,
+  "main": "main.rhai",
+  "commands": [
+    { "id": "stats", "title": "Count lines, words and characters of the selection", "short": "TxtStats", "category": "Tools" }
+  ],
+  "apis": [
+    {
+      "name": "text.stats",
+      "summary": "The number of lines, words and characters of a text file.",
+      "args": [{ "name": "path", "type": "string" }],
+      "returns": "TextStats"
+    }
+  ],
+  "permissions": {
+    "read": ["$PANEL", "$OTHER", "$SELECTION"],
+    "apis": ["text.stats"]
+  },
+  "limits": { "memory": 64, "timeout": 30 }
+}
