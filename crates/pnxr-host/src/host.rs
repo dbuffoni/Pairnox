@@ -324,6 +324,9 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
+            // Pictures are decoded on these threads, and the decoders recurse
+            // deeply in debug builds (Windows threads start with 1 MiB).
+            .thread_stack_size(64 * 1024 * 1024)
             .worker_threads(2)
             .thread_name("pnxr-host-io")
             .enable_all()
