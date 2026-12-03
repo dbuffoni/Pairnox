@@ -7,8 +7,9 @@ batch (cards done, small choices) were removed in 0.3.0: the manual describes
 what the program does, `CHANGELOG.md` lists releases, and the git history keeps
 the old text. Their numbers are not reused, so some are missing below.
 
-Record 0029 describes the rename from the former name and so is the only one
-that still names it.
+Records 0029 and 0057 describe the renames and so are the only ones that
+name a former name. Record 0015 (TypeScript scripts on V8) was removed when
+0068 replaced the engine; the git history keeps it.
 
 | #    | Title | Status |
 |------|-------|--------|
@@ -25,24 +26,23 @@ that still names it.
 | 0011 | [S3 with a small signed-request client, settings from ~/.aws](0011-s3.md) | Accepted |
 | 0012 | [SMB with the pure-Rust smb2 client](0012-smb.md) | Accepted |
 | 0013 | [The Qt window draws a screen description; QML stays thin](0013-qt-gui.md) | Accepted |
-| 0014 | [`nmc serve`: mutual TLS from a private authority, signed one-time tokens](0014-serve-mtls-and-tokens.md) | Accepted |
-| 0015 | [TypeScript scripts: deno_core, one `nmc` global, no access by default](0015-typescript-scripts.md) | Accepted |
-| 0016 | [Plugins: a folder with a manifest, permissions granted once](0016-plugins.md) | Accepted |
+| 0014 | [`pnxr serve`: mutual TLS from a private authority, signed one-time tokens](0014-serve-mtls-and-tokens.md) | Accepted |
+| 0016 | [Plugins: a folder with a manifest, permissions granted once](0016-plugins.md) | Accepted; engine parts replaced by [0068](0068-rhai-and-wasm-engines.md) |
 | 0017 | [A settings screen, and settings sent to other machines](0017-settings-screen-and-sync.md) | Accepted |
 | 0018 | [One command list for built-in commands, plugins and scripts](0018-command-list.md) | Accepted |
 | 0019 | [One drive list for local drives and remote connections](0019-one-drive-list.md) | Accepted |
-| 0020 | [Keeping the footprint small](0020-footprint.md) | Accepted |
-| 0021 | [`nmc test` and a guide, so AI assistants can write scripts](0021-testing-scripts-for-ai.md) | Accepted |
-| 0022 | [`nmc ai`: scripts written by Claude, checked by `nmc test`](0022-scripts-written-by-claude.md) | Accepted |
+| 0020 | [Keeping the footprint small](0020-footprint.md) | Accepted; V8 parts ended with [0068](0068-rhai-and-wasm-engines.md) |
+| 0021 | [`pnxr test` and a guide, so AI assistants can write scripts](0021-testing-scripts-for-ai.md) | Accepted; Rhai since [0068](0068-rhai-and-wasm-engines.md) |
+| 0022 | [`pnxr ai`: scripts written by Claude, checked by `pnxr test`](0022-scripts-written-by-claude.md) | Accepted; Rhai since [0068](0068-rhai-and-wasm-engines.md) |
 | 0023 | [Bookmarks with target folders for the other panel](0023-bookmark-targets.md) | Accepted |
 | 0024 | [Multi-rename always previews, and refuses names that exist](0024-multi-rename-preview.md) | Accepted |
 | 0025 | [Saved connections can log in with their own private key file](0025-connection-private-key.md) | Accepted |
 | 0029 | [The product is renamed NemesisCommander, the program `nmc`](0029-rename-to-nemesiscommander.md) | Accepted |
-| 0030 | [Remote connections are probed and reopened; jobs tune their parallelism; `nmc serve install`](0030-remote-resilience-and-parallelism.md) | Accepted |
+| 0030 | [Remote connections are probed and reopened; jobs tune their parallelism; `pnxr serve install`](0030-remote-resilience-and-parallelism.md) | Accepted |
 | 0031 | [Server-to-server copies in the queue, S3 upload resume, content checks on servers](0031-remote-followups.md) | Accepted |
 | 0032 | [Remote features tested against real servers, panel connection state](0032-tested-against-real-servers.md) | Accepted |
 | 0036 | [Logins of connections: warn, ask every time or keep in ~/.netrc](0036-connection-logins.md) | Accepted; the `~/.netrc` saving is superseded by [0040](0040-keyring-logins.md) |
-| 0037 | [A template plugin, and `nmc.writeBytes` for binary files](0037-first-plugin-template.md) | Accepted |
+| 0037 | [A template plugin, and `write_bytes` for binary files](0037-first-plugin-template.md) | Accepted |
 | 0039 | [New logo (blue band) and blue selection](0039-new-logo-and-blue-selection.md) | Accepted |
 | 0040 | [Saved logins go to the system keyring, not ~/.netrc](0040-keyring-logins.md) | Accepted |
 | 0043 | [Agent protocol experience and dialogs](0043-agent-protocol-and-dialogs.md) | Accepted |
@@ -58,6 +58,10 @@ that still names it.
 | 0062 | [Plugin defaults for keys, and a list of results](0062-plugin-key-defaults-and-results.md) | Accepted |
 | 0063 | [AI providers, the pnxr command and pictures in the terminal](0063-ai-providers-and-terminal-pictures.md) | Accepted |
 | 0064 | [HEIC and RAW pictures](0064-heic-and-raw-pictures.md) | Accepted |
+| 0065 | [One footer rule per dialog family](0065-footer-per-dialog-family.md) | Accepted |
+| 0066 | [Scripting API version and stable error codes](0066-scripting-api-version-and-error-codes.md) | Accepted |
+| 0067 | [The plugin API in one spec file, with a lifecycle](0067-api-spec-file-and-lifecycle.md) | Accepted |
+| 0068 | [Rhai and WASM engines, one host](0068-rhai-and-wasm-engines.md) | Accepted |
 
 Template:
 

@@ -22,7 +22,7 @@ terminals cannot send (Ctrl+M is Enter, Ctrl+H is Backspace).
   terminal delivers: properties Ctrl+E, copy path Ctrl+P, link Shift+F4, add to
   the basket Ctrl+G, back and forward Ctrl+O and Ctrl+Y, flat view Ctrl+F6,
   compare Shift+F3, disk usage Ctrl+F7, disks Ctrl+F8, plugins and scripts
-  Ctrl+X, choose (`nmc pick`) Ctrl+F10, multi-rename Shift+F2, hidden files
+  Ctrl+X, choose (`pnxr pick`) Ctrl+F10, multi-rename Shift+F2, hidden files
   Ctrl+F2, settings Ctrl+, and Ctrl+F1. Bookmark with the other panel's folder
   is Ctrl+Shift+B.
 - **Going back in a series of questions is Shift+Tab**, which also frees Alt+←.

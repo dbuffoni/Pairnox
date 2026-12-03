@@ -29,7 +29,7 @@ the shared screen description, so the two texts drifted apart.
   something else in a dialog unless the row says so.
 - **What cannot be undone does not default to yes.** For a permanent delete
   Enter answers no and only `y` deletes (`Enter: no    y: yes    Esc: cancel`).
-- **One source of text.** `nmc-frontend::hints` builds every row and holds the
+- **One source of text.** `pnxr-frontend::hints` builds every row and holds the
   fixed ones (help, transfer queue, copy conflict). The terminal and the window
   both take the text from the shared view model, so they cannot differ; the
   terminal only shortens a long row to its width, dropping parts from the middle

@@ -68,8 +68,9 @@ If you prefer no service on the server, copy the agent there and open
   searches and the AI filling it (Ctrl+A; `pnxr ai search`).
 - A small static agent for Linux servers (`pnxr agent` over SSH, `pnxr serve`
   over mutual TLS) for fast remote work and server-to-server copies.
-- Plugins and scripts in TypeScript, in a sandbox, tested with `pnxr test`
-  and, with your Anthropic API key, written by Claude (`pnxr ai new`).
+- Plugins and scripts in Rhai or WebAssembly, in a sandbox with permissions
+  you grant once, tested with `pnxr test` and, with your Anthropic API key,
+  written by Claude (`pnxr ai new`). Plugins in Rust: `pnxr plugin new`.
 - `pnxr`, a command line for all of it.
 
 Read the **[manual](docs/manual/README.md)** for everything it does. Design
@@ -78,10 +79,11 @@ decisions are in [docs/adr](docs/adr), scripting in
 
 ## Install
 
-Download the AppImage (window and `pnxr`) or a static `pnxr-agent` from the
-[releases](https://github.com/dbuffoni/Pairnox/releases). Releases are
-for Linux (x86_64; the agent also for aarch64); other systems can build from
-source. The SSH connections use the system's OpenSSH client.
+Download from the [releases](https://github.com/dbuffoni/Pairnox/releases):
+the AppImage (Linux x86_64, window and `pnxr`), the Windows installer or
+portable zip, the macOS disk image (Apple Silicon), or a static `pnxr-agent`
+(Linux x86_64 and aarch64). The Windows and macOS files are not signed yet.
+Other systems can build from source. The SSH connections use the system's OpenSSH client.
 
 ## Building
 
@@ -95,11 +97,8 @@ You need a C compiler (bundled SQLite and zstd). Contributions are welcome:
 see [CONTRIBUTING.md](CONTRIBUTING.md); security reports go through
 [SECURITY.md](SECURITY.md).
 
-Build the window with its own cargo command: built together with `pnxr`, it
-would link the script engine it does not need (ADR 0020).
-
-Linux releases are an AppImage of the window plus static agents for x86_64
-and aarch64, built by `.github/workflows/release.yml`, which also measures
+Releases are built by `.github/workflows/release.yml` and `installers.yml`
+(see [docs/ci.md](docs/ci.md)); the first also measures
 sizes and idle memory with `scripts/footprint.py` and fails over budget
 (ADR 0020).
 

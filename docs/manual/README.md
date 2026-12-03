@@ -947,11 +947,14 @@ folder you use often is a few keys away without bookmarking it.
 
 ## Plugins and scripts
 
-Pairnox runs extensions written in TypeScript (or JavaScript) with a
-small `pnxr` API to list, read, write, copy and search files on any location.
-Scripts run in a sandbox: they can only touch the paths they were allowed.
+Pairnox runs scripts written in Rhai and plugins that are Rhai or compiled to
+WebAssembly (WASM), all with the same API to list, read, write, copy, move,
+fetch and ask the user, on any location. They run in a sandbox: scripts and
+plugins can only touch the paths and use the permissions they were given.
+TypeScript scripts and plugins of earlier versions are not run any more;
+Pairnox says so once at the first start. See [scripting.md](../scripting.md).
 
-- `pnxr run script.ts` runs a script from the command line, with
+- `pnxr run script.rhai` runs a script from the command line, with
   `--allow-read` and `--allow-write` for the paths it may use.
 - Installing, writing and publishing plugins, repositories included, is in
   [plugins.md](../plugins.md). In short: `pnxr plugin available`, `pnxr plugin
@@ -975,7 +978,7 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   the category their manifest names (`"category": "Files"`), or in
   **Plugins**. Each can have a shortcut (Ctrl+K in the list).
 - Your own scripts go in the `scripts` folder of the data folder
-  (`~/.local/share/pairnox/scripts` on Linux). Each `.ts` or `.js`
+  (`~/.local/share/pairnox/scripts` on Linux). Each `.rhai`
   file there is a command in the **Scripts** category, which can have a
   shortcut too. It runs on the active panel like a script from a panel, with
   no question, since you put it there.
@@ -995,9 +998,13 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   `failed:` and the reason. To write a plugin with an AI assistant, see
   [Developing a plugin with AI](../plugins.md#developing-a-plugin-with-ai), with
   a prompt to paste.
-- The window has no script engine of its own: it runs scripts and plugins
-  with the `pnxr` program installed next to it (the AppImage has both), so
-  they behave exactly as from the command line.
+- The window runs scripts and plugins itself, with the same engines as
+  `pnxr`, so they behave exactly as from the command line. Dialogs a plugin
+  asks for (alert, confirm, prompt, pick, form) are the program's own, with
+  the plugin's name in the title.
+- A plugin can start by itself: its `events` entry runs a handler when a
+  folder shown in a panel changes. It needs the `events` permission and your
+  yes, shown in words like the other permissions.
 
 - `pnxr test SCRIPT_OR_PLUGIN` tries it on sample files in a throwaway
   folder and lists what it printed and which files it created, removed and
@@ -1006,7 +1013,7 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   AI assistants.
 - **Tools/Write a script with AI…** (F9) asks what the script should do;
   Claude writes it with your Anthropic API key, `pnxr test` checks it, and
-  Claude fixes it until it passes. It then appears under **Scripts**. From
+  Claude fixes it until it passes (in Rhai). It then appears under **Scripts**. From
   the command line: `pnxr ai new "description"`. Anthropic is the default;
   **Settings, AI providers…** (also in the Pairnox menu) adds OpenRouter,
   OpenAI, a local model (Ollama, LM Studio) or any server that speaks the

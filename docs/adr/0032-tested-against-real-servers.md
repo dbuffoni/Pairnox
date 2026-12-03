@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR 0030 and 0031 added `nmc serve install`, SMB reconnection and panel
+ADR 0030 and 0031 added `pnxr serve install`, SMB reconnection and panel
 connection indicators, but only tried them against fakes. Two gaps were open:
 a panel showed no sign of a lost connection, and nobody had checked that the
 SMB provider recovers after the server drops the connection.
@@ -21,8 +21,8 @@ SMB provider recovers after the server drops the connection.
   the cached share handles stale ("handle belongs to a session that has
   ended"). The provider now remembers the lost connection and, on the next
   call, signs in again and drops the cached shares.
-- **`nmc serve install`.** `scripts/ssh-test-server.sh` starts a private
-  OpenSSH server as the current user; `crates/nmc-cli/tests/install.rs` runs
+- **`pnxr serve install`.** `scripts/ssh-test-server.sh` starts a private
+  OpenSSH server as the current user; `crates/pnxr-cli/tests/install.rs` runs
   install, a second install (certificates kept), a connection over mutual
   TLS, and uninstall. Where there is no systemd user manager (containers, CI
   runners) the script puts a stand-in `systemctl` in the PATH of the

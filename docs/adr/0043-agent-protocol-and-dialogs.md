@@ -5,7 +5,7 @@
 
 ## Context
 
-The maintainer found eleven problems while using the agent (`nmc serve`) and the
+The maintainer found eleven problems while using the agent (`pnxr serve`) and the
 dialogs.
 
 ## Decision
@@ -31,7 +31,7 @@ dialogs.
    no certificates yet, offers the install (once per host and session).
 8. **Windows keep their size**: fixed width (a share of the window), reserved
    rows for the lines under a field, fixed height for logs and filtered lists.
-9. **Binary files** open as an information sheet (`nmc-preview/binary.rs`:
+9. **Binary files** open as an information sheet (`pnxr-preview/binary.rs`:
    dictionary of signatures and extensions, header details of ELF, PE, Mach-O,
    ZIP, gzip, SQLite, Java, WebAssembly, fonts, tar, ISO; entropy; strings).
    F4 / h shows the hex dump.

@@ -12,7 +12,7 @@ find the user's login. ADR 0009 rules out storing secrets.
 
 ## Decision
 
-- `nmc-webdav` uses `reqwest` with `rustls` and the `ring` crypto provider.
+- `pnxr-webdav` uses `reqwest` with `rustls` and the `ring` crypto provider.
   Both build from Rust sources plus a little C and assembly that
   cross-compiles with the musl/zig toolchain of the static agent build; no
   OpenSSL, no cmake. The system's root certificates are used through

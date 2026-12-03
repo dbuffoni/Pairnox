@@ -43,7 +43,7 @@ MD
 printf 'Groceries: milk, eggs, coffee\nGarden: prune the roses in March\n' > "$h/Projects/notes/todo.txt"
 printf '#!/bin/sh\n# Back up the photos\nrsync -a "$HOME/Pictures/" /mnt/backup/pictures/\n' > "$h/Projects/scripts/backup.sh"
 chmod +x "$h/Projects/scripts/backup.sh"
-printf 'const names = (await pnxr.list(pnxr.context!.panel!)).map((e) => e.name);\nsc.print(names.join("\\n"));\n' > "$h/Projects/scripts/list.ts"
+printf 'for entry in list(panel) {\n  print(entry.name);\n}\n' > "$h/Projects/scripts/list.rhai"
 head -c 2400000 /dev/urandom > "$h/Downloads/installer.bin"
 head -c 180000 /dev/urandom > "$h/Music/morning.flac"
 head -c 95000 /dev/urandom > "$h/Music/evening.flac"
@@ -63,6 +63,7 @@ def png(path, w, h, f):
 base = sys.argv[1]
 png(f"{base}/2026/sunset.png", 480, 320, lambda x, y: (255, int(120 + 100 * y / 320), int(60 + 150 * (1 - y / 320))))
 png(f"{base}/2026/lake.png", 480, 320, lambda x, y: (int(40 + 40 * math.sin(x / 30)), int(110 + 60 * y / 320), 200))
+png(f"{base}/2026/sunset-copy.png", 480, 320, lambda x, y: (255, int(120 + 100 * y / 320), int(60 + 150 * (1 - y / 320))))
 png(f"{base}/forest.png", 400, 400, lambda x, y: (30, int(90 + 90 * abs(math.sin((x + y) / 50))), 40))
 PY
 fi

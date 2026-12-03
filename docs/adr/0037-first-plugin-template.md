@@ -1,4 +1,4 @@
-# 0037. A template plugin, and `nmc.writeBytes` for binary files
+# 0037. A template plugin, and `pnxr.writeBytes` for binary files
 
 - Status: Accepted
 - Date: 2026-11-20
@@ -21,7 +21,7 @@ so a png could not be written.
 - The png is built in the script (signature, IHDR, one IDAT with stored
   deflate blocks, IEND, own CRC-32 and Adler-32), because plugins cannot
   import libraries. It is a 16x16 image of random coloured blocks.
-- New API `nmc.writeBytes(path, Uint8Array)`, same permission and write
+- New API `pnxr.writeBytes(path, Uint8Array)`, same permission and write
   options as `writeText`.
 - `the_examples_work` installs the plugin, runs it 12 times and checks that
   every file is valid for its extension.

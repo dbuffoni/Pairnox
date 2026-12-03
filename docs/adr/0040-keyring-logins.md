@@ -19,12 +19,12 @@ already has a locked, encrypted store.
   `nmc_vfs::netrc::save` is gone.
 - **How.** `nmc_vfs::keyring` runs `secret-tool` (libsecret): `store`, `lookup`,
   `search`, `clear`. A login has the attributes `service nemesiscommander`,
-  `host`, `user` (host lower-cased) and the label `NemesisCommander:
+  `host`, `user` (host lower-cased) and the label `Pairnox:
   user@host`, so Seahorse and KWalletManager list and delete it. The password
   goes through the standard input, never a command line. A command line tool
   rather than a D-Bus crate keeps the dependencies and the static agent
   builds as they are, and follows what the SSH provider already does with
-  `ssh`. `NMC_SECRET_TOOL` (or `keyring::set_command`) names another command,
+  `ssh`. `PNXR_SECRET_TOOL` (or `keyring::set_command`) names another command,
   for tests.
 - **Lookup order** (`netrc::lookup`, used by WebDAV, SMB and the SSH
   password helper): the login typed for this session, then the keyring, then

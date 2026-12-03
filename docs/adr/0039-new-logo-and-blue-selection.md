@@ -25,7 +25,7 @@ app and the same blue, transparent, for selected rows.
   accent colour (gold: headings, git changes, recording) is unchanged.
   The terminal marks selected entries in light blue (no transparency there).
 - Manual screenshots (`docs/manual/images`) still show the old colours until
-  `scripts/screenshots.sh` is run with a built `nmc-gui`.
+  `scripts/screenshots.sh` is run with a built `pnxr-gui`.
 
 ## Consequences
 

@@ -5,15 +5,15 @@
 
 ## Context
 
-ADR 0030 left four items open: copies between two `nmc serve` servers only
+ADR 0030 left four items open: copies between two `pnxr serve` servers only
 ran direct from the command line, S3 uploads restarted from zero after a
 network error, the default check ("same size") cannot see corruption, and
 SMB errors after a lost connection were not recognised as such.
 
 ## Decision
 
-- **Server-to-server in the queue.** `nmc-transfer` has a `ServerCopier`
-  trait (no dependency on the agent); `nmc-app` implements it with
+- **Server-to-server in the queue.** `pnxr-transfer` has a `ServerCopier`
+  trait (no dependency on the agent); `pnxr-app` implements it with
   `nmc_agent::route` and gives it to the manager. A copy job whose sources
   are on one `scs://` server and whose destination is on another asks the
   copier first: direct, then reverse. The data then never passes through
@@ -31,9 +31,9 @@ SMB errors after a lost connection were not recognised as such.
   after a restart, the old upload is simply replaced.
 - **Content check on servers.** `transfers.verify_remote_fast` (on by
   default): when the check is "same size" and the destination is an agent or
-  `nmc serve` server, XXH3 is used instead, hashed on the server, so no
+  `pnxr serve` server, XXH3 is used instead, hashed on the server, so no
   extra traffic. `nmc_app::effective_verify` decides, for the queue and for
-  `nmc cp`.
+  `pnxr cp`.
 - **SMB.** `ConnectionLost`, `TimedOut` and `SessionExpired` errors are
   worded "smb connection lost", which the executor treats like any lost
   connection (provider forgotten and opened again, shares included).

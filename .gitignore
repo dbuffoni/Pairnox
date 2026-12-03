@@ -16,3 +16,4 @@ scripts/heavy/apache/htpasswd
 
 # Build output of compiled plugins.
 /plugins/*/target
+__pycache__/
