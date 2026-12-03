@@ -17,7 +17,7 @@ name a former name. Record 0015 (TypeScript scripts on V8) was removed when
 | 0002 | [Workspace layout and crate boundaries](0002-workspace-layout.md) | Accepted |
 | 0003 | [Paths are URIs with nested archive containers](0003-path-model.md) | Accepted |
 | 0004 | [Operations are plans of idempotent steps](0004-plans-of-idempotent-steps.md) | Accepted |
-| 0005 | [Transfer journal in SQLite, planning at start time](0005-transfer-journal.md) | Accepted |
+| 0005 | [Transfer journal in SQLite, planning at start time](0005-transfer-journal.md) | Accepted; kinds of job extended by [0069](0069-one-queue-for-every-file-operation.md) |
 | 0006 | [Archives are read-only providers; packing is a separate operation](0006-archives.md) | Accepted |
 | 0007 | [Front ends share one model; the TUI is an event-driven state machine](0007-front-ends-share-one-model.md) | Accepted |
 | 0008 | [The agent speaks gRPC over the SSH session's standard streams](0008-agent-protocol.md) | Accepted |
@@ -62,6 +62,7 @@ name a former name. Record 0015 (TypeScript scripts on V8) was removed when
 | 0066 | [Scripting API version and stable error codes](0066-scripting-api-version-and-error-codes.md) | Accepted |
 | 0067 | [The plugin API in one spec file, with a lifecycle](0067-api-spec-file-and-lifecycle.md) | Accepted |
 | 0068 | [Rhai and WASM engines, one host](0068-rhai-and-wasm-engines.md) | Accepted |
+| 0069 | [One queue for every file operation](0069-one-queue-for-every-file-operation.md) | Accepted |
 
 Template:
 

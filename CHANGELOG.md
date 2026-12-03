@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.6 (in progress)
+
+- **One queue for every file operation** (ADR 0069). Pack and unpack are jobs
+  of the transfer queue now: they show in the jobs window with progress and
+  can be cancelled there (`pnxr pack --queue` and `pnxr unpack --queue` too).
+  Deleting to the trash goes through the queue as well; fewer than 20 items
+  (setting *Delete at once below this many items*) start at once instead of
+  waiting behind a big copy. One `JobKind` is shared by the window, the
+  command line and scripts.
+- **Scripts get the real report of a job.** `copy` and `move` return what was
+  done, skipped and failed and the bytes, counted from the journal, not an
+  invented "all done".
+- **API 2: `job(kind, args)`** runs any kind of job (`copy`, `move`, `delete`,
+  `pack`, `unpack`) with `sources`, `destination`, `conflict`, `trash`,
+  `format`, `level` and `password`, and returns the same report. The Rust SDK
+  has `fs::job`.
+- **A script can only be more cautious about conflicts.** Of the policy a script
+  asks for and the user's setting, the less destructive one runs: a script
+  cannot make a copy overwrite what the setting would ask about.
+- Tests now run copy, pack, unpack, delete and the reports against the real
+  queue on Linux, macOS and Windows.
+
 ## 0.8.5 (in progress)
 
 - **V8 is gone: scripts are Rhai, plugins are Rhai or WebAssembly** (ADR 0068,

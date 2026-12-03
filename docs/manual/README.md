@@ -823,11 +823,18 @@ route taken; `--route` chooses one.
 
 ## The transfer queue
 
-Copies and moves run in the background as jobs. **Ctrl+J** shows the queue:
+Copies, moves, deletions, packing and unpacking run in the background as jobs.
+**Ctrl+J** shows the queue:
 progress, speed and errors of each job, with keys to pause (`p`), resume or
 retry (`r`), cancel (`c`), change priority (`+`/`-`), change how many files
 are copied at once (`[`/`]`), switch the automatic choice of that number on or
 off for the job (`a`) and clear finished jobs (`x`).
+
+Deleting to the trash is a job too. A few items (fewer than the setting
+*Delete at once below this many items*, 20 by default) start at once, even
+when other jobs are busy; more wait their turn like a copy. A script that
+asks for a job gets the same treatment, and its conflict policy can only be
+more cautious than your setting, never less.
 
 ### How many files at once
 
@@ -1080,7 +1087,7 @@ jobs. Every command accepts the same locations as the panels.
 | `pnxr hash FILE...` | Checksums (`--algorithm blake3`, `xxh3` or `sha256`) |
 | `pnxr find DIR` | Search by `--name`, `--content` (`--regex`), size and age; `--archives` looks inside archives |
 | `pnxr pick [LOCATION]` | Use the terminal interface as a file chooser: the choice is printed on standard output (`--dir`, `--multiple`, `-0`) |
-| `pnxr pack` / `pnxr unpack` | Create and extract archives |
+| `pnxr pack` / `pnxr unpack` | Create and extract archives (`--queue` adds the job to the queue) |
 | `pnxr rename FILE...` | Rename many files with a template (`[N]`, `[E]`, `[C]` counter, find and replace); `--preview` shows the new names only |
 | `pnxr jobs` | Show and control the transfer queue |
 | `pnxr config path / show / export / import` | Locate, print, back up and restore the settings |
@@ -1148,7 +1155,8 @@ with a dot.
     between folders, git marks, icons for the kinds of files.
   - Transfers: jobs at the same time (1 runs them one after the other, in
     priority order), files at the same time in a job, the check after
-    copying, what to do when a file exists, the bandwidth limit, retries.
+    copying, what to do when a file exists, the bandwidth limit, retries, and how
+    many items to delete to the trash at once.
   - Viewer: wrapping, tab width, when to open files as hex.
   - Window fonts: the font and its size for all text, and the fixed-width
     font of the viewers and lists (empty or 0: the system's). Only the

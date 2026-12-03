@@ -132,6 +132,8 @@ pub enum Field {
     BandwidthLimit,
     /// Retries for network errors.
     Retries,
+    /// Deleting this few items to the trash starts at once.
+    TrashInstant,
     /// Wrap long lines in the viewer.
     Wrap,
     /// The quick view shows small pictures at their own size.
@@ -206,7 +208,7 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 32] = [
+    pub const ALL: [Field; 33] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::Editor,
@@ -229,6 +231,7 @@ impl Field {
         Field::Conflict,
         Field::BandwidthLimit,
         Field::Retries,
+        Field::TrashInstant,
         Field::Wrap,
         Field::QuickActualSize,
         Field::TabWidth,
@@ -251,7 +254,7 @@ impl Field {
             }
             GitStatus | GitExecutable => "Git",
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
-            | VerifyRemoteFast | Conflict | BandwidthLimit | Retries => "Transfers",
+            | VerifyRemoteFast | Conflict | BandwidthLimit | Retries | TrashInstant => "Transfers",
             Wrap | QuickActualSize | TabWidth | HexAbove | TerminalImages => "Viewer",
             FontFamily | FontSize | FixedFontFamily => "Window fonts (not the terminal)",
         }
@@ -351,6 +354,10 @@ impl Field {
                 "How many times a network error is retried.",
                 "Each retry waits a little longer (5 s, 10 s, 20 s... up to 1.5 minutes).",
             ),
+            TrashInstant => (
+                "Deleting fewer items than this to the trash starts at once; more wait in the queue like a copy.",
+                "Default: 20. 0 means every deletion waits for a free place in the queue.",
+            ),
             Wrap => ("Wrap long lines in the viewer.", "Default: no (long lines scroll sideways)."),
             QuickActualSize => (
                 "Quick view: a picture smaller than the panel is shown at its own size, centred, never stretched.",
@@ -417,6 +424,7 @@ impl Field {
             Conflict => "When a file exists",
             BandwidthLimit => "Bandwidth limit in KiB/s (0: none)",
             Retries => "Retries after network errors",
+            TrashInstant => "Delete at once below this many items (trash)",
             Wrap => "Wrap long lines",
             QuickActualSize => "Quick view: keep small pictures small",
             TabWidth => "Spaces per tab",
@@ -446,6 +454,7 @@ impl Field {
             ParallelFiles => FieldKind::Number(1, 64),
             BandwidthLimit => FieldKind::Number(0, 10_000_000),
             Retries => FieldKind::Number(0, 100),
+            TrashInstant => FieldKind::Number(0, 100_000),
             TabWidth => FieldKind::Number(1, 16),
             HexAbove => FieldKind::Number(1, 1_000_000),
         }
@@ -482,6 +491,7 @@ impl Field {
             Conflict => name_of(&CONFLICTS, t.conflict),
             BandwidthLimit => t.bandwidth_limit_kib.to_string(),
             Retries => t.retries.to_string(),
+            TrashInstant => t.trash_instant_below.to_string(),
             Wrap => on(v.wrap),
             QuickActualSize => on(v.quick_actual_size),
             TabWidth => v.tab_width.to_string(),
@@ -542,6 +552,7 @@ impl Field {
                 Field::ParallelFiles => t.parallel_files = n as usize,
                 Field::BandwidthLimit => t.bandwidth_limit_kib = n,
                 Field::Retries => t.retries = n as u32,
+                Field::TrashInstant => t.trash_instant_below = n as usize,
                 Field::TabWidth => config.viewer.tab_width = n as usize,
                 Field::HexAbove => config.viewer.hex_above_mib = n,
                 Field::FontSize => config.appearance.font_size = n as u32,

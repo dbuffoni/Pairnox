@@ -44,8 +44,10 @@ for entry in list(args[0]) {
 The operations (the names are the spec's in snake_case, `read_text` for
 `readText`): `print`, `list`, `stat`, `exists`, `read_text`, `read_bytes`,
 `write_text`, `write_bytes`, `mkdir`, `rename`, `remove`, `copy`, `move`,
-`delete` (copy, move and delete are jobs of the queue: they show in the jobs
-window), `run` (programs named in `permissions.run`), `fetch` (hosts named in
+`delete` and `job` (jobs of the queue: they show in the jobs window and can be
+cancelled there; `job("pack", #{sources: [...], destination: "x.zip"})` also
+packs, `"unpack"` extracts, and every kind returns what it did: `done`,
+`skipped`, `failed` and `bytes`), `run` (programs named in `permissions.run`), `fetch` (hosts named in
 `permissions.network`), `store_get`/`store_set`/`store_remove` (a small store
 each plugin has for itself), and, when a window is there, the dialogs `alert`,
 `confirm`, `prompt`, `pick`, `form`, `progress`, `status`, `set_clipboard`,

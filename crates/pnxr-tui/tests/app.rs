@@ -1400,7 +1400,10 @@ async fn unpacking_an_encrypted_archive_asks_the_password_first() {
     h.settle().await;
     let Some(Overlay::Input(dialog)) = h.app.overlay() else { panic!("no password asked") };
     assert!(dialog.prompt.contains("locked.zip is encrypted"), "{}", dialog.prompt);
-    assert!(h.app.jobs().is_empty(), "nothing is queued before the password is right");
+    assert!(
+        h.app.jobs().iter().all(|j| j.spec.kind != pnxr_transfer::JobKind::Unpack),
+        "nothing is unpacked before the password is right"
+    );
     // A wrong password asks again, saying so.
     h.type_text("wrong one");
     h.key("Enter");
@@ -3534,8 +3537,14 @@ async fn the_basket_packs_what_it_holds() {
     assert!(dialog.field.text().ends_with("basket.zip"), "{}", dialog.field.text());
     h.key("Enter");
     h.settle().await;
-    assert_eq!(h.status(), "Packed 2 entries into basket.zip");
+    // Packing is a job of the queue like a copy.
     assert!(h.path("right/basket.zip").exists());
+    let jobs = h.app.jobs();
+    assert!(
+        jobs.iter().any(|j| j.spec.kind == pnxr_transfer::JobKind::Pack
+            && j.state == pnxr_transfer::JobState::Completed),
+        "{jobs:?}"
+    );
 }
 
 // ------------------------------------------------------------- pick mode
