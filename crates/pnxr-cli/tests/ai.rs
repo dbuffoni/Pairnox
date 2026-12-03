@@ -183,6 +183,35 @@ fn plugins_are_installed_when_they_pass() {
     assert!(dir.path().join("data/plugins/count-selected/plugin.json").exists());
 }
 
+/// A plugin draft that uses more than it asked for is sent back with what the
+/// API check found, and the fixed one is installed (the same check every
+/// engine's plugin goes through, ADR 0067).
+#[test]
+fn a_plugin_that_asks_for_too_little_is_fixed_by_the_api_check() {
+    let draft = |permissions: &str| {
+        json!({
+            "summary": "Writes a note.",
+            "files": [
+                { "path": "plugin.json", "content": format!(r#"{{ "name": "note-writer", "version": "1.0.0",
+                    "commands": [{{ "id": "note", "title": "Write a note", "category": "Files" }}],
+                    "permissions": {permissions} }}"#) },
+                { "path": "main.rhai", "content": "write_text(join(context.panel, \"note.txt\"), \"hi\"); log(\"written\");" }
+            ]
+        })
+    };
+    let (url, seen) = fake_api(vec![draft(r#"{ "read": ["$PANEL"] }"#), draft(r#"{ "write": ["$PANEL"] }"#)]);
+    let dir = TempDir::new().unwrap();
+    pnxr(&dir, &url)
+        .args(["ai", "new", "--plugin", "write", "a", "note"])
+        .assert()
+        .success()
+        .stdout(contains("try 2 of 3").and(contains("installed plugin note-writer")));
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    let report = seen[1].1["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+    assert!(report.contains("write_text"), "the report names the call: {report}");
+}
+
 /// `pnxr ai rename` asks for a rule, checks it on the files, sends the error
 /// back when it fails, and prints the rule and the new names.
 #[test]

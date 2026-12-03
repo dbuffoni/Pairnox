@@ -25,6 +25,7 @@ pub struct Permissions {
     run: Vec<String>,
     network: Vec<String>,
     events: bool,
+    local_network: bool,
     all: bool,
 }
 
@@ -66,6 +67,20 @@ impl Permissions {
         self
     }
 
+    /// Lets a listed host be an address or `localhost`, and lets names lead
+    /// to the user's own machine or network. For tests of the host only: no
+    /// plugin manifest can ask for it.
+    #[doc(hidden)]
+    pub fn allow_local_network(&mut self) -> &mut Self {
+        self.local_network = true;
+        self
+    }
+
+    /// Whether local addresses may be reached (tests only).
+    pub fn local_network(&self) -> bool {
+        self.local_network
+    }
+
     /// Allows reacting to events (a handler started by a change).
     pub fn allow_events(&mut self) -> &mut Self {
         self.events = true;
@@ -84,12 +99,11 @@ impl Permissions {
             && host != "localhost"
             && host.parse::<std::net::IpAddr>().is_err()
             && !host.starts_with('[');
-        let ok = self.network.iter().any(|allowed| match allowed.strip_prefix("*.") {
-            Some(domain) => {
-                named && host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}"))
-            }
-            None => allowed == &host,
-        });
+        let ok = (named || self.local_network)
+            && self.network.iter().any(|allowed| match allowed.strip_prefix("*.") {
+                Some(domain) => host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}")),
+                None => allowed == &host,
+            });
         if ok {
             Ok(())
         } else {
@@ -183,7 +197,7 @@ mod tests {
         assert!(p.check_network("127.0.0.1").is_err());
         let mut local = Permissions::none();
         local.allow_network("127.0.0.1").allow_network("*.1");
-        assert!(local.check_network("127.0.0.1").is_ok(), "named exactly");
+        assert!(local.check_network("127.0.0.1").is_err(), "never an address");
         assert!(local.check_network("10.0.0.1").is_err(), "patterns never match addresses");
         assert!(Permissions::all().check_network("example.com").is_err(), "all is files only");
     }
@@ -207,5 +221,23 @@ mod tests {
         assert!(p.check(&inside, Access::Read).is_ok());
         assert!(p.check(&inside, Access::Write).is_err(), "archives are read-only");
         assert!(p.check(&path("zip:///other/a.zip!/x"), Access::Read).is_err());
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::Permissions;
+
+    #[test]
+    fn local_addresses_are_never_allowed_even_when_listed() {
+        let mut p = Permissions::none();
+        p.allow_network("127.0.0.1").allow_network("localhost").allow_network("example.org");
+        assert!(p.check_network("127.0.0.1").is_err());
+        p.allow_local_network();
+        assert!(p.check_network("127.0.0.1").is_ok(), "tests may");
+        let mut p = Permissions::none();
+        p.allow_network("127.0.0.1").allow_network("localhost").allow_network("example.org");
+        assert!(p.check_network("localhost").is_err());
+        assert!(p.check_network("example.org").is_ok());
     }
 }

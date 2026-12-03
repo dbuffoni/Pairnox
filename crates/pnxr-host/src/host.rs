@@ -271,6 +271,54 @@ fn resolve(base: &Path, text: &str) -> Result<VfsPath, HostError> {
     parsed.map_err(|e| HostError::new("InvalidArgument", e.to_string()))
 }
 
+/// Resolves names to public addresses only: a plugin can never reach the
+/// user's own machine or network, even through a name that points there.
+struct PublicOnly {
+    /// Tests only: the local machine is fine.
+    local: bool,
+}
+
+fn is_public(address: &std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match address {
+        IpAddr::V4(a) => {
+            !(a.is_loopback()
+                || a.is_private()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || a.octets()[0] == 0
+                || (a.octets()[0] == 100 && (64..128).contains(&a.octets()[1])))
+        }
+        IpAddr::V6(a) => {
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || (a.segments()[0] & 0xfe00) == 0xfc00
+                || (a.segments()[0] & 0xffc0) == 0xfe80
+                || a.to_ipv4_mapped().is_some_and(|v4| !is_public(&IpAddr::V4(v4))))
+        }
+    }
+}
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let local = self.local;
+        Box::pin(async move {
+            let found: Vec<std::net::SocketAddr> =
+                tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            let public: Vec<std::net::SocketAddr> =
+                found.into_iter().filter(|a| local || is_public(&a.ip())).collect();
+            if public.is_empty() {
+                let error: Box<dyn std::error::Error + Send + Sync> =
+                    format!("{}: this name does not lead to a public address", name.as_str())
+                        .into();
+                return Err(error);
+            }
+            Ok(Box::new(public.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 /// The runtime that drives the work of the synchronous functions.
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
@@ -751,6 +799,7 @@ impl Host {
         let host = parsed.host_str().unwrap_or_default().to_owned();
         self.permissions.check_network(&host).map_err(|e| HostError::new("PermissionDenied", e))?;
         let permissions = self.permissions.clone();
+        let local = permissions.local_network();
         let method = options.get("method").and_then(|m| m.as_str()).unwrap_or("GET").to_owned();
         let method = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
             .map_err(|_| HostError::new("InvalidArgument", format!("{method}: not a method")))?;
@@ -781,6 +830,7 @@ impl Host {
             });
             let client = reqwest::Client::builder()
                 .redirect(policy)
+                .dns_resolver(std::sync::Arc::new(PublicOnly { local }))
                 .timeout(Duration::from_secs_f64(timeout))
                 .user_agent(concat!("pairnox-plugin/", env!("CARGO_PKG_VERSION")))
                 .build()

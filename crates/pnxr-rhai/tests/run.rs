@@ -173,7 +173,7 @@ async fn fetch_needs_the_host_in_the_permissions() {
     assert!(denied.to_string().contains("no permission to reach"), "{denied}");
 
     let mut permissions = s.own_folder();
-    permissions.allow_network("127.0.0.1");
+    permissions.allow_network("127.0.0.1").allow_local_network();
     s.run(&source, permissions).await.unwrap();
     assert_eq!(s.printed(), ["200 hi there text/plain"]);
 
