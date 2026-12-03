@@ -170,6 +170,19 @@ fn linker(engine: &Engine) -> Linker<State> {
 /// supports. Returns what it declares. Nothing of the module runs but
 /// `pnxr_abi`.
 pub fn validate(bytes: &[u8]) -> Result<ModuleInfo, String> {
+    // Translating a module recurses deeply in debug builds, and the caller's
+    // thread may be small (Windows main threads have 1 MiB): use a big one.
+    let bytes = bytes.to_vec();
+    std::thread::Builder::new()
+        .name("pnxr-wasm-validate".into())
+        .stack_size(128 * 1024 * 1024)
+        .spawn(move || validate_here(&bytes))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "validating the module crashed".to_string())?
+}
+
+fn validate_here(bytes: &[u8]) -> Result<ModuleInfo, String> {
     let engine = engine();
     let module = Module::new(&engine, bytes).map_err(|e| format!("not a valid module: {e}"))?;
     for import in module.imports() {
