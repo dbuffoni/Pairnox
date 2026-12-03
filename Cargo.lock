@@ -4374,6 +4374,7 @@ name = "pnxr-transfer"
 version = "0.7.2"
 dependencies = [
  "async-trait",
+ "pnxr-archive",
  "pnxr-ops",
  "pnxr-providers",
  "pnxr-vfs",

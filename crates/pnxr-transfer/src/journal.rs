@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use pnxr_ops::{Plan, Step, StepOutcome};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::job::JobReport;
 use crate::job::{JobId, JobInfo, JobSpec, JobState};
 
 /// Errors from the journal.
@@ -160,6 +161,41 @@ impl Journal {
         Ok(rows.map(|r| r.map(|i| i as usize)).collect::<rusqlite::Result<_>>()?)
     }
 
+    /// What the steps of a job did: items copied, moved or deleted, items
+    /// skipped, the messages of failed steps and the bytes written. Folder
+    /// and attribute steps are not counted.
+    pub fn report(&self, id: JobId) -> Result<JobReport> {
+        let conn = self.conn();
+        const ITEMS: &str = "(step LIKE '{\"CopyFile\"%' OR step LIKE '{\"CopySymlink\"%' \
+                              OR step LIKE '{\"Move\"%' OR step LIKE '{\"Remove\"%' \
+                              OR step LIKE '{\"Trash\"%')";
+        let count = |outcome: &str| -> Result<usize> {
+            let sql = format!(
+                "SELECT COUNT(*) FROM steps WHERE job_id = ?1 AND outcome = ?2 AND {ITEMS}"
+            );
+            Ok(conn.query_row(&sql, params![id.0, outcome], |r| r.get::<_, i64>(0))? as usize)
+        };
+        let bytes: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(size), 0) FROM steps WHERE job_id = ?1 AND outcome = 'done'",
+            [id.0],
+            |r| r.get(0),
+        )?;
+        let mut failed: Vec<String> = conn
+            .query_row("SELECT error FROM jobs WHERE id = ?1", [id.0], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .map_err(|_| JournalError::NoSuchJob(id))?
+            .into_iter()
+            .collect();
+        let mut query = conn.prepare(
+            "SELECT message FROM steps WHERE job_id = ?1 AND outcome = 'failed' ORDER BY idx",
+        )?;
+        for message in query.query_map([id.0], |r| r.get::<_, Option<String>>(0))? {
+            failed.extend(message?);
+        }
+        Ok(JobReport { done: count("done")?, skipped: count("skipped")?, failed, bytes: bytes as u64 })
+    }
+
     /// Records the final outcome of one step.
     pub fn record_step(&self, id: JobId, idx: usize, outcome: &StepOutcome) -> Result<()> {
         let (outcome, message) = match outcome {
@@ -260,6 +296,24 @@ impl Journal {
         Ok(None)
     }
 
+    /// Like [`next_queued`](Self::next_queued), among the jobs that asked to
+    /// start at once (even when all slots are taken).
+    pub fn next_queued_immediate(&self, exclude: &HashSet<JobId>) -> Result<Option<JobId>> {
+        let conn = self.conn();
+        let mut query = conn.prepare(
+            "SELECT id FROM jobs WHERE state = 'queued' AND spec LIKE '%\"immediate\":true%' \
+             ORDER BY priority DESC, id ASC",
+        )?;
+        let ids = query.query_map([], |r| r.get::<_, i64>(0))?;
+        for id in ids {
+            let id = JobId(id?);
+            if !exclude.contains(&id) {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
+    }
+
     /// Puts jobs that were running when the application stopped back in
     /// the queue. Returns how many were recovered.
     pub fn recover_interrupted(&self) -> Result<usize> {
@@ -340,11 +394,13 @@ mod tests {
 
     fn spec(priority: i32) -> JobSpec {
         JobSpec {
-            kind: JobKind::Copy,
-            sources: vec![VfsPath::parse("/a").unwrap()],
-            destination: Some(VfsPath::parse("/b").unwrap()),
-            options: JobOptions::default(),
             priority,
+            ..JobSpec::new(
+                JobKind::Copy,
+                vec![VfsPath::parse("/a").unwrap()],
+                Some(VfsPath::parse("/b").unwrap()),
+                JobOptions::default(),
+            )
         }
     }
 

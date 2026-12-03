@@ -8,13 +8,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use pnxr_ops::{
     ConflictPolicy, ConflictResolver, ExecuteOptions, Executor, OpEvent, StepOutcome, StepTracker,
-    Throttle, plan_copy, plan_delete, plan_move,
+    Throttle, plan_copy, plan_delete, plan_move, plan_trash,
 };
 use pnxr_vfs::{ProviderRegistry, VfsError, VfsPath};
 use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
 
-use crate::job::{JobEvent, JobId, JobInfo, JobKind, JobSpec, JobState};
+use crate::job::{JobEvent, JobId, JobInfo, JobKind, JobReport, JobSpec, JobState};
 use crate::journal::{Journal, JournalError};
 use crate::stats::{self, Owner, StatsStore};
 use crate::throttle::TokenBucket;
@@ -162,6 +162,11 @@ struct Inner {
     owners: Mutex<HashMap<String, Owner>>,
     /// Queued jobs that wait because their server is not answering.
     waiting: Mutex<HashSet<JobId>>,
+    /// Passwords of encrypted pack jobs: in memory only, never journaled.
+    secrets: Mutex<HashMap<JobId, String>>,
+    /// Reports of jobs that run as a whole (pack), which have no steps to
+    /// count.
+    reports: Mutex<HashMap<JobId, JobReport>>,
     events: broadcast::Sender<JobEvent>,
     wake: Arc<Notify>,
 }
@@ -191,6 +196,8 @@ impl TransferManager {
                 stats: Mutex::new(StatsStore::disabled()),
                 owners: Mutex::new(HashMap::new()),
                 waiting: Mutex::new(HashSet::new()),
+                secrets: Mutex::new(HashMap::new()),
+                reports: Mutex::new(HashMap::new()),
                 events,
                 wake: Arc::new(Notify::new()),
             }),
@@ -229,6 +236,43 @@ impl TransferManager {
         self.inner.emit(JobEvent::StateChanged { id, state: JobState::Queued });
         self.inner.wake.notify_one();
         Ok(id)
+    }
+
+    /// Like [`submit`](Self::submit), for a job that needs a password: the
+    /// one of an encrypted pack, or the one of a protected archive to
+    /// unpack. It is kept in memory for this job only and never written to
+    /// the journal, so after a restart such a job has to be started again.
+    pub fn submit_with_password(
+        &self,
+        spec: JobSpec,
+        password: Option<String>,
+    ) -> Result<JobId, JournalError> {
+        let password = password.filter(|p| !p.is_empty());
+        if spec.kind == JobKind::Unpack
+            && let (Some(password), Some(archive)) = (&password, spec.sources.first())
+        {
+            pnxr_archive::set_password(archive, password);
+        }
+        let keep = (spec.kind == JobKind::Pack).then_some(password).flatten();
+        let id = self.inner.journal.create_job(&spec)?;
+        if let Some(password) = keep {
+            self.inner.secrets.lock().unwrap_or_else(|e| e.into_inner()).insert(id, password);
+        }
+        self.inner.emit(JobEvent::StateChanged { id, state: JobState::Queued });
+        self.inner.wake.notify_one();
+        Ok(id)
+    }
+
+    /// What a job did, the same for every kind of job. Meaningful once the
+    /// job is final, and a snapshot of the work so far before that.
+    pub fn report(&self, id: JobId) -> Result<JobReport, JournalError> {
+        if let Some(report) = self.inner.reports.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+            let mut report = report.clone();
+            let journal = self.inner.journal.job(id)?;
+            report.failed.extend(journal.errors);
+            return Ok(report);
+        }
+        self.inner.journal.report(id)
     }
 
     /// Snapshots of all jobs.
@@ -438,12 +482,16 @@ impl TransferManager {
                 .keys()
                 .copied()
                 .collect();
-            let running = exclude.len();
-            if running >= self.inner.max_jobs.load(std::sync::atomic::Ordering::Relaxed).max(1) {
-                break;
-            }
+            let full = exclude.len()
+                >= self.inner.max_jobs.load(std::sync::atomic::Ordering::Relaxed).max(1);
             exclude.extend(skipped.iter().copied());
-            let Ok(Some(id)) = self.inner.journal.next_queued(&exclude) else {
+            // With every slot taken, only quick jobs that asked to start at once go on.
+            let next = if full {
+                self.inner.journal.next_queued_immediate(&exclude)
+            } else {
+                self.inner.journal.next_queued(&exclude)
+            };
+            let Ok(Some(id)) = next else {
                 break;
             };
             if let Ok(job) = self.inner.journal.job(id)
@@ -452,18 +500,23 @@ impl TransferManager {
                 skipped.insert(id);
                 continue;
             }
-            let token = CancellationToken::new();
-            self.inner.running.lock().unwrap_or_else(|e| e.into_inner()).insert(id, token.clone());
-            let inner = self.inner.clone();
-            tokio::spawn(async move {
-                inner.run_job(id, token).await;
-                inner.running.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-                inner.wake.notify_one();
-            });
+            self.start_job(id);
             started += 1;
         }
         *self.inner.waiting.lock().unwrap_or_else(|e| e.into_inner()) = skipped;
         started
+    }
+
+    fn start_job(&self, id: JobId) {
+        let token = CancellationToken::new();
+        self.inner.running.lock().unwrap_or_else(|e| e.into_inner()).insert(id, token.clone());
+        let inner = self.inner.clone();
+        tokio::spawn(async move {
+            inner.run_job(id, token).await;
+            inner.running.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            inner.secrets.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            inner.wake.notify_one();
+        });
     }
 
     /// Whether a queued job waits because its server is not answering.
@@ -691,6 +744,65 @@ impl Inner {
         Ok(ConflictPolicy::Skip)
     }
 
+    /// Packs the sources into the archive in one go: the archive writer is
+    /// one stream, so there are no steps to journal. A job interrupted by a
+    /// restart starts over (the partial archive is removed).
+    async fn execute_pack(
+        self: &Arc<Self>,
+        id: JobId,
+        spec: &JobSpec,
+        cancel: CancellationToken,
+    ) -> Result<bool, JobError> {
+        let pack =
+            spec.pack.ok_or_else(|| JobError::Failed("pack job without a format".into()))?;
+        let output = destination(spec)?;
+        let password = self.secrets.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+        if pack.encrypted && password.is_none() {
+            return Err(JobError::Failed(
+                "the password is not kept across restarts: start the pack again".into(),
+            ));
+        }
+        if self.journal.load_plan(id)?.is_none() {
+            // Only the size, for the progress bar.
+            let target = output.parent().unwrap_or_else(|| output.clone());
+            let total = plan_copy(&self.registry, &spec.sources, &target, spec.options.plan)
+                .await
+                .map(|plan| plan.total_bytes)
+                .unwrap_or(0);
+            self.journal.store_plan(id, &pnxr_ops::Plan { total_bytes: total, ..Default::default() })?;
+        }
+        let written = Arc::new(AtomicU64::new(0));
+        let progress = {
+            let (events, written) = (self.events.clone(), written.clone());
+            Arc::new(move |bytes: u64| {
+                written.fetch_add(bytes, Ordering::Relaxed);
+                let _ = events.send(JobEvent::Progress { id, bytes });
+            })
+        };
+        let options = pnxr_archive::PackOptions {
+            format: pack.format,
+            level: pack.level,
+            password,
+            progress: Some(progress),
+            cancel: cancel.clone(),
+        };
+        let result = pnxr_archive::pack(&self.registry, &spec.sources, output, options).await;
+        match result {
+            Ok(count) => {
+                let report = JobReport {
+                    done: count as usize,
+                    bytes: written.load(Ordering::Relaxed),
+                    ..Default::default()
+                };
+                self.reports.lock().unwrap_or_else(|e| e.into_inner()).insert(id, report);
+                Ok(true)
+            }
+            Err(VfsError::Cancelled) => Err(JobError::Stopped),
+            Err(_) if cancel.is_cancelled() => Err(JobError::Stopped),
+            Err(e) => Err(JobError::Failed(e.to_string())),
+        }
+    }
+
     /// Plans (if needed) and runs the job. `Ok(true)` if no step failed.
     async fn execute(
         self: &Arc<Self>,
@@ -741,6 +853,9 @@ impl Inner {
                 }
             }
         }
+        if spec.kind == JobKind::Pack {
+            return self.execute_pack(id, &spec, cancel).await;
+        }
         let plan = match self.journal.load_plan(id)? {
             Some(plan) => plan,
             None => {
@@ -763,7 +878,20 @@ impl Inner {
                         )
                         .await
                     }
+                    JobKind::Delete if spec.options.trash => {
+                        plan_trash(&self.registry, &spec.sources).await
+                    }
                     JobKind::Delete => plan_delete(&self.registry, &spec.sources).await,
+                    JobKind::Unpack => {
+                        plan_unpack(
+                            &self.registry,
+                            &spec.sources,
+                            destination(&spec)?,
+                            spec.options.plan,
+                        )
+                        .await
+                    }
+                    JobKind::Pack => unreachable!("pack jobs run as a whole"),
                 }
                 .map_err(|e| JobError::Failed(e.to_string()))?;
                 self.journal.store_plan(id, &plan)?;
@@ -925,6 +1053,33 @@ impl Inner {
     }
 }
 
+/// The plan of an unpack: every member of the archive (the only source) is
+/// copied into `destination`, which is created when missing.
+async fn plan_unpack(
+    registry: &Arc<ProviderRegistry>,
+    sources: &[VfsPath],
+    destination: &VfsPath,
+    options: pnxr_ops::PlanOptions,
+) -> Result<pnxr_ops::Plan, VfsError> {
+    let archive = sources.first().ok_or_else(|| VfsError::Other("no archive to unpack".into()))?;
+    let root = pnxr_archive::archive_root(archive)
+        .ok_or_else(|| VfsError::Other("not a recognized archive name".into()))?;
+    let provider = registry.provider_for(&root).await?;
+    let members: Vec<VfsPath> = pnxr_vfs::collect_listing(provider.as_ref(), &root)
+        .await?
+        .into_iter()
+        .map(|entry| root.join(&entry.name))
+        .collect();
+    if members.is_empty() {
+        return Ok(pnxr_ops::Plan::default());
+    }
+    let to = registry.provider_for(destination).await?;
+    if to.stat(destination).await.is_err() {
+        to.create_dir(destination).await?;
+    }
+    plan_copy(registry, &members, destination, options).await
+}
+
 fn destination(spec: &JobSpec) -> Result<&pnxr_vfs::VfsPath, JobError> {
     spec.destination.as_ref().ok_or_else(|| JobError::Failed("job has no destination".into()))
 }
@@ -989,7 +1144,8 @@ mod tests {
     }
 
     fn setup() -> (Arc<ProviderRegistry>, MemoryProvider, MemoryProvider) {
-        let registry = ProviderRegistry::new();
+        let mut registry = ProviderRegistry::new();
+        pnxr_archive::register_archive_providers(&mut registry);
         let (a, b) = (MemoryProvider::new(), MemoryProvider::new());
         registry.insert(&p("a", "/"), Arc::new(a.clone()));
         registry.insert(&p("b", "/"), Arc::new(b.clone()));
@@ -998,11 +1154,13 @@ mod tests {
 
     fn copy_spec(priority: i32) -> JobSpec {
         JobSpec {
-            kind: JobKind::Copy,
-            sources: vec![p("a", "/src")],
-            destination: Some(p("b", "/")),
-            options: JobOptions::default(),
             priority,
+            ..JobSpec::new(
+                JobKind::Copy,
+                vec![p("a", "/src")],
+                Some(p("b", "/")),
+                JobOptions::default(),
+            )
         }
     }
 
@@ -1178,6 +1336,133 @@ mod tests {
         manager.run_until_idle().await;
         assert_eq!(a.paths(), ["/"]);
         assert_eq!(b.get_file("/src/x").unwrap(), b"1");
+    }
+
+    fn manager_for(registry: Arc<ProviderRegistry>, options: ManagerOptions) -> TransferManager {
+        TransferManager::new(registry, Journal::open_in_memory().unwrap(), options).unwrap()
+    }
+
+    #[tokio::test]
+    async fn pack_and_unpack_go_through_the_queue() {
+        let (registry, a, b) = setup();
+        a.put_file("/src/x", "one");
+        a.put_file("/src/sub/y", "two");
+        let manager = manager_for(registry, ManagerOptions::default());
+        let pack = JobSpec {
+            pack: Some(crate::job::PackSpec {
+                format: pnxr_archive::ArchiveFormat::Zip,
+                level: 6,
+                encrypted: false,
+            }),
+            ..JobSpec::new(
+                JobKind::Pack,
+                vec![p("a", "/src")],
+                Some(p("b", "/out.zip")),
+                JobOptions::default(),
+            )
+        };
+        let id = manager.submit(pack).unwrap();
+        manager.run_until_idle().await;
+        assert_eq!(manager.job(id).unwrap().state, JobState::Completed);
+        let report = manager.report(id).unwrap();
+        assert_eq!(report.done, 4); // the folder, its subfolder and two files
+        assert_eq!(report.bytes, 6);
+        assert!(b.get_file("/out.zip").is_some());
+
+        let unpack = JobSpec::new(
+            JobKind::Unpack,
+            vec![p("b", "/out.zip")],
+            Some(p("a", "/unzipped")),
+            JobOptions::default(),
+        );
+        let id = manager.submit(unpack).unwrap();
+        manager.run_until_idle().await;
+        assert_eq!(manager.job(id).unwrap().state, JobState::Completed);
+        assert_eq!(a.get_file("/unzipped/src/sub/y").unwrap(), b"two");
+        assert_eq!(manager.report(id).unwrap().done, 2);
+    }
+
+    #[tokio::test]
+    async fn an_encrypted_pack_without_its_password_fails_clearly() {
+        let (registry, a, _) = setup();
+        a.put_file("/src/x", "1");
+        let manager = manager_for(registry, ManagerOptions::default());
+        let spec = JobSpec {
+            pack: Some(crate::job::PackSpec {
+                format: pnxr_archive::ArchiveFormat::Zip,
+                level: 6,
+                encrypted: true,
+            }),
+            ..JobSpec::new(
+                JobKind::Pack,
+                vec![p("a", "/src")],
+                Some(p("b", "/out.zip")),
+                JobOptions::default(),
+            )
+        };
+        let id = manager.submit(spec.clone()).unwrap();
+        manager.run_until_idle().await;
+        assert_eq!(manager.job(id).unwrap().state, JobState::Failed);
+        let id = manager.submit_with_password(spec, Some("secret".into())).unwrap();
+        manager.run_until_idle().await;
+        assert_eq!(manager.job(id).unwrap().state, JobState::Completed);
+    }
+
+    #[tokio::test]
+    async fn a_delete_job_reports_what_it_did() {
+        let (registry, a, _) = setup();
+        a.put_file("/junk/y", "1");
+        a.put_file("/junk/z", "1");
+        let manager = manager_for(registry, ManagerOptions::default());
+        let spec = JobSpec {
+            options: JobOptions { trash: true, ..Default::default() },
+            ..JobSpec::new(JobKind::Delete, vec![p("a", "/junk")], None, JobOptions::default())
+        };
+        let id = manager.submit(spec).unwrap();
+        manager.run_until_idle().await;
+        let report = manager.report(id).unwrap();
+        // The memory provider has no bin: the items are deleted for good.
+        assert_eq!((report.done, report.skipped, report.failed.len()), (3, 0, 0));
+        assert_eq!(a.paths(), ["/"]);
+    }
+
+    #[tokio::test]
+    async fn the_report_counts_skipped_and_failed_items() {
+        let (registry, a, b) = setup();
+        a.put_file("/src/x", "new");
+        b.put_file("/src/x", "old");
+        let manager = manager_for(registry, ManagerOptions::default());
+        let id = manager.submit(copy_spec(0)).unwrap();
+        manager.run_until_idle().await;
+        let report = manager.report(id).unwrap();
+        assert_eq!((report.done, report.skipped), (0, 1));
+        assert_eq!(b.get_file("/src/x").unwrap(), b"old");
+    }
+
+    #[tokio::test]
+    async fn immediate_jobs_start_even_when_the_slots_are_taken() {
+        let (registry, a, _) = setup();
+        a.put_file("/quick/x", "1");
+        let manager =
+            manager_for(registry, ManagerOptions { max_concurrent_jobs: 1, ..Default::default() });
+        // A job holds the only slot (taken by hand: no real work is needed).
+        let busy = manager.submit(copy_spec(0)).unwrap();
+        manager.inner.running.lock().unwrap().insert(busy, CancellationToken::new());
+        let quick = manager
+            .submit(JobSpec {
+                immediate: true,
+                ..JobSpec::new(JobKind::Delete, vec![p("a", "/quick")], None, JobOptions::default())
+            })
+            .unwrap();
+        assert_eq!(manager.fill_slots(), 1);
+        for _ in 0..200 {
+            if manager.job(quick).unwrap().state.is_final() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(manager.job(quick).unwrap().state, JobState::Completed);
+        assert_eq!(manager.job(busy).unwrap().state, JobState::Queued);
     }
 
     #[tokio::test]

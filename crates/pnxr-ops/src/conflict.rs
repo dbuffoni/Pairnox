@@ -25,6 +25,30 @@ pub enum ConflictPolicy {
     Fail,
 }
 
+impl ConflictPolicy {
+    /// How much this policy may destroy: 0 stops or leaves everything alone,
+    /// higher values replace existing files. Used to let a caller ask for a
+    /// stricter policy than the user's setting, never a looser one.
+    pub fn destructiveness(self) -> u8 {
+        match self {
+            ConflictPolicy::Fail => 0,
+            ConflictPolicy::Skip => 1,
+            ConflictPolicy::Ask => 2,
+            ConflictPolicy::KeepBoth => 3,
+            ConflictPolicy::OverwriteIfDifferentSize => 4,
+            ConflictPolicy::OverwriteIfNewer => 5,
+            ConflictPolicy::Overwrite => 6,
+        }
+    }
+
+    /// The policy to run with when `self` is the user's setting and `asked`
+    /// what a script asked for: the less destructive of the two. Asking for
+    /// more than the setting allows has no effect.
+    pub fn at_most_as_destructive_as(self, asked: ConflictPolicy) -> ConflictPolicy {
+        if asked.destructiveness() < self.destructiveness() { asked } else { self }
+    }
+}
+
 /// A single resolved decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConflictAction {
