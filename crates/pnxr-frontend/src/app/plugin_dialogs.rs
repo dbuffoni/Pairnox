@@ -261,9 +261,9 @@ impl App {
             if who.is_empty() { base.to_owned() } else { format!("{who}: {base}") }
         };
         Some(match request["ui"].as_str()? {
-            "alert" => {
-                Overlay::Message(MessageDialog::new(&titled("Message"), lines(text)).waited_by(reply))
-            }
+            "alert" => Overlay::Message(
+                MessageDialog::new(&titled("Message"), lines(text)).waited_by(reply),
+            ),
             "confirm" => {
                 let destructive = request["destructive"].as_bool().unwrap_or(false);
                 Overlay::Confirm(ConfirmDialog {
@@ -275,8 +275,12 @@ impl App {
             "prompt" => {
                 let label = request["label"].as_str().unwrap_or_default();
                 let initial = request["default"].as_str().unwrap_or_default();
-                let mut dialog =
-                    InputDialog::new(&titled("Question"), label, initial, InputPurpose::PluginAsk(reply));
+                let mut dialog = InputDialog::new(
+                    &titled("Question"),
+                    label,
+                    initial,
+                    InputPurpose::PluginAsk(reply),
+                );
                 dialog.secret = request["secret"].as_bool().unwrap_or(false);
                 Overlay::Input(dialog)
             }

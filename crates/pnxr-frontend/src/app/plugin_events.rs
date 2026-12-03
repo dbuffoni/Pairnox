@@ -311,8 +311,7 @@ impl App {
         use super::plugins::{PluginChoice, run_choice};
         let registry = self.context.registry.clone();
         let paths = self.context.paths.clone();
-        let ui: super::plugins::UiHandle =
-            Some(std::sync::Arc::new(super::AppUi::new(
+        let ui: super::plugins::UiHandle = Some(std::sync::Arc::new(super::AppUi::new(
             self.events.clone(),
             &dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         )));
