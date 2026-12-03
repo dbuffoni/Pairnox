@@ -167,7 +167,12 @@ impl App {
     fn start_watching(&self, folders: &[PathBuf]) -> Option<Box<dyn std::any::Any + Send>> {
         use notify::Watcher;
         let events = self.events.clone();
-        let roots = folders.to_vec();
+        // The system may report paths by their real names (macOS: /private/var
+        // for /var), so both spellings of each folder are watched for.
+        let roots: Vec<(PathBuf, PathBuf)> = folders
+            .iter()
+            .map(|f| (f.clone(), std::fs::canonicalize(f).unwrap_or_else(|_| f.clone())))
+            .collect();
         let mut watcher =
             notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
                 let Ok(event) = result else { return };
@@ -175,7 +180,12 @@ impl App {
                     return;
                 }
                 for path in &event.paths {
-                    let Some(folder) = roots.iter().find(|r| path.starts_with(r)) else { continue };
+                    let Some((folder, _)) = roots
+                        .iter()
+                        .find(|(shown, real)| path.starts_with(shown) || path.starts_with(real))
+                    else {
+                        continue;
+                    };
                     if let Ok(folder) = VfsPath::from_local(folder) {
                         let _ = events
                             .send(AppEvent::PluginEvent(PluginEventKind::FolderChanged(folder)));
