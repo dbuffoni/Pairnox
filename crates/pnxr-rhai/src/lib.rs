@@ -105,10 +105,10 @@ fn scope_for(host: &Arc<Host>) -> Scope<'static> {
 }
 
 /// The error a script ended with, as the caller wants it.
-fn failure(error: Box<EvalAltResult>, time: Option<Duration>, limits: &Limits) -> ScriptError {
+fn failure(error: EvalAltResult, time: Option<Duration>, limits: &Limits) -> ScriptError {
     let position = error.position();
     let at = position.line().map(|line| format!(" (line {line})")).unwrap_or_default();
-    match *error {
+    match error {
         EvalAltResult::ErrorTerminated(token, _) => {
             if token.clone().into_string().is_ok_and(|text| text == TIMED_OUT) {
                 ScriptError::TimedOut(time.unwrap_or_default())
@@ -186,7 +186,7 @@ pub fn run_blocking(name: &str, source: &str, options: ScriptOptions) -> Result<
         std::panic::catch_unwind(AssertUnwindSafe(|| engine.run_ast_with_scope(&mut scope, &ast)));
     match outcome {
         Ok(Ok(())) => Ok(()),
-        Ok(Err(error)) => Err(failure(error, time, &limits)),
+        Ok(Err(error)) => Err(failure(*error, time, &limits)),
         Err(_) => Err(ScriptError::Failed("the script engine failed unexpectedly".into())),
     }
 }

@@ -23,6 +23,8 @@ pub struct Permissions {
     read: Vec<VfsPath>,
     write: Vec<VfsPath>,
     run: Vec<String>,
+    network: Vec<String>,
+    events: bool,
     all: bool,
 }
 
@@ -54,6 +56,45 @@ impl Permissions {
     pub fn allow_run(&mut self, name: &str) -> &mut Self {
         self.run.push(name.to_owned());
         self
+    }
+
+    /// Allows fetching from `host`: a name (`api.example.com`) or a
+    /// subdomain pattern (`*.example.com`). A pattern never matches an
+    /// address or `localhost`; those need to be named.
+    pub fn allow_network(&mut self, host: &str) -> &mut Self {
+        self.network.push(host.to_ascii_lowercase());
+        self
+    }
+
+    /// Allows reacting to events (a handler started by a change).
+    pub fn allow_events(&mut self) -> &mut Self {
+        self.events = true;
+        self
+    }
+
+    /// Whether the plugin may react to events.
+    pub fn events(&self) -> bool {
+        self.events
+    }
+
+    /// Checks that the script may fetch from `host`.
+    pub fn check_network(&self, host: &str) -> Result<(), String> {
+        let host = host.to_ascii_lowercase();
+        let named = !host.is_empty()
+            && host != "localhost"
+            && host.parse::<std::net::IpAddr>().is_err()
+            && !host.starts_with('[');
+        let ok = self.network.iter().any(|allowed| match allowed.strip_prefix("*.") {
+            Some(domain) => {
+                named && host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}"))
+            }
+            None => allowed == &host,
+        });
+        if ok {
+            Ok(())
+        } else {
+            Err(format!("{host}: the plugin has no permission to reach this host"))
+        }
     }
 
     /// Checks that the script may start `program`.
@@ -127,6 +168,24 @@ mod tests {
         assert!(p.check(&path("sftp://other/out"), Access::Read).is_err());
         let error = p.check(&path("/etc"), Access::Write).unwrap_err();
         assert!(error.contains("--allow-write"), "{error}");
+    }
+
+    #[test]
+    fn only_listed_hosts_are_reached() {
+        let mut p = Permissions::none();
+        p.allow_network("api.example.com").allow_network("*.cdn.test");
+        assert!(p.check_network("api.example.com").is_ok());
+        assert!(p.check_network("API.example.com").is_ok());
+        assert!(p.check_network("img.cdn.test").is_ok());
+        assert!(p.check_network("cdn.test").is_err(), "a pattern needs a subdomain");
+        assert!(p.check_network("evil.com").is_err());
+        assert!(p.check_network("localhost").is_err());
+        assert!(p.check_network("127.0.0.1").is_err());
+        let mut local = Permissions::none();
+        local.allow_network("127.0.0.1").allow_network("*.1");
+        assert!(local.check_network("127.0.0.1").is_ok(), "named exactly");
+        assert!(local.check_network("10.0.0.1").is_err(), "patterns never match addresses");
+        assert!(Permissions::all().check_network("example.com").is_err(), "all is files only");
     }
 
     #[test]

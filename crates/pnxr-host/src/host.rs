@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
+
+use serde_json::json;
 
 use pnxr_ops::{
     ConflictPolicy, DeleteOptions, ExecuteOptions, Executor, PlanOptions, Step, delete_paths,
@@ -144,6 +146,8 @@ pub struct Invocation {
     /// Whether the program that started the command can show a list of
     /// results (`show_results`); the window and the terminal can.
     pub results: bool,
+    /// For a handler: what started it (`{ "on": "folder-changed", "path": .. }`).
+    pub event: Option<serde_json::Value>,
 }
 
 impl Invocation {
@@ -160,6 +164,7 @@ impl Invocation {
             other: other.map(display),
             selection: selection.iter().map(display).collect(),
             results: std::env::var_os("PNXR_RESULTS").is_some_and(|v| v == "1"),
+            event: None,
         }
     }
 }
@@ -209,6 +214,8 @@ pub struct HostOptions {
     /// Runs copy, move and delete as jobs of the queue. `None`: they run
     /// at once, with the same engine.
     pub jobs: Option<Arc<dyn Jobs>>,
+    /// The file the plugin's own store is kept in. `None`: no store.
+    pub store: Option<PathBuf>,
     /// Stops the script when set.
     pub stop: StopSignal,
 }
@@ -223,6 +230,7 @@ pub struct Host {
     invocation: Option<Invocation>,
     ui: Option<Arc<dyn Ui>>,
     jobs: Option<Arc<dyn Jobs>>,
+    store: Option<PathBuf>,
     stop: StopSignal,
 }
 
@@ -275,6 +283,11 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("the runtime of the host")
     })
 }
+
+/// The most a fetched answer may hold.
+const FETCH_LIMIT: usize = 5 * 1024 * 1024;
+/// The most a plugin's store may hold.
+const STORE_LIMIT: usize = 1024 * 1024;
 
 /// Runs `work` on [`runtime`] and waits for it.
 fn block<T: Send + 'static>(work: impl std::future::Future<Output = T> + Send + 'static) -> T {
@@ -353,6 +366,7 @@ impl Host {
             invocation: options.invocation,
             ui: options.ui,
             jobs: options.jobs,
+            store: options.store,
             stop: options.stop,
         }
     }
@@ -720,6 +734,141 @@ impl Host {
         }
         self.print(&format!("\u{1e}pnxr-results {results}"));
         Ok(())
+    }
+
+    /// `fetch`: a web address from a host the plugin may reach.
+    pub fn fetch(
+        &self,
+        url: &str,
+        options: &serde_json::Value,
+    ) -> Result<serde_json::Value, HostError> {
+        self.check_stop()?;
+        let parsed = reqwest::Url::parse(url)
+            .map_err(|e| HostError::new("InvalidArgument", format!("{url}: {e}")))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(HostError::new("InvalidArgument", format!("{url}: only http and https")));
+        }
+        let host = parsed.host_str().unwrap_or_default().to_owned();
+        self.permissions.check_network(&host).map_err(|e| HostError::new("PermissionDenied", e))?;
+        let permissions = self.permissions.clone();
+        let method = options.get("method").and_then(|m| m.as_str()).unwrap_or("GET").to_owned();
+        let method = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
+            .map_err(|_| HostError::new("InvalidArgument", format!("{method}: not a method")))?;
+        let timeout =
+            options.get("timeout").and_then(|t| t.as_f64()).unwrap_or(30.0).clamp(1.0, 120.0);
+        let headers: Vec<(String, String)> = options
+            .get("headers")
+            .and_then(|h| h.as_object())
+            .map(|h| {
+                h.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let body = options.get("body").and_then(|b| b.as_str()).map(str::to_owned);
+        let url = parsed.to_string();
+        block(async move {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            // A redirect to another host needs that host's permission too.
+            let policy = reqwest::redirect::Policy::custom(move |attempt| {
+                let allowed =
+                    attempt.url().host_str().is_some_and(|h| permissions.check_network(h).is_ok());
+                if attempt.previous().len() >= 5 || !allowed {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
+            });
+            let client = reqwest::Client::builder()
+                .redirect(policy)
+                .timeout(Duration::from_secs_f64(timeout))
+                .user_agent(concat!("pairnox-plugin/", env!("CARGO_PKG_VERSION")))
+                .build()
+                .map_err(|e| HostError::new("Failed", e.to_string()))?;
+            let mut request = client.request(method, &url);
+            for (name, value) in headers {
+                request = request.header(name, value);
+            }
+            if let Some(body) = body {
+                request = request.body(body);
+            }
+            let mut response = request
+                .send()
+                .await
+                .map_err(|e| HostError::new("Failed", format!("{url}: {e}")))?;
+            let status = response.status().as_u16();
+            let mut map = serde_json::Map::new();
+            for (name, value) in response.headers() {
+                map.insert(name.as_str().to_owned(), json!(value.to_str().unwrap_or_default()));
+            }
+            let mut bytes = Vec::new();
+            while let Some(chunk) =
+                response.chunk().await.map_err(|e| HostError::new("Failed", e.to_string()))?
+            {
+                bytes.extend_from_slice(&chunk);
+                if bytes.len() > FETCH_LIMIT {
+                    return Err(HostError::new("Failed", "the answer is bigger than 5 MiB"));
+                }
+            }
+            Ok(json!({
+                "status": status,
+                "headers": map,
+                "text": String::from_utf8_lossy(&bytes),
+            }))
+        })
+    }
+
+    fn store_file(&self) -> Result<&Path, HostError> {
+        self.store.as_deref().ok_or_else(|| {
+            HostError::new("Unsupported", "this run has no store (it is not a plugin)")
+        })
+    }
+
+    fn read_store(&self) -> Result<serde_json::Map<String, serde_json::Value>, HostError> {
+        let file = self.store_file()?;
+        match std::fs::read_to_string(file) {
+            Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+            Err(e) => Err(HostError::new("Failed", format!("{}: {e}", file.display()))),
+        }
+    }
+
+    fn write_store(
+        &self,
+        map: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<(), HostError> {
+        let file = self.store_file()?;
+        let text =
+            serde_json::to_string(map).map_err(|e| HostError::new("Failed", e.to_string()))?;
+        if text.len() > STORE_LIMIT {
+            return Err(HostError::new("Failed", "the store holds up to 1 MiB"));
+        }
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| HostError::new("Failed", e.to_string()))?;
+        }
+        let temporary = file.with_extension("tmp");
+        std::fs::write(&temporary, text)
+            .and_then(|()| std::fs::rename(&temporary, file))
+            .map_err(|e| HostError::new("Failed", format!("{}: {e}", file.display())))
+    }
+
+    /// `store_get`: what the plugin kept under `key`, or null.
+    pub fn store_get(&self, key: &str) -> Result<serde_json::Value, HostError> {
+        Ok(self.read_store()?.remove(key).unwrap_or(serde_json::Value::Null))
+    }
+
+    /// `store_set`: keeps `value` under `key`.
+    pub fn store_set(&self, key: &str, value: serde_json::Value) -> Result<(), HostError> {
+        let mut map = self.read_store()?;
+        map.insert(key.to_owned(), value);
+        self.write_store(&map)
+    }
+
+    /// `store_remove`: forgets `key`.
+    pub fn store_remove(&self, key: &str) -> Result<(), HostError> {
+        let mut map = self.read_store()?;
+        map.remove(key);
+        self.write_store(&map)
     }
 
     /// Shows a dialog and waits for the answer (`ui_*`).

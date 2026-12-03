@@ -14,9 +14,9 @@ pub async fn test(
 }
 
 #[cfg(feature = "scripting")]
-pub use engine::test;
-#[cfg(feature = "scripting")]
 pub(crate) use engine::answers_ui;
+#[cfg(feature = "scripting")]
+pub use engine::test;
 #[cfg(feature = "ai")]
 pub(crate) use engine::{report, summary};
 

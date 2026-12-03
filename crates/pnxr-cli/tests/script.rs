@@ -264,11 +264,7 @@ fn test_runs_plugin_commands() {
              "permissions": { "read": ["$PANEL"], "write": ["/somewhere"] } }"#,
     )
     .unwrap();
-    fs::write(
-        source.join("main.rhai"),
-        "write_text(join(context.panel, \"x\"), \"\");",
-    )
-    .unwrap();
+    fs::write(source.join("main.rhai"), "write_text(join(context.panel, \"x\"), \"\");").unwrap();
     pnxr(&dir)
         .args(["test", "reader", "--json"])
         .assert()

@@ -473,8 +473,7 @@ fn an_unreadable_answer_stops_with_a_message() {
 /// marked `passed: false`, so the dialog can show them.
 #[test]
 fn a_draft_that_never_passes_returns_the_last_version() {
-    let answers =
-        vec![script_answer("throw \"a\";"), script_answer("throw \"b\";")];
+    let answers = vec![script_answer("throw \"a\";"), script_answer("throw \"b\";")];
     let (url, seen) = fake_api(answers);
     let dir = TempDir::new().unwrap();
     let out =

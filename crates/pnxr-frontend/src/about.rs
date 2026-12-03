@@ -183,7 +183,7 @@ pub fn dialog() -> MessageDialog {
         logo: true,
         busy: false,
         fixed: false,
-            reply: None,
+        reply: None,
     }
 }
 

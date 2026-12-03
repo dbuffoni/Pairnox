@@ -1688,6 +1688,16 @@ async fn plugin_commands_ask_once_then_run_on_the_selection() {
     assert_eq!(fs::read_to_string(h.path("right/notes.txt")).unwrap(), "THE NEEDLE IS HERE\n");
 }
 
+/// The key row of the dialog a plugin asked for follows the convention, never
+/// offers the AI key, and the screen is saved for the visual check.
+#[cfg(feature = "scripting")]
+fn plugin_dialog_hint(h: &mut Harness, name: &str) {
+    let hint = dialog_hint(h).unwrap_or_else(|| panic!("{name}: no key row"));
+    pnxr_frontend::hints::check(&hint).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert!(!hint.contains("Ctrl+A"), "{name}: {hint}");
+    save_screen(&format!("plugin-dialog-{name}"), &h.screen());
+}
+
 /// The dialogs of a script are the program's own: each waits for its answer,
 /// and closing one cancels it (ADR 0068).
 #[cfg(feature = "scripting")]
@@ -1724,16 +1734,21 @@ async fn a_plugin_asks_for_dialogs_and_gets_the_answers() {
     h.key("Enter");
     h.key("Enter"); // allow
     h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Confirm(_)))).await;
+    plugin_dialog_hint(&mut h, "confirm");
     let Some(Overlay::Confirm(question)) = h.app.overlay() else { panic!("the question") };
     assert_eq!(question.lines, ["Go on?"]);
+    assert_eq!(question.title, "asker: Question", "the dialog says who asks");
     h.key("Enter"); // yes
     h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Input(_)))).await;
+    plugin_dialog_hint(&mut h, "prompt");
     h.type_text("Zed");
     h.key("Enter");
     h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Choose(_)))).await;
+    plugin_dialog_hint(&mut h, "pick");
     h.key("Down");
     h.key("Enter");
     h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Form(_)))).await;
+    plugin_dialog_hint(&mut h, "form");
     h.type_text("7");
     h.key("Tab");
     h.key("Space");
@@ -1777,7 +1792,12 @@ async fn bulk_operations_of_a_plugin_are_jobs_of_the_queue() {
     assert_eq!(h.status(), "Move and delete: 1 1");
     assert!(h.path("right/notes.txt").exists() && !h.path("left/notes.txt").exists());
     assert!(!h.path("right/a.txt").exists() && h.path("left/a.txt").exists());
-    assert_eq!(h.app.jobs.len(), 3, "{:?}", h.app.jobs.iter().map(|j| j.spec.title()).collect::<Vec<_>>());
+    assert_eq!(
+        h.app.jobs.len(),
+        3,
+        "{:?}",
+        h.app.jobs.iter().map(|j| j.spec.title()).collect::<Vec<_>>()
+    );
 }
 
 #[tokio::test]
@@ -5189,4 +5209,50 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     assert!(!dir.join("photos-by-year.rhai").exists());
     assert!(dir.join(".removed/photos-by-year.rhai").exists());
     assert!(!h.app.context().config.keys.contains_key("script.sort-photos.rhai"));
+}
+
+/// A plugin with an `events` handler starts by itself when a folder shown in
+/// a panel changes, once the user allowed it (ADR 0068).
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn a_plugin_handler_runs_when_the_folder_changes() {
+    let mut h = Harness::new().await;
+    let plugin = h.path("settings/data/plugins/watcher");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "name": "watcher", "version": "1.0.0",
+             "commands": [{ "id": "seen", "title": "Note the change" }],
+             "events": [{ "on": "folder-changed", "command": "seen", "debounce": 200 }],
+             "permissions": { "write": ["$PANEL"], "events": true } }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        r#"
+        if context.event == () { log("manual"); }
+        else if !exists(join(context.panel, "seen.flag")) {
+            write_text(join(context.panel, "seen.flag"), context.event.on);
+            log("noted");
+        }
+        "#,
+    )
+    .unwrap();
+
+    // Allow it by running it once by hand.
+    h.focus("a.txt");
+    h.key("Ctrl+X");
+    h.key("Enter");
+    h.key("Enter");
+    h.settle().await;
+    assert_eq!(h.status(), "Note the change: manual");
+
+    // A change in the folder starts the handler.
+    fs::write(h.path("left/new.txt"), "x").unwrap();
+    let flag = h.path("left/seen.flag");
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !flag.exists() && std::time::Instant::now() < deadline {
+        h.settle_until(|_| flag.exists()).await;
+    }
+    assert_eq!(fs::read_to_string(&flag).unwrap(), "folder-changed");
 }

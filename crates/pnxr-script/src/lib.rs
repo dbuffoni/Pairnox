@@ -12,8 +12,8 @@ pub mod source;
 
 pub use pnxr_host::permissions;
 pub use pnxr_host::{
-    Scripted, Access, CopyReport, HostError, JobKind, Jobs, DEFAULT_HEAP_LIMIT, Invocation, Output, Permissions, READ_TEXT_LIMIT, ScriptError,
-    ScriptOptions, Ui, UiRequest,
+    Access, CopyReport, DEFAULT_HEAP_LIMIT, HostError, Invocation, JobKind, Jobs, Output,
+    Permissions, READ_TEXT_LIMIT, ScriptError, ScriptOptions, Scripted, Ui, UiRequest,
 };
 
 /// How to write and test scripts and plugins, for people and AI

@@ -63,3 +63,14 @@ fn the_spec_file_may_only_grow_while_its_version_is_released() {
         assert!(op.since <= current.api.version, "{} comes from the future", op.name);
     }
 }
+
+#[test]
+fn the_changelog_is_made_from_the_two_specs() {
+    let frozen = released();
+    let (_, one) = &frozen[0];
+    let text = pnxr_api::changelog(one, spec());
+    assert!(text.starts_with("### API 2 (was 1)"), "{text}");
+    assert!(text.contains("Added:") && text.contains("operation fetch:"), "{text}");
+    let same = pnxr_api::changelog(spec(), spec());
+    assert!(same.contains("No change to the API."), "{same}");
+}

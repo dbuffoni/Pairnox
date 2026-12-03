@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pnxr_host::{Permissions, Scripted, ScriptError, ScriptOptions};
+use pnxr_host::{Permissions, ScriptError, ScriptOptions, Scripted};
 use pnxr_vfs::VfsPath;
 use tempfile::TempDir;
 

@@ -60,7 +60,11 @@ fn texts(args: &[Value], at: usize, name: &str) -> Result<Vec<String>, HostError
         .and_then(Value::as_array)
         .ok_or_else(|| invalid(format!("{name} must be a list of text")))?
         .iter()
-        .map(|v| v.as_str().map(str::to_owned).ok_or_else(|| invalid(format!("{name} must be a list of text"))))
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| invalid(format!("{name} must be a list of text")))
+        })
         .collect()
 }
 
@@ -128,7 +132,11 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
         }
         "copy" => {
             let conflict = option_text(args, 2, "conflict")?.unwrap_or_else(|| "fail".into());
-            to_value(&host.copy(&texts(args, 0, "sources")?, &text(args, 1, "destination")?, &conflict)?)
+            to_value(&host.copy(
+                &texts(args, 0, "sources")?,
+                &text(args, 1, "destination")?,
+                &conflict,
+            )?)
         }
         "move" => {
             let conflict = option_text(args, 2, "conflict")?.unwrap_or_else(|| "fail".into());
@@ -142,6 +150,19 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
             host.delete(&texts(args, 0, "paths")?, option_flag(args, 1, "trash"))?;
             Ok(Value::Null)
         }
+        "fetch" => host.fetch(&text(args, 0, "url")?, args.get(1).unwrap_or(&Value::Null)),
+        "store_get" => host.store_get(&text(args, 0, "key")?),
+        "store_set" => {
+            host.store_set(&text(args, 0, "key")?, args.get(1).cloned().unwrap_or(Value::Null))?;
+            Ok(Value::Null)
+        }
+        "store_remove" => {
+            host.store_remove(&text(args, 0, "key")?)?;
+            Ok(Value::Null)
+        }
+        "set_clipboard" => host.ask(UiRequest::SetClipboard { text: text(args, 0, "text")? }),
+        "navigate" => host.ask(UiRequest::Navigate { path: text(args, 0, "path")? }),
+        "select" => host.ask(UiRequest::Select { names: texts(args, 0, "names")? }),
         "run" => {
             let cwd = option_text(args, 2, "cwd")?;
             let list = if args.len() > 1 { texts(args, 1, "args")? } else { Vec::new() };

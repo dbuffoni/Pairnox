@@ -53,6 +53,9 @@ meaning = "locations the plugin may change (includes reading)"
 name = "run"
 meaning = "programs the plugin may start, by bare name"
 [[permission]]
+name = "network"
+meaning = "hosts the plugin may fetch from (https, by name; never local addresses)"
+[[permission]]
 name = "all"
 meaning = "everything the user can reach (programs not included)"
 
@@ -307,5 +310,61 @@ args = [
   { name = "paths", type = "string[]" },
   { name = "options", type = "DeleteOptions", optional = true },
 ]
+returns = "void"
+since = 2
+
+[[operation]]
+name = "fetch"
+summary = "Fetches a web address (GET by default) from a host listed in permissions.network; returns the status, headers and text."
+access = "network"
+args = [{ name = "url", type = "string" }, { name = "options", type = "FetchOptions", optional = true }]
+returns = "FetchResponse"
+since = 2
+
+[[operation]]
+name = "storeGet"
+summary = "A value the plugin kept with storeSet, or nothing. Each plugin has its own store; nothing else can read it."
+access = "none"
+args = [{ name = "key", type = "string" }]
+returns = "any?"
+since = 2
+
+[[operation]]
+name = "storeSet"
+summary = "Keeps a value (text, number, list or map) under a key, for later runs; the store holds up to 1 MiB."
+access = "none"
+args = [{ name = "key", type = "string" }, { name = "value", type = "any" }]
+returns = "void"
+since = 2
+
+[[operation]]
+name = "storeRemove"
+summary = "Forgets the value under a key."
+access = "none"
+args = [{ name = "key", type = "string" }]
+returns = "void"
+since = 2
+
+[[operation]]
+name = "setClipboard"
+summary = "Puts text on the system clipboard. (There is no way to read it: a plugin never sees what you copied.)"
+access = "ui"
+args = [{ name = "text", type = "string" }]
+returns = "void"
+since = 2
+
+[[operation]]
+name = "navigate"
+summary = "Opens a folder in the active panel."
+access = "ui"
+args = [{ name = "path", type = "string" }]
+returns = "void"
+since = 2
+
+[[operation]]
+name = "select"
+summary = "Selects entries of the active panel by name or path (replaces the selection)."
+access = "ui"
+args = [{ name = "names", type = "string[]" }]
 returns = "void"
 since = 2

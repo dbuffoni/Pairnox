@@ -44,13 +44,16 @@ fn interned(name: &str) -> &'static str {
 #[cfg(feature = "scripting")]
 pub struct AppUi {
     events: tokio::sync::mpsc::UnboundedSender<AppEvent>,
+    /// Who asks: the plugin's or script's name, shown in the title of each
+    /// dialog so that no plugin can ask in the program's own voice.
+    who: String,
 }
 
 #[cfg(feature = "scripting")]
 impl AppUi {
     /// A `Ui` that talks to the application through `events`.
-    pub fn new(events: tokio::sync::mpsc::UnboundedSender<AppEvent>) -> Self {
-        AppUi { events }
+    pub fn new(events: tokio::sync::mpsc::UnboundedSender<AppEvent>, who: &str) -> Self {
+        AppUi { events, who: who.to_owned() }
     }
 }
 
@@ -58,11 +61,10 @@ impl AppUi {
 impl pnxr_script::Ui for AppUi {
     fn ask(&self, request: pnxr_script::UiRequest) -> Result<Value, pnxr_script::HostError> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        let request = request.to_json();
+        let mut request = request.to_json();
+        request["who"] = Value::String(self.who.clone());
         let event = match request["ui"].as_str() {
-            Some("progress" | "status") => {
-                AppEvent::PluginSay(PluginReply::new(sender), request)
-            }
+            Some("progress" | "status") => AppEvent::PluginSay(PluginReply::new(sender), request),
             _ => AppEvent::PluginAsk { request, reply: PluginReply::new(sender) },
         };
         self.events
@@ -104,7 +106,12 @@ impl pnxr_script::Jobs for AppJobs {
             Kind::Delete => pnxr_transfer::JobKind::Delete,
         };
         self.events
-            .send(AppEvent::PluginJob { kind: job, sources, destination, reply: PluginReply::new(sender) })
+            .send(AppEvent::PluginJob {
+                kind: job,
+                sources,
+                destination,
+                reply: PluginReply::new(sender),
+            })
             .map_err(|_| HostError::new("Cancelled", "the program is closing"))?;
         let answer = receiver.recv().map_err(|_| HostError::new("Cancelled", "no answer"))?;
         match answer.as_str() {
@@ -159,6 +166,44 @@ impl App {
 
     /// A request of a plugin arrived: now, or when the open window is gone.
     pub(super) fn plugin_asked(&mut self, request: Value, reply: PluginReply) {
+        // What touches the panels or the clipboard needs no window.
+        match request["ui"].as_str() {
+            Some("clipboard") => {
+                self.clipboard = Some(request["text"].as_str().unwrap_or_default().to_owned());
+                self.set_status("Copied to the clipboard");
+                return reply.send(Value::Null);
+            }
+            Some("navigate") => {
+                let here = self.workspace.active().location().clone();
+                let text = request["path"].as_str().unwrap_or_default();
+                match super::resolve_location(text, &here) {
+                    Ok(path) => {
+                        let request = self.workspace.active_mut().navigate(path);
+                        self.load(request);
+                    }
+                    Err(e) => self.set_error(e),
+                }
+                return reply.send(Value::Null);
+            }
+            Some("select") => {
+                let names: Vec<String> = request["names"]
+                    .as_array()
+                    .map(|n| {
+                        n.iter()
+                            .filter_map(|v| v.as_str())
+                            .map(|v| v.rsplit('/').next().unwrap_or(v).to_owned())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let panel = self.workspace.active_mut();
+                panel.clear_selection();
+                for name in &names {
+                    panel.set_selected(name, true);
+                }
+                return reply.send(Value::Null);
+            }
+            _ => {}
+        }
         if self.plugin_asks.len() >= MAX_WAITING {
             return; // dropping the reply cancels it
         }
@@ -177,7 +222,8 @@ impl App {
                 let done = request["done"].as_f64().unwrap_or(0.0);
                 let total = request["total"].as_f64().unwrap_or(0.0);
                 let label = request["label"].as_str().unwrap_or_default();
-                let percent = if total > 0.0 { (done / total * 100.0).clamp(0.0, 100.0) } else { 0.0 };
+                let percent =
+                    if total > 0.0 { (done / total * 100.0).clamp(0.0, 100.0) } else { 0.0 };
                 let text = if label.is_empty() {
                     format!("{percent:.0}%")
                 } else {
@@ -210,12 +256,18 @@ impl App {
             if lines.is_empty() { vec![String::new()] } else { lines }
         };
         let text = request["text"].as_str().unwrap_or_default();
+        let who = request["who"].as_str().unwrap_or_default();
+        let titled = |base: &str| {
+            if who.is_empty() { base.to_owned() } else { format!("{who}: {base}") }
+        };
         Some(match request["ui"].as_str()? {
-            "alert" => Overlay::Message(MessageDialog::new("Message", lines(text)).waited_by(reply)),
+            "alert" => {
+                Overlay::Message(MessageDialog::new(&titled("Message"), lines(text)).waited_by(reply))
+            }
             "confirm" => {
                 let destructive = request["destructive"].as_bool().unwrap_or(false);
                 Overlay::Confirm(ConfirmDialog {
-                    title: "Question".into(),
+                    title: titled("Question"),
                     lines: lines(text),
                     purpose: ConfirmPurpose::PluginAsk(reply, destructive),
                 })
@@ -223,12 +275,8 @@ impl App {
             "prompt" => {
                 let label = request["label"].as_str().unwrap_or_default();
                 let initial = request["default"].as_str().unwrap_or_default();
-                let mut dialog = InputDialog::new(
-                    "Question",
-                    label,
-                    initial,
-                    InputPurpose::PluginAsk(reply),
-                );
+                let mut dialog =
+                    InputDialog::new(&titled("Question"), label, initial, InputPurpose::PluginAsk(reply));
                 dialog.secret = request["secret"].as_bool().unwrap_or(false);
                 Overlay::Input(dialog)
             }
@@ -238,7 +286,8 @@ impl App {
                     .iter()
                     .map(|i| i.as_str().unwrap_or_default().to_owned())
                     .collect();
-                let title = request["title"].as_str().unwrap_or("Choose");
+                let title = titled(request["title"].as_str().unwrap_or("Choose"));
+                let title = title.as_str();
                 if request["multi"].as_bool().unwrap_or(false) {
                     return Some(Self::plugin_multi_pick(title, &items, reply));
                 }
@@ -247,7 +296,7 @@ impl App {
                 dialog.query = Some(String::new());
                 Overlay::Choose(dialog)
             }
-            "form" => return Self::plugin_form(&request["spec"], reply),
+            "form" => return Self::plugin_form(&request["spec"], who, reply),
             _ => return None,
         })
     }
@@ -272,7 +321,7 @@ impl App {
     }
 
     /// A form from `{ title, fields: [{ name, type, label, value, options }] }`.
-    fn plugin_form(spec: &Value, reply: PluginReply) -> Option<Overlay> {
+    fn plugin_form(spec: &Value, who: &str, reply: PluginReply) -> Option<Overlay> {
         let mut controls = Vec::new();
         let mut fields = Vec::new();
         for field in spec["fields"].as_array()? {
@@ -292,7 +341,9 @@ impl App {
                 "select" => {
                     let options: Vec<String> = field["options"]
                         .as_array()
-                        .map(|o| o.iter().map(|v| v.as_str().unwrap_or_default().to_owned()).collect())
+                        .map(|o| {
+                            o.iter().map(|v| v.as_str().unwrap_or_default().to_owned()).collect()
+                        })
                         .unwrap_or_default();
                     let at = options.iter().position(|o| *o == text).unwrap_or(0);
                     let refs: Vec<&str> = options.iter().map(String::as_str).collect();
@@ -305,7 +356,8 @@ impl App {
             fields.push(PluginField { name: name.to_owned(), id, kind: kind.to_owned() });
         }
         let title = spec["title"].as_str().unwrap_or("Form");
-        let form = Form::new(title, "OK", controls);
+        let title = if who.is_empty() { title.to_owned() } else { format!("{who}: {title}") };
+        let form = Form::new(&title, "OK", controls);
         Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Plugin(reply, fields) }))
     }
 

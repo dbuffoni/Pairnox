@@ -32,6 +32,12 @@ pub enum UiRequest {
     Progress { done: f64, total: f64, label: String },
     /// Says what the script is doing (the status bar).
     Status { text: String },
+    /// Puts text on the system clipboard.
+    SetClipboard { text: String },
+    /// Opens a folder in the active panel.
+    Navigate { path: String },
+    /// Selects entries of the active panel.
+    Select { names: Vec<String> },
 }
 
 impl UiRequest {
@@ -53,6 +59,9 @@ impl UiRequest {
                 json!({ "ui": "progress", "done": done, "total": total, "label": label })
             }
             UiRequest::Status { text } => json!({ "ui": "status", "text": text }),
+            UiRequest::SetClipboard { text } => json!({ "ui": "clipboard", "text": text }),
+            UiRequest::Navigate { path } => json!({ "ui": "navigate", "path": path }),
+            UiRequest::Select { names } => json!({ "ui": "select", "names": names }),
         }
     }
 }
@@ -110,7 +119,12 @@ impl Ui for Scripted {
         self.asked.lock().unwrap().push(request.to_json());
         let fixed = matches!(
             request,
-            UiRequest::Alert { .. } | UiRequest::Progress { .. } | UiRequest::Status { .. }
+            UiRequest::Alert { .. }
+                | UiRequest::Progress { .. }
+                | UiRequest::Status { .. }
+                | UiRequest::SetClipboard { .. }
+                | UiRequest::Navigate { .. }
+                | UiRequest::Select { .. }
         );
         if fixed {
             return Ok(Value::Null);

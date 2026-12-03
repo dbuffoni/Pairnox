@@ -128,6 +128,13 @@ pub struct Entry {
     /// What it asks to do, in words (`may run: git`, `read the selected files`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<String>,
+    /// The API version it needs (`api` of its manifest; 0 when unknown).
+    #[serde(default)]
+    pub api: u32,
+    /// For a compiled plugin: the sha256 of its module, which is checked
+    /// at install time and before each run (always set for compiled ones).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -177,6 +184,7 @@ pub fn scan(root: &Path, spec: &RepositorySpec) -> (Vec<Entry>, Vec<String>) {
                 let m = plugin.manifest;
                 let commands = m.commands.iter().map(|c| c.title.clone()).collect();
                 let permissions = m.permissions.describe();
+                let (api, sha256) = (m.api.unwrap_or(crate::API_VERSION), m.sha256.clone());
                 entries.push(Entry {
                     name: m.name,
                     version: m.version,
@@ -191,6 +199,8 @@ pub fn scan(root: &Path, spec: &RepositorySpec) -> (Vec<Entry>, Vec<String>) {
                     needs_newer: false,
                     commands,
                     permissions,
+                    api,
+                    sha256,
                 });
             }
             Err(PluginError::Manifest { .. }) if !dir.join(plugin::MANIFEST).exists() => {
@@ -236,6 +246,8 @@ pub fn scan(root: &Path, spec: &RepositorySpec) -> (Vec<Entry>, Vec<String>) {
                         needs_newer: false,
                         commands: Vec::new(),
                         permissions: Vec::new(),
+                        api: 0,
+                        sha256: None,
                     });
                 }
             }
@@ -353,6 +365,8 @@ fn lenient_entry(
         needs_newer: true,
         commands: Vec::new(),
         permissions: Vec::new(),
+        api: value.get("api").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+        sha256: text("sha256"),
     })
 }
 
@@ -495,6 +509,8 @@ mod tests {
             needs_newer: false,
             commands: Vec::new(),
             permissions: Vec::new(),
+            api: 2,
+            sha256: None,
         }
     }
 

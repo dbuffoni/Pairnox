@@ -127,3 +127,53 @@ pub fn move_files(sources: &[&str], destination: &str, conflict: &str) -> Result
 pub fn delete(paths: &[&str], trash: bool) -> Result<()> {
     call("pnxr-op/delete", json!([paths, { "trash": trash }])).map(drop)
 }
+
+/// What `fetch` answers.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Response {
+    /// The HTTP status.
+    pub status: u16,
+    /// The headers, by lowercase name.
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// The body as text.
+    pub text: String,
+}
+
+/// Fetches `url` (GET, or what `options` say: `method`, `headers`, `body`,
+/// `timeout`) from a host the plugin may reach.
+pub fn fetch(url: &str, options: &Value) -> Result<Response> {
+    Ok(serde_json::from_value(call("pnxr-op/fetch", json!([url, options]))?)?)
+}
+
+/// What the plugin kept under `key`, or `None`.
+pub fn store_get(key: &str) -> Result<Option<Value>> {
+    match call("pnxr-op/store_get", json!([key]))? {
+        Value::Null => Ok(None),
+        value => Ok(Some(value)),
+    }
+}
+
+/// Keeps `value` under `key` for later runs.
+pub fn store_set(key: &str, value: &Value) -> Result<()> {
+    call("pnxr-op/store_set", json!([key, value])).map(drop)
+}
+
+/// Forgets `key`.
+pub fn store_remove(key: &str) -> Result<()> {
+    call("pnxr-op/store_remove", json!([key])).map(drop)
+}
+
+/// Puts `text` on the system clipboard.
+pub fn set_clipboard(text: &str) -> Result<()> {
+    call("pnxr-op/set_clipboard", json!([text])).map(drop)
+}
+
+/// Opens a folder in the active panel.
+pub fn navigate(path: &str) -> Result<()> {
+    call("pnxr-op/navigate", json!([path])).map(drop)
+}
+
+/// Selects entries of the active panel.
+pub fn select(names: &[&str]) -> Result<()> {
+    call("pnxr-op/select", json!([names])).map(drop)
+}

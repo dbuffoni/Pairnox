@@ -40,7 +40,14 @@ fn escape(text: &str) -> String {
 /// An entry that sends the request `request` and returns 0.
 fn sending(request: &str) -> Vec<u8> {
     let data = escape(request);
-    module(2, &data, &format!("(drop (call $call (i32.const 1024) (i32.const {}))) (i64.const 0)", request.len()))
+    module(
+        2,
+        &data,
+        &format!(
+            "(drop (call $call (i32.const 1024) (i32.const {}))) (i64.const 0)",
+            request.len()
+        ),
+    )
 }
 
 struct Run {
@@ -124,11 +131,8 @@ fn the_answer_of_an_operation_is_json_with_a_code_on_failure() {
     // The module copies the answer into the entry's result: an error object.
     let request = r#"{"op":"read_text","args":["missing.txt"]}"#;
     let data = escape(request);
-    let bytes = module(
-        2,
-        &data,
-        &format!("(call $call (i32.const 1024) (i32.const {}))", request.len()),
-    );
+    let bytes =
+        module(2, &data, &format!("(call $call (i32.const 1024) (i32.const {}))", request.len()));
     let error = exec(&bytes, &entry(), run.options(run.own())).unwrap_err();
     // The entry returned the host's answer as its own result: {"error":{"code":"NotFound",..}}.
     assert!(error.to_string().starts_with("NotFound:"), "{error}");
@@ -144,7 +148,10 @@ fn an_unknown_operation_is_an_error_not_a_crash() {
         &format!("(call $call (i32.const 1024) (i32.const {}))", request.len()),
     );
     let error = exec(&bytes, &entry(), run.options(run.own())).unwrap_err();
-    assert!(error.to_string().contains("InvalidArgument") && error.to_string().contains("fly"), "{error}");
+    assert!(
+        error.to_string().contains("InvalidArgument") && error.to_string().contains("fly"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -224,8 +231,71 @@ fn a_module_that_traps_ends_with_a_message() {
 async fn it_runs_on_a_thread_of_its_own() {
     let run = Run::new();
     let bytes = sending(r#"{"op":"print","args":["async"]}"#);
-    pnxr_wasm::run(bytes, json!({ "entry": "command", "id": "x" }), run.options(Permissions::none()))
-        .await
-        .unwrap();
+    pnxr_wasm::run(
+        bytes,
+        json!({ "entry": "command", "id": "x" }),
+        run.options(Permissions::none()),
+    )
+    .await
+    .unwrap();
     assert_eq!(run.printed(), ["async"]);
+}
+
+/// The numbers of the spike (docs/spikes/wasm-engine.md): host calls a second
+/// and how fast a stop is noticed. Run with
+/// `cargo test --release -p pnxr-wasm --test run measure -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a test"]
+fn measure_host_calls_and_stops() {
+    use std::time::{Duration, Instant};
+    for (op, request) in [
+        ("join", r#"{"op":"join","args":["a","b"]}"#),
+        ("exists", r#"{"op":"exists","args":["x"]}"#),
+    ] {
+        let data = escape(request);
+        let calls = 100_000;
+        let body = format!(
+            "(local $i i32)
+         (loop $again
+           (drop (call $call (i32.const 1024) (i32.const {len})))
+           (local.set $i (i32.add (local.get $i) (i32.const 1)))
+           (br_if $again (i32.lt_u (local.get $i) (i32.const {calls}))))
+         (i64.const 0)",
+            len = request.len()
+        );
+        let bytes = module(2, &data, &body);
+        let run = Run::new();
+        let started = Instant::now();
+        exec(&bytes, &entry(), run.options(run.own())).unwrap();
+        let took = started.elapsed();
+        println!(
+            "{calls} host calls ({op}) in {took:?}: {:.0} calls/s",
+            calls as f64 / took.as_secs_f64()
+        );
+    }
+
+    // A module that never ends: the time limit and the stop signal.
+    let forever = module(2, "", "(loop $f (br $f)) (i64.const 0)");
+    let run = Run::new();
+    let mut options = run.options(Permissions::none());
+    options.time_limit = Some(Duration::from_millis(200));
+    let started = Instant::now();
+    let _ = exec(&forever, &entry(), options);
+    println!("time limit 200 ms: stopped after {:?}", started.elapsed());
+
+    let run = Run::new();
+    let options = run.options(Permissions::none());
+    let stop = options.stop.clone();
+    let flag = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        Instant::now()
+    });
+    let result = exec(&forever, &entry(), options);
+    let ended = Instant::now();
+    let flagged = flag.join().unwrap();
+    println!(
+        "stop signal: {result:?}, noticed {:?} after it was set",
+        ended.duration_since(flagged)
+    );
 }

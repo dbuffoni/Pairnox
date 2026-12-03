@@ -75,9 +75,7 @@ pub fn host_call(op: &str, args: Value) -> Result<Value> {
 /// returns nothing (0) or the error as JSON.
 pub fn entry(ptr: u32, len: u32, handler: fn(Request) -> Result<()>) -> u64 {
     let bytes = take_borrowed(ptr, len);
-    let outcome = serde_json::from_slice::<Request>(&bytes)
-        .map_err(Error::from)
-        .and_then(handler);
+    let outcome = serde_json::from_slice::<Request>(&bytes).map_err(Error::from).and_then(handler);
     match outcome {
         Ok(()) => 0,
         Err(error) => leak(

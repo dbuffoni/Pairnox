@@ -18,9 +18,7 @@ pub fn confirm(text: &str, destructive: bool) -> Result<bool> {
 
 /// Asks for a line of text; `None` when the user cancels.
 pub fn prompt(label: &str, initial: &str) -> Result<Option<String>> {
-    Ok(call("pnxr-op/prompt", json!([label, { "initial": initial }]))?
-        .as_str()
-        .map(str::to_owned))
+    Ok(call("pnxr-op/prompt", json!([label, { "initial": initial }]))?.as_str().map(str::to_owned))
 }
 
 /// Asks to choose one of `items`; `None` when the user cancels.

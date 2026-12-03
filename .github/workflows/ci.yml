@@ -76,11 +76,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      # rust-cache can restore v8's build output without the prebuilt
-      # library its build script downloaded; make the script run again.
-      - name: Let v8 fetch its library
-        shell: bash
-        run: rm -rf target/*/build/v8-* target/*/.fingerprint/v8-* target/*/deps/libv8-* target/*/deps/v8-*
       - run: cargo fmt --all --check
       # Every dependency has a licence we may ship, and its notice is known.
       - run: python3 scripts/third_party.py --check
@@ -93,6 +88,34 @@ jobs:
         run: pip install --quiet pillow && python3 scripts/make-icons.py --check
       # The desktop interface needs Qt: it is checked in the `gui` job.
       - run: cargo clippy --workspace --exclude pnxr-gui --all-targets
+
+  api:
+    name: API changes since the last release
+    needs: plan
+    if: needs.plan.outputs.run == 'true' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      # The changelog of the API is made from the spec files (ADR 0067); a
+      # breaking change without a new version fails here.
+      - name: Compare the API with the last release tag
+        shell: bash
+        run: |
+          tag=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -z "$tag" ] || ! git cat-file -e "$tag:api/pnxr-api.toml" 2>/dev/null; then
+            echo "No release tag with an API spec yet: nothing to compare." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git show "$tag:api/pnxr-api.toml" > "$RUNNER_TEMP/released.toml"
+          echo "## API changes since $tag" >> "$GITHUB_STEP_SUMMARY"
+          cargo run -q -p pnxr-api --bin api-changes -- "$RUNNER_TEMP/released.toml" api/pnxr-api.toml | tee -a "$GITHUB_STEP_SUMMARY"
 
   test:
     name: Test (${{ matrix.os }})
@@ -115,11 +138,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      # rust-cache can restore v8's build output without the prebuilt
-      # library its build script downloaded; make the script run again.
-      - name: Let v8 fetch its library
-        shell: bash
-        run: rm -rf target/*/build/v8-* target/*/.fingerprint/v8-* target/*/deps/libv8-* target/*/deps/v8-*
       # OpenSSH's sftp-server and Samba, for the SFTP and SMB provider tests,
       # and a private sshd for the `pnxr serve install` test.
       - if: runner.os == 'Linux'
@@ -139,6 +157,15 @@ jobs:
       - run: cargo test --workspace --exclude pnxr-gui
       # RAR is read with the bundled libarchive (feature `rar`, on in releases).
       - run: cargo test -p pnxr-archive --features rar
+      # Every plugin of the repository is built (compiled ones for WASM) and
+      # checked against the API of this version (ADR 0068).
+      - name: Plugins build and pass the API check
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build -p pnxr-cli --features scripting
+          for dir in plugins/*/; do target/debug/pnxr plugin build "$dir"; done
       # No unRAR code in the release (ADR 0050).
       - name: No unrar crate
         shell: bash
@@ -157,11 +184,6 @@ jobs:
         with:
           cache-on-failure: true
           key: gui
-      # rust-cache can restore v8's build output without the prebuilt
-      # library its build script downloaded; make the script run again.
-      - name: Let v8 fetch its library
-        shell: bash
-        run: rm -rf target/*/build/v8-* target/*/.fingerprint/v8-* target/*/deps/libv8-* target/*/deps/v8-*
       # lld: cxx-qt picks a linker that handles Qt's object files; without
       # it, it picks gold, which drops cxx-qt's initializers.
       - name: Install Qt 6
@@ -207,11 +229,6 @@ jobs:
         with:
           cache-on-failure: true
           key: gui
-      # rust-cache can restore v8's build output without the prebuilt
-      # library its build script downloaded; make the script run again.
-      - name: Let v8 fetch its library
-        shell: bash
-        run: rm -rf target/*/build/v8-* target/*/.fingerprint/v8-* target/*/deps/libv8-* target/*/deps/v8-*
       # Qt's official build, as the installers will use; it puts qmake and
       # Qt's libraries on PATH.
       - uses: jurplel/install-qt-action@v4

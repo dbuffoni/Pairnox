@@ -13,3 +13,6 @@ scripts/heavy/apache/htpasswd
 # Reports of the analysis scripts (scripts/README.md).
 /scripts/output/*
 !/scripts/output/.gitkeep
+
+# Build output of compiled plugins.
+/plugins/*/target

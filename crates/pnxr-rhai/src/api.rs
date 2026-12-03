@@ -242,6 +242,36 @@ fn register_files(engine: &mut Engine, host: &Arc<Host>) {
         };
         h.delete(&paths, trash).map_err(error)
     });
+    op!("fetch", |h, url: &str| -> R<Dynamic> {
+        dynamic(&h.fetch(url, &Value::Null).map_err(error)?)
+    });
+    op!("fetch", |h, url: &str, options: Map| -> R<Dynamic> {
+        let options = json_of(Dynamic::from(options))?;
+        dynamic(&h.fetch(url, &options).map_err(error)?)
+    });
+    op!("store_get", |h, key: &str| -> R<Dynamic> {
+        match h.store_get(key).map_err(error)? {
+            Value::Null => Ok(Dynamic::UNIT),
+            value => to_dynamic(value).map_err(|e| invalid(e.to_string())),
+        }
+    });
+    op!("store_set", |h, key: &str, value: Dynamic| -> R<()> {
+        h.store_set(key, json_of(value)?).map_err(error)
+    });
+    op!("store_remove", |h, key: &str| -> R<()> { h.store_remove(key).map_err(error) });
+    op!("set_clipboard", |h, text: &str| -> R<()> {
+        h.ask(UiRequest::SetClipboard { text: text.to_owned() }).map_err(error)?;
+        Ok(())
+    });
+    op!("navigate", |h, path: &str| -> R<()> {
+        h.ask(UiRequest::Navigate { path: path.to_owned() }).map_err(error)?;
+        Ok(())
+    });
+    op!("select", |h, names: Array| -> R<()> {
+        let names = strings(names, "the names")?;
+        h.ask(UiRequest::Select { names }).map_err(error)?;
+        Ok(())
+    });
     op!("run", |h, program: &str, args: Array| -> R<Dynamic> {
         let args = strings(args, "the arguments")?;
         dynamic(&h.run(program, &args, None).map_err(error)?)
@@ -346,7 +376,7 @@ fn register_objects(engine: &mut Engine, host: &Arc<Host>) {
     });
 
     fn copy_file(f: &File, place: String, conflict: &str) -> R<File> {
-        f.host.copy(&[f.path.clone()], &place, conflict).map_err(error)?;
+        f.host.copy(std::slice::from_ref(&f.path), &place, conflict).map_err(error)?;
         Ok(File {
             host: f.host.clone(),
             path: pnxr_host::join(&[&place, &pnxr_host::basename(&f.path)]),
@@ -447,7 +477,7 @@ fn register_objects(engine: &mut Engine, host: &Arc<Host>) {
         Ok(Dir { host: d.host.clone(), path: target, info: None })
     });
     fn copy_dir(d: &Dir, place: String, conflict: &str) -> R<Dir> {
-        d.host.copy(&[d.path.clone()], &place, conflict).map_err(error)?;
+        d.host.copy(std::slice::from_ref(&d.path), &place, conflict).map_err(error)?;
         Ok(Dir {
             host: d.host.clone(),
             path: pnxr_host::join(&[&place, &pnxr_host::basename(&d.path)]),

@@ -246,8 +246,16 @@ mod tests {
         for good in ["date-prefix.rhai", "a1.rhai", "x.rhai"] {
             assert!(check_name(good).is_ok(), "{good}");
         }
-        for bad in ["Date.rhai", "my script.rhai", "-a.rhai", "a--b.rhai", "a-.rhai", ".rhai", "name", "a_b.rhai"]
-        {
+        for bad in [
+            "Date.rhai",
+            "my script.rhai",
+            "-a.rhai",
+            "a--b.rhai",
+            "a-.rhai",
+            ".rhai",
+            "name",
+            "a_b.rhai",
+        ] {
             assert!(check_name(bad).is_err(), "{bad}");
         }
         assert_eq!(name_from_title("Date prefix"), "date-prefix.rhai");

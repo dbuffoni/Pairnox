@@ -111,7 +111,17 @@ impl App {
 
     /// Applies the result of background work.
     pub fn handle_event(&mut self, event: AppEvent) {
+        let plugins_changed = matches!(
+            event,
+            AppEvent::PluginInstalled { .. }
+                | AppEvent::PluginUninstalled { .. }
+                | AppEvent::ScriptDone { plugin: Some(_), .. }
+        );
         self.apply_event(event);
+        if plugins_changed {
+            self.forget_event_handlers();
+        }
+        self.sync_event_watchers();
         self.show_next_plugin_ask();
         self.ask_archive_password();
     }
@@ -130,6 +140,10 @@ impl App {
             self.tasks = self.tasks.saturating_sub(1);
         }
         match event {
+            AppEvent::PluginEvent(event) => self.plugin_event(event),
+            AppEvent::PluginHandlerDone { dir, title, lines, error } => {
+                self.plugin_handler_done(dir, title, lines, error)
+            }
             AppEvent::PluginAsk { request, reply } => self.plugin_asked(request, reply),
             AppEvent::PluginJob { kind, sources, destination, reply } => {
                 self.plugin_job(kind, sources, destination, reply)
@@ -412,7 +426,7 @@ impl App {
                             logo: false,
                             busy: false,
                             fixed: false,
-            reply: None,
+                            reply: None,
                         }));
                     }
                 }

@@ -115,6 +115,10 @@ pub struct Manifest {
     /// obligatory for it, and checked before every run (ADR 0068).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// What starts a command of the plugin by itself (needs the `events`
+    /// permission).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<EventSpec>,
     /// The commands the plugin adds.
     #[serde(default)]
     pub commands: Vec<CommandSpec>,
@@ -134,6 +138,40 @@ pub struct Manifest {
 
 fn default_main() -> String {
     "main.rhai".into()
+}
+
+/// The events a plugin can react to.
+pub const EVENTS: [&str; 1] = ["folder-changed"];
+/// The shortest wait after a change before the handler starts, in milliseconds.
+pub const MIN_DEBOUNCE_MS: u64 = 200;
+
+/// A handler: a command that starts when something happens (ADR 0068).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventSpec {
+    /// What happens: `folder-changed` (a folder shown in a panel changed).
+    pub on: String,
+    /// The command to run (an `id` of `commands`). `context.event` tells why.
+    pub command: String,
+    /// Wait for changes to stop this many milliseconds before running
+    /// (default 1500).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debounce: Option<u64>,
+    /// At most this many runs in a minute (default 6, at most 60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_minute: Option<u32>,
+}
+
+impl EventSpec {
+    /// The wait, in milliseconds.
+    pub fn debounce_ms(&self) -> u64 {
+        self.debounce.unwrap_or(1500).max(MIN_DEBOUNCE_MS)
+    }
+
+    /// The runs allowed in a minute.
+    pub fn runs_per_minute(&self) -> u32 {
+        self.per_minute.unwrap_or(6).clamp(1, 60)
+    }
 }
 
 /// A command of a plugin.
@@ -291,6 +329,12 @@ pub struct Requested {
     /// (`pnxr.run`); never through a shell.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub run: Vec<String>,
+    /// Hosts the plugin may fetch from (`fetch`): names, or `*.domain`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub network: Vec<String>,
+    /// The plugin reacts to events (`events` of the manifest).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub events: bool,
 }
 
 impl Requested {
@@ -299,6 +343,12 @@ impl Requested {
         let mut lines = self.describe_files();
         if !self.run.is_empty() {
             lines.push(format!("may run: {}", self.run.join(", ")));
+        }
+        if !self.network.is_empty() {
+            lines.push(format!("may reach the internet at: {}", self.network.join(", ")));
+        }
+        if self.events {
+            lines.push("starts by itself when the folders you look at change".into());
         }
         lines
     }
@@ -317,7 +367,7 @@ impl Requested {
         let mut lines: Vec<String> =
             self.read.iter().map(|l| format!("read {}", words(l))).collect();
         lines.extend(self.write.iter().map(|l| format!("read and change {}", words(l))));
-        if lines.is_empty() && self.run.is_empty() {
+        if lines.is_empty() && self.run.is_empty() && self.network.is_empty() && !self.events {
             lines.push("no access to files".into());
         }
         lines
@@ -386,13 +436,16 @@ impl Plugin {
             problems.push(message);
         }
         let path = self.dir.join(&manifest.main);
-        let unreadable =
-            |e: std::io::Error| PluginError::Manifest { path: path.clone(), message: e.to_string() };
+        let unreadable = |e: std::io::Error| PluginError::Manifest {
+            path: path.clone(),
+            message: e.to_string(),
+        };
         let wanted = &manifest.permissions;
         let asked = pnxr_api::Asked {
             read: !wanted.read.is_empty(),
             write: !wanted.write.is_empty(),
             run: !wanted.run.is_empty(),
+            network: !wanted.network.is_empty(),
             all: wanted.all,
         };
         if path.extension().is_some_and(|e| e == "wasm") {
@@ -425,9 +478,8 @@ impl Plugin {
     pub fn verify(&self) -> Result<(), PluginError> {
         let Some(expected) = &self.manifest.sha256 else { return Ok(()) };
         let path = self.dir.join(&self.manifest.main);
-        let actual = pnxr_hash::hash_local_file(&path, pnxr_vfs::HashAlgorithm::Sha256).map_err(|e| {
-            PluginError::Manifest { path: path.clone(), message: e.to_string() }
-        })?;
+        let actual = pnxr_hash::hash_local_file(&path, pnxr_vfs::HashAlgorithm::Sha256)
+            .map_err(|e| PluginError::Manifest { path: path.clone(), message: e.to_string() })?;
         if actual.eq_ignore_ascii_case(expected) {
             Ok(())
         } else {
@@ -481,6 +533,12 @@ impl Plugin {
         let mut permissions = if requested.all { Permissions::all() } else { Permissions::none() };
         for program in &requested.run {
             permissions.allow_run(program);
+        }
+        for host in &requested.network {
+            permissions.allow_network(host);
+        }
+        if requested.events {
+            permissions.allow_events();
         }
         if requested.all {
             return Ok(permissions);
@@ -550,16 +608,16 @@ impl Plugin {
             .or_else(|| context.home.clone())
             .unwrap_or_else(|| self.dir.clone());
         let limits = self.manifest.limits;
-        let mut options = crate::ScriptOptions::new(
-            registry,
-            base,
-            self.permissions(context)?,
-            output,
-        );
+        let mut options =
+            crate::ScriptOptions::new(registry, base, self.permissions(context)?, output);
         options.heap_limit = limits.memory.max(16) * 1024 * 1024;
         options.time_limit = Some(std::time::Duration::from_secs(limits.timeout.max(1)));
         options.ui = context.ui.clone();
         options.jobs = context.jobs.clone();
+        options.store = context
+            .data_dir
+            .as_ref()
+            .map(|dir| dir.join("plugin-data").join(format!("{}.json", self.name())));
         options.stop = context.stop.clone();
         options.invocation = Some({
             let mut invocation = crate::Invocation::new(
@@ -569,6 +627,7 @@ impl Plugin {
                 &context.selection,
             );
             invocation.results |= context.results;
+            invocation.event = context.event.clone();
             invocation
         });
         crate::run_main(&main, options).await.map_err(failed)
@@ -582,6 +641,10 @@ pub struct Context {
     pub ui: Option<std::sync::Arc<dyn crate::Ui>>,
     /// Runs the plugin's copies, moves and deletes as jobs of the queue.
     pub jobs: Option<std::sync::Arc<dyn crate::Jobs>>,
+    /// For a handler: what started it (`context.event`).
+    pub event: Option<serde_json::Value>,
+    /// Where the program keeps its data: the plugin's store goes below it.
+    pub data_dir: Option<std::path::PathBuf>,
     /// Set to stop the command.
     pub stop: pnxr_host::StopSignal,
     /// The active panel's folder.
@@ -602,9 +665,11 @@ fn validate(manifest: &Manifest) -> Result<(), String> {
     match manifest.api {
         Some(0) => return Err("api must be 2 or more".into()),
         Some(1) => {
-            return Err("api 1 was the TypeScript API, removed in Pairnox 0.8.5: rewrite the plugin \
+            return Err(
+                "api 1 was the TypeScript API, removed in Pairnox 0.8.5: rewrite the plugin \
                         for API 2 (Rhai, or Rust compiled to WASM; `pnxr run --guide`)"
-                .into());
+                    .into(),
+            );
         }
         Some(api) if api > crate::API_VERSION => {
             return Err(format!(
@@ -656,6 +721,19 @@ fn validate(manifest: &Manifest) -> Result<(), String> {
                 return Err(format!("{kind} {id:?} needs \"match\" masks such as [\"*.jpg\"]"));
             }
         }
+    }
+    for event in &manifest.events {
+        if !EVENTS.contains(&event.on.as_str()) {
+            return Err(format!("event {:?} is not one of: {}", event.on, EVENTS.join(", ")));
+        }
+        if !manifest.commands.iter().any(|c| c.id == event.command) {
+            return Err(format!("event {:?}: no command {:?}", event.on, event.command));
+        }
+    }
+    if !manifest.events.is_empty() && !manifest.permissions.events {
+        return Err(
+            "a plugin that reacts to events asks for \"events\": true in permissions".into()
+        );
     }
     let mut ids: Vec<&str> = manifest.commands.iter().map(|c| c.id.as_str()).collect();
     ids.sort_unstable();

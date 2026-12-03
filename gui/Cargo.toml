@@ -16,7 +16,7 @@ name = "pnxr-gui"
 path = "src/main.rs"
 
 [dependencies]
-pnxr-frontend = { workspace = true, features = ["script-engine"] }
+pnxr-frontend = { workspace = true, features = ["scripting"] }
 pnxr-app = { workspace = true, features = ["desktop", "remote"] }
 pnxr-config.workspace = true
 pnxr-vfs.workspace = true

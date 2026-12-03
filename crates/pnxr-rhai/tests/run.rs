@@ -44,7 +44,14 @@ async fn files_are_read_written_listed_and_moved() {
     s.run(source, s.own_folder()).await.unwrap();
     assert_eq!(
         s.printed(),
-        ["gamma", "a.txt:file made:dir sub:dir", "true false", "5 file", "false", "x/y x/y/z q.txt /p"]
+        [
+            "gamma",
+            "a.txt:file made:dir sub:dir",
+            "true false",
+            "5 file",
+            "false",
+            "x/y x/y/z q.txt /p"
+        ]
     );
     assert!(s.path("made/c.txt").exists());
 }
@@ -97,6 +104,87 @@ async fn moves_and_deletes_use_the_same_engine() {
     assert_eq!(fs::read_to_string(s.path("dst/one.txt")).unwrap(), "1");
     assert!(!s.path("src/one.txt").exists() && !s.path("dst/deep").exists());
     assert_eq!(s.printed().len(), 3, "{:?}", s.printed());
+}
+
+#[tokio::test]
+async fn the_store_keeps_values_between_runs_and_the_ui_ops_go_to_the_program() {
+    let s = Sandbox::new();
+    let mut options = s.options(s.own_folder());
+    options.store = Some(s.path("data/plugin-data/test.json"));
+    let source = r#"
+        log(store_get("n"));
+        store_set("n", 41);
+        store_set("list", [1, #{ a: "b" }]);
+        store_set("n", store_get("n") + 1);
+        log(store_get("n"), store_get("list")[1].a);
+        store_remove("list");
+        log(store_get("list"));
+        set_clipboard("copied");
+        navigate("dst");
+        select(["a.txt"]);
+    "#;
+    pnxr_rhai::run("test.rhai", source, options).await.unwrap();
+    assert_eq!(s.printed(), ["()", "42 b", "()"]);
+    let asked = s.ui.asked();
+    assert_eq!(asked[0]["ui"], "clipboard");
+    assert_eq!(asked[1]["path"], "dst");
+    assert_eq!(asked[2]["names"], serde_json::json!(["a.txt"]));
+    // The next run sees the value.
+    let mut options = s.options(s.own_folder());
+    options.store = Some(s.path("data/plugin-data/test.json"));
+    pnxr_rhai::run("test.rhai", r#"log(store_get("n"));"#, options).await.unwrap();
+    assert_eq!(s.printed().last().unwrap(), "42");
+    // Without a store the call fails clearly.
+    let error = s.run(r#"store_set("a", 1);"#, s.own_folder()).await.unwrap_err();
+    assert!(error.to_string().contains("no store"), "{error}");
+}
+
+/// A server that answers every request with `body`, and the address it is on.
+fn web_server(body: &'static str) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut buffer = [0u8; 2048];
+            let _ = stream.read(&mut buffer);
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+    format!("http://{address}/hello")
+}
+
+#[tokio::test]
+async fn fetch_needs_the_host_in_the_permissions() {
+    let s = Sandbox::new();
+    let url = web_server("hi there");
+    let source = format!(
+        r#"
+        let r = fetch("{url}", #{{ headers: #{{ accept: "text/plain" }} }});
+        log(r.status, r.text, r.headers["content-type"]);
+    "#
+    );
+    let denied = s.run(&source, s.own_folder()).await.unwrap_err();
+    assert!(denied.to_string().contains("no permission to reach"), "{denied}");
+
+    let mut permissions = s.own_folder();
+    permissions.allow_network("127.0.0.1");
+    s.run(&source, permissions).await.unwrap();
+    assert_eq!(s.printed(), ["200 hi there text/plain"]);
+
+    let mut other = s.own_folder();
+    other.allow_network("example.com");
+    let error = s.run(&source, other).await.unwrap_err();
+    assert!(error.to_string().contains("PermissionDenied"), "{error}");
+    let mut bad = s.own_folder();
+    bad.allow_network("example.com");
+    let error = s.run(r#"fetch("ftp://example.com/x");"#, bad).await.unwrap_err();
+    assert!(error.to_string().contains("InvalidArgument"), "{error}");
 }
 
 #[tokio::test]
@@ -161,7 +249,7 @@ async fn an_unknown_scheme_is_unsupported() {
 #[tokio::test]
 async fn a_stopped_script_ends_cancelled() {
     let s = Sandbox::new();
-    let mut options = s.options(Permissions::none());
+    let options = s.options(Permissions::none());
     options.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let result = pnxr_rhai::run("t.rhai", "let n = 0; loop { n += 1; }", options).await;
     assert!(matches!(result, Err(ScriptError::Cancelled)), "{result:?}");
@@ -269,7 +357,16 @@ async fn objects_and_the_library_read_top_to_bottom() {
     s.run(source, s.own_folder()).await.unwrap();
     assert_eq!(
         s.printed(),
-        ["a.pdf,b.PDF", "c.txt c txt 1 true false true", "C! 1", "3 2", "true", "d.txt false", "3", "false"]
+        [
+            "a.pdf,b.PDF",
+            "c.txt c txt 1 true false true",
+            "C! 1",
+            "3 2",
+            "true",
+            "d.txt false",
+            "3",
+            "false"
+        ]
     );
 }
 
@@ -288,6 +385,7 @@ async fn the_selection_and_the_panels_come_from_the_context() {
         other: Some(right.clone()),
         selection: vec![format!("{left}/one.txt"), format!("{left}/two.txt")],
         results: false,
+        event: None,
     });
     let source = r#"
         log(context.command, context.results);
@@ -315,7 +413,10 @@ async fn helpers_sort_group_and_format_natively() {
         log(now() > 0);
     "#;
     s.run(source, Permissions::none()).await.unwrap();
-    assert_eq!(s.printed(), ["cba", "cba", "3 2", "3 2", "my-file-1-ete 007 00ab", "true 10", "true"]);
+    assert_eq!(
+        s.printed(),
+        ["cba", "cba", "3 2", "3 2", "my-file-1-ete 007 00ab", "true 10", "true"]
+    );
 }
 
 #[tokio::test]
@@ -355,7 +456,8 @@ async fn a_script_that_grows_a_list_without_end_is_stopped() {
     let s = Sandbox::new();
     let mut options = s.options(Permissions::none());
     options.heap_limit = 1024 * 1024;
-    let error = pnxr_rhai::run("t.rhai", "let a = []; loop { a.push(1); }", options).await.unwrap_err();
+    let error =
+        pnxr_rhai::run("t.rhai", "let a = []; loop { a.push(1); }", options).await.unwrap_err();
     assert!(matches!(error, ScriptError::OutOfMemory(_)), "{error:?}");
 }
 

@@ -442,11 +442,8 @@ mod engine {
             }
             return Ok(folder.to_path_buf());
         }
-        let scripts: Vec<&AnswerFile> = answer
-            .files
-            .iter()
-            .filter(|f| f.path.ends_with(".rhai"))
-            .collect();
+        let scripts: Vec<&AnswerFile> =
+            answer.files.iter().filter(|f| f.path.ends_with(".rhai")).collect();
         match scripts.as_slice() {
             [script] if !script.path.contains('/') => Ok(folder.join(&script.path)),
             _ => Err("A script is one .rhai file, without folders.".into()),

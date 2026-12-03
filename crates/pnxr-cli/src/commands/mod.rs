@@ -7,8 +7,8 @@ mod find;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod pick;
-mod rename;
 mod plugin_build;
+mod rename;
 mod script;
 mod script_test;
 mod serve;

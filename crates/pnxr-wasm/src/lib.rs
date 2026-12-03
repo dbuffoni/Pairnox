@@ -151,9 +151,7 @@ fn linker(engine: &Engine) -> Linker<State> {
                     let host = caller.data().host.clone();
                     dispatch::call_json(&host, &String::from_utf8_lossy(&request))
                 }
-                Err(e) => {
-                    json!({ "error": { "code": "Failed", "message": e } }).to_string()
-                }
+                Err(e) => json!({ "error": { "code": "Failed", "message": e } }).to_string(),
             };
             match give(&mut caller, answer.as_bytes()) {
                 Ok(packed) => packed,
@@ -222,14 +220,20 @@ fn state_for_check() -> State {
 
 /// Runs the module's entry once, on the calling thread. `entry` is the JSON
 /// the module receives (`{"entry": "command", "id": ..}`).
-pub fn run_blocking(bytes: &[u8], entry: &Value, options: ScriptOptions) -> Result<(), ScriptError> {
+pub fn run_blocking(
+    bytes: &[u8],
+    entry: &Value,
+    options: ScriptOptions,
+) -> Result<(), ScriptError> {
     let (host, heap, time) = options.into_host();
     let host = Arc::new(host);
     let deadline = time.map(|time| Instant::now() + time);
     let failed = |message: String| ScriptError::Failed(message);
     let engine = engine();
-    let module = Module::new(&engine, bytes).map_err(|e| failed(format!("not a valid module: {e}")))?;
-    let limits = StoreLimitsBuilder::new().memory_size(heap).instances(1).trap_on_grow_failure(true).build();
+    let module =
+        Module::new(&engine, bytes).map_err(|e| failed(format!("not a valid module: {e}")))?;
+    let limits =
+        StoreLimitsBuilder::new().memory_size(heap).instances(1).trap_on_grow_failure(true).build();
     let mut store = Store::new(&engine, State { host: host.clone(), limits });
     store.limiter(|state| &mut state.limits);
     store.set_fuel(FUEL_SLICE).map_err(|e| failed(e.to_string()))?;
@@ -251,7 +255,9 @@ pub fn run_blocking(bytes: &[u8], entry: &Value, options: ScriptOptions) -> Resu
     store.set_fuel(NESTED_FUEL).map_err(|e| failed(e.to_string()))?;
     let ptr = alloc.call(&mut store, request.len() as u32).map_err(|e| failed(e.to_string()))?;
     store.set_fuel(FUEL_SLICE).map_err(|e| failed(e.to_string()))?;
-    memory.write(&mut store, ptr as usize, request.as_bytes()).map_err(|e| failed(e.to_string()))?;
+    memory
+        .write(&mut store, ptr as usize, request.as_bytes())
+        .map_err(|e| failed(e.to_string()))?;
 
     // Run, giving fuel slice by slice, so that stopping and the time limit work.
     let function = instance
@@ -307,7 +313,11 @@ pub fn run_blocking(bytes: &[u8], entry: &Value, options: ScriptOptions) -> Resu
         Some(error) => {
             let code = error.get("code").and_then(Value::as_str).unwrap_or("Failed");
             let message = error.get("message").and_then(Value::as_str).unwrap_or("failed");
-            Err(failed(if code == "Failed" { message.to_owned() } else { format!("{code}: {message}") }))
+            Err(failed(if code == "Failed" {
+                message.to_owned()
+            } else {
+                format!("{code}: {message}")
+            }))
         }
     }
 }

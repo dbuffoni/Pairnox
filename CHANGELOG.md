@@ -2,22 +2,42 @@
 
 ## 0.8.5 (in progress)
 
+- **V8 is gone: scripts are Rhai, plugins are Rhai or WebAssembly** (ADR 0068,
+  API 2). One host written once in Rust, two thin engines (`pnxr-rhai`,
+  `pnxr-wasm` on wasmi), the same functions, permissions and error codes in
+  both. `pnxr` is 40 MB smaller (81.5 to 40.7 MB) and the window runs plugins in process.
+  TypeScript scripts and plugins (API 1) are not run any more: Pairnox says so
+  once at the first start and leaves them in place; `docs/scripting.md` says
+  how to rewrite them.
+- **Plugins in Rust.** The SDK (`pnxr-sdk`), `pnxr plugin new/build/pack`, and
+  a compiled plugin's `sha256` in `plugin.json`, checked before each run. The
+  catalogue shows the API a plugin needs, its permissions in words and the hash.
+  *Similar pictures* (`image-duplicates`) is now a WASM plugin; *Sort by type*
+  and *Random file* are Rhai plugins, and *Generate random files* is no longer
+  built in.
+- **New in the API** (all through the host): `read_bytes`, dialogs (`alert`,
+  `confirm`, `prompt`, `pick`, `form`) with the program's own key rows,
+  `progress` and `status`, `move` and `delete` (with `copy`, jobs of the queue
+  that show in the jobs window), `fetch` (hosts named in `permissions.network`),
+  a private store per plugin, `set_clipboard`, `navigate` and `select`.
+- **Plugins that start by themselves.** `events` in the manifest: a handler runs
+  when a folder shown in a panel changes (watched locally, looked at every 30
+  seconds on remote locations), debounced, at most N times a minute, and not
+  again for its own changes. It needs the `events` permission and your yes.
 - **The plugin API in one spec file** (ADR 0067, `docs/api-lifecycle.md`):
-  `api/pnxr-api.toml` declares api 2 (the Rhai and WASM API); api 1 is frozen
-  in `api/released/1.toml`. The new crate `pnxr-api` checks plugins against it
-  (`Plugin::check_api`), and tests fail when the declarations, the error codes
-  or the plugins of the repository disagree with it, or when a change breaks
-  the version before it.
-
-## 0.8.5 (in progress)
-
-- **A version for the scripting API.** `pnxr.apiVersion` is 1, and a plugin may
-  declare `"api": 1` in `plugin.json`. A plugin that needs a later API is listed
-  as "requires newer Pairnox" instead of failing when it runs (ADR 0066).
-- **Stable error codes.** Every error of a `pnxr` function has `error.code`
-  (`PermissionDenied`, `NotFound`, `Conflict`, `WrongKind`, `Unsupported`,
-  `InvalidArgument`, `Cancelled`, `Failed`). Match on the code, not the message;
-  scripts that match on the message keep working.
+  `api/pnxr-api.toml` declares api 2; api 1 is frozen in `api/released/1.toml`.
+  The crate `pnxr-api` checks plugins against it (`Plugin::check_api`), tests
+  fail when the declarations, the error codes or the plugins of the repository
+  disagree with it, and CI makes the changelog of the API from the spec files
+  (`api-changes`) and fails a breaking change that keeps the version.
+- **A version for the scripting API and stable error codes** (ADR 0066): a
+  plugin declares `"api": 2`; one that needs a later API is listed as
+  "requires newer Pairnox". Every error has `error.code` (`PermissionDenied`,
+  `NotFound`, `Conflict`, `WrongKind`, `Unsupported`, `InvalidArgument`,
+  `Cancelled`, `Failed`).
+- **Spikes written down:** `docs/spikes/wasm-engine.md` (10,000 pictures in
+  18 s, about 950,000 host calls a second through the ABI, a stop noticed in
+  2 ms) and `docs/spikes/rhai.md`.
 
 ## 0.8.3 (in progress)
 

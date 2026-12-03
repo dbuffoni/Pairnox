@@ -52,7 +52,7 @@ remote = ["pnxr-app/remote"]
 # The terminal UI started by `pnxr` without a command. Agent-only server
 # builds leave it out.
 tui = ["dep:pnxr-tui"]
-# `pnxr run`: TypeScript scripts on V8 (adds 30-40 MB). Agent-only server
+# `pnxr run`: Rhai scripts and WASM plugins (ADR 0068). Agent-only server
 # builds leave it out.
 scripting = ["dep:pnxr-script", "dep:pnxr-rhai", "dep:tempfile", "dep:zip", "pnxr-tui?/scripting"]
 # `pnxr ai`: scripts written by Claude with the user's API key, tested with

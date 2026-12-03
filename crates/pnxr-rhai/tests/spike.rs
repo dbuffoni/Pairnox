@@ -54,7 +54,11 @@ impl Case {
         self.run_with(script, vec![]).await
     }
 
-    async fn run_with(&self, script: &str, answers: Vec<serde_json::Value>) -> Result<(), ScriptError> {
+    async fn run_with(
+        &self,
+        script: &str,
+        answers: Vec<serde_json::Value>,
+    ) -> Result<(), ScriptError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/spike/scripts").join(script);
         let source = fs::read_to_string(&path).unwrap();
         let mut options = self.s.options(self.s.own_folder());
@@ -67,6 +71,7 @@ impl Case {
             other: Some(self.other.display().to_string()),
             selection: entries.iter().map(|n| self.panel.join(n).display().to_string()).collect(),
             results: false,
+            event: None,
         });
         options.base = self.panel.clone();
         pnxr_rhai::run(script, &source, options).await

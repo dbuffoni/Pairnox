@@ -52,6 +52,7 @@ mod message_log;
 mod option_forms;
 mod palette;
 mod plugin_dialogs;
+mod plugin_events;
 mod plugin_store;
 mod plugin_views;
 mod plugins;
@@ -70,6 +71,7 @@ pub use checksums::ChecksumJob;
 pub use install_command::InstallRow;
 #[cfg(feature = "scripting")]
 pub use plugin_dialogs::{AppJobs, AppUi};
+pub use plugin_events::PluginEventKind;
 pub use plugin_store::{PluginStoreState, RepoRow, StoreRow};
 pub use plugin_views::{ColumnCells, ColumnHead};
 pub use plugins::{PluginChoice, plugin_key_defaults, plugin_short_name};
@@ -132,6 +134,8 @@ pub enum AppEvent {
         /// Where the end of the job is told (`"Completed"`, `"Failed"`, ...).
         reply: crate::dialogs::PluginReply,
     },
+    /// Something happened that plugins may react to.
+    PluginEvent(PluginEventKind),
     /// A script or plugin says how far it is, or what it is doing.
     PluginSay(crate::dialogs::PluginReply, serde_json::Value),
     /// A background task wants to show a window.
@@ -252,6 +256,17 @@ pub enum AppEvent {
         /// actions run its commands.
         plugin: Option<std::path::PathBuf>,
     },
+    /// A plugin's event handler ended (it runs without a window).
+    PluginHandlerDone {
+        /// The plugin's folder.
+        dir: std::path::PathBuf,
+        /// What ran, for messages.
+        title: String,
+        /// What it printed.
+        lines: Vec<String>,
+        /// Why it failed, if it did.
+        error: Option<String>,
+    },
 }
 
 impl AppEvent {
@@ -273,6 +288,7 @@ impl AppEvent {
                 | AppEvent::Loaded { .. }
                 | AppEvent::Rendered { .. }
                 | AppEvent::ScriptDone { .. }
+                | AppEvent::PluginHandlerDone { .. }
                 | AppEvent::PluginStore { .. }
                 | AppEvent::PluginInstalled { .. }
                 | AppEvent::PluginUninstalled { .. }
@@ -346,6 +362,11 @@ fn scrolled_dialog(
 /// `None` for windows that are not steps (viewer, lists of commands...).
 fn step_of(overlay: &Overlay) -> Option<(u8, String, String)> {
     match overlay {
+        // A question of a script is asked once: going back to a copy of it
+        // would leave the script waiting.
+        Overlay::Input(InputDialog { purpose: InputPurpose::PluginAsk(_), .. })
+        | Overlay::Choose(ChooseDialog { purpose: ChoosePurpose::PluginAsk(_), .. })
+        | Overlay::Confirm(ConfirmDialog { purpose: ConfirmPurpose::PluginAsk(..), .. }) => None,
         Overlay::Input(d) if d.purpose.settings_screen().is_none() => {
             Some((0, d.title.clone(), d.prompt.clone()))
         }
@@ -536,6 +557,7 @@ pub struct App {
     /// The search results, set aside while a hit is in the viewer.
     results_back: Option<ChooseDialog>,
     /// Dialogs scripts asked for while another window was open.
+    plugin_events: plugin_events::PluginEvents,
     plugin_jobs: HashMap<JobId, crate::dialogs::PluginReply>,
     plugin_asks: VecDeque<(serde_json::Value, crate::dialogs::PluginReply)>,
     external: Option<External>,
@@ -892,6 +914,7 @@ impl App {
             tasks: 0,
             search_cancel: None,
             results_back: None,
+            plugin_events: plugin_events::PluginEvents::default(),
             plugin_jobs: HashMap::new(),
             plugin_asks: VecDeque::new(),
             external: None,
@@ -904,6 +927,7 @@ impl App {
             app.load(request);
         }
         app.refresh_jobs();
+        app.note_old_scripts();
         Ok((app, receiver))
     }
 
@@ -1075,7 +1099,7 @@ impl App {
                 logo: false,
                 busy: false,
                 fixed: false,
-            reply: None,
+                reply: None,
             })))
         });
     }
@@ -1678,7 +1702,7 @@ impl App {
                     logo: false,
                     busy: false,
                     fixed: false,
-            reply: None,
+                    reply: None,
                 })));
             }
             lines.push(format!("Rename {changed} items?"));

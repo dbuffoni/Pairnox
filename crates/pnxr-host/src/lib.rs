@@ -22,8 +22,8 @@ pub mod ui;
 use std::time::Duration;
 
 pub use host::{
-    CopyReport, EntryInfo, Host, HostError, HostOptions, JobKind, Jobs, ImageInfo, Invocation, Output,
-    READ_TEXT_LIMIT, RunReport, StopSignal, basename, conflict_policy, dirname, display,
+    CopyReport, EntryInfo, Host, HostError, HostOptions, ImageInfo, Invocation, JobKind, Jobs,
+    Output, READ_TEXT_LIMIT, RunReport, StopSignal, basename, conflict_policy, dirname, display,
     error_code, join,
 };
 pub use permissions::{Access, Permissions};
@@ -80,6 +80,8 @@ pub struct ScriptOptions {
     pub ui: Option<std::sync::Arc<dyn Ui>>,
     /// Runs copy, move and delete as jobs of the program's queue.
     pub jobs: Option<std::sync::Arc<dyn Jobs>>,
+    /// The file of the plugin's own store (`store_get`, `store_set`).
+    pub store: Option<std::path::PathBuf>,
     /// Stops the script when set.
     pub stop: StopSignal,
 }
@@ -103,6 +105,7 @@ impl ScriptOptions {
             invocation: None,
             ui: None,
             jobs: None,
+            store: None,
             stop: StopSignal::default(),
         }
     }
@@ -118,6 +121,7 @@ impl ScriptOptions {
             invocation: self.invocation,
             ui: self.ui,
             jobs: self.jobs,
+            store: self.store,
             stop: self.stop,
         });
         (host, self.heap_limit, self.time_limit)

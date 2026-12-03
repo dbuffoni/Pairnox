@@ -269,6 +269,7 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
                 selection: crate::location::parse_all(&selection)?,
                 home: home_dir(),
                 results: false,
+                data_dir: Some(context.paths.data_dir.clone()),
                 ..Context::default()
             };
             let output: pnxr_script::Output = Arc::new(|line| crate::out!("{line}"));

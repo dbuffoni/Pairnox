@@ -122,6 +122,8 @@ pub struct Asked {
     pub write: bool,
     /// Some program to run.
     pub run: bool,
+    /// Some host to reach (`fetch`).
+    pub network: bool,
     /// Everything.
     pub all: bool,
 }
@@ -176,7 +178,7 @@ impl Spec {
             if !seen.insert(op.name.as_str()) {
                 return Err(format!("operation {} is declared twice", op.name));
             }
-            if !["read", "write", "run", "ui", "none"].contains(&op.access.as_str()) {
+            if !["read", "write", "run", "network", "ui", "none"].contains(&op.access.as_str()) {
                 return Err(format!("operation {}: unknown access {:?}", op.name, op.access));
             }
             if op.since == 0 || op.since > self.api.version {
@@ -229,7 +231,10 @@ pub fn check_manifest(spec: &Spec, api: Option<u32>, main: &str) -> Result<(), S
         ));
     }
     let extension = main.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-    if matches!(extension, "ts" | "js" | "mts") && spec.api.version >= 2 && spec.kinds.iter().all(|k| k.extension != extension) {
+    if matches!(extension, "ts" | "js" | "mts")
+        && spec.api.version >= 2
+        && spec.kinds.iter().all(|k| k.extension != extension)
+    {
         return Err(format!(
             "\"main\": TypeScript plugins (.{extension}) were removed in API 2; \
              rewrite it in Rhai (main.rhai) or WASM (see docs/plugins.md)"
@@ -384,6 +389,7 @@ pub fn check_ops(
             "read" => asked.read || asked.write || asked.all,
             "write" => asked.write || asked.all,
             "run" => asked.run,
+            "network" => asked.network,
             _ => true,
         };
         if !ok {
@@ -445,6 +451,68 @@ pub fn breaking_changes(old: &Spec, new: &Spec) -> Vec<String> {
         }
     }
     changes
+}
+
+/// What `new` adds against `old`: operations, error codes, permissions and
+/// kinds of plugin.
+pub fn additions(old: &Spec, new: &Spec) -> Vec<String> {
+    let mut added = Vec::new();
+    for op in &new.operations {
+        match old.operation(&op.name) {
+            None => added.push(format!("operation {}: {}", op.name, op.summary)),
+            Some(before) if op.args.len() > before.args.len() => {
+                let names: Vec<_> =
+                    op.args[before.args.len()..].iter().map(|a| a.name.as_str()).collect();
+                added.push(format!(
+                    "operation {}: new optional argument {}",
+                    op.name,
+                    names.join(", ")
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    for code in &new.errors {
+        if !old.errors.iter().any(|c| c.code == code.code) {
+            added.push(format!("error code {}", code.code));
+        }
+    }
+    for permission in &new.permissions {
+        if !old.permissions.iter().any(|p| p.name == permission.name) {
+            added.push(format!("permission {}: {}", permission.name, permission.meaning));
+        }
+    }
+    for kind in &new.kinds {
+        if !old.kinds.iter().any(|k| k.extension == kind.extension && k.engine == kind.engine) {
+            added.push(format!(".{} plugins ({})", kind.extension, kind.engine));
+        }
+    }
+    added
+}
+
+/// The changelog lines of the API between two specs, as Markdown: what was
+/// added and what breaks. Used by `api-changes` (CI) so the notes of a
+/// release are never written by hand.
+pub fn changelog(old: &Spec, new: &Spec) -> String {
+    let mut text = format!("### API {} (was {})\n", new.api.version, old.api.version);
+    let added = additions(old, new);
+    let broken = breaking_changes(old, new);
+    if added.is_empty() && broken.is_empty() {
+        text.push_str("\nNo change to the API.\n");
+    }
+    if !added.is_empty() {
+        text.push_str("\nAdded:\n");
+        for line in &added {
+            text.push_str(&format!("- {line}\n"));
+        }
+    }
+    if !broken.is_empty() {
+        text.push_str("\nBreaking:\n");
+        for line in &broken {
+            text.push_str(&format!("- {line}\n"));
+        }
+    }
+    text
 }
 
 #[cfg(test)]

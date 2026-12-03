@@ -114,7 +114,7 @@ impl App {
                     logo: false,
                     busy: false,
                     fixed: true,
-            reply: None,
+                    reply: None,
                 }))),
                 Err(e) => done(Err(e), None),
             }

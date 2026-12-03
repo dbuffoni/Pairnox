@@ -71,7 +71,11 @@ pub fn new(name: &str, rust: bool, dir: Option<String>) -> CmdResult {
             "// Lists the files of the active panel. See `pnxr run --guide`.\n\
              for f in panel.files() {\n    log(f.name);\n}\n",
         )?;
-        crate::out!("created {}: edit main.rhai, then `pnxr test {} --json`", dir.display(), dir.display());
+        crate::out!(
+            "created {}: edit main.rhai, then `pnxr test {} --json`",
+            dir.display(),
+            dir.display()
+        );
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -146,8 +150,9 @@ fn build_in(dir: &Path) -> Result<pnxr_script::plugin::Plugin, String> {
         } else if !dir.join("plugin.wasm").is_file() {
             return Err("plugin.wasm is missing and there is no Cargo.toml to build it from".into());
         }
-        let hash = pnxr_hash::hash_local_file(&dir.join("plugin.wasm"), pnxr_vfs::HashAlgorithm::Sha256)
-            .map_err(|e| e.to_string())?;
+        let hash =
+            pnxr_hash::hash_local_file(&dir.join("plugin.wasm"), pnxr_vfs::HashAlgorithm::Sha256)
+                .map_err(|e| e.to_string())?;
         write_hash(dir, &hash)?;
     }
     let plugin = pnxr_script::plugin::Plugin::load(dir).map_err(|e| e.to_string())?;
@@ -191,7 +196,10 @@ pub fn pack(dir: Option<&str>, out: Option<String>) -> CmdResult {
     }
     zip.finish().map_err(|e| e.to_string())?;
     let hash = pnxr_hash::hash_local_file(&file, pnxr_vfs::HashAlgorithm::Sha256)?;
-    fs::write(file.with_extension("zip.sha256"), format!("{hash}  {}\n", file.file_name().unwrap().to_string_lossy()))?;
+    fs::write(
+        file.with_extension("zip.sha256"),
+        format!("{hash}  {}\n", file.file_name().unwrap().to_string_lossy()),
+    )?;
     crate::out!("{}\n{hash}", file.display());
     Ok(ExitCode::SUCCESS)
 }

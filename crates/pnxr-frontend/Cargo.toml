@@ -34,13 +34,12 @@ directories.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "io-util"] }
 tokio-util.workspace = true
 pnxr-script = { workspace = true, optional = true }
+notify = { version = "8", default-features = false, features = ["macos_fsevent"], optional = true }
 
 [features]
-# Plugin commands and scripts from the panels (Alt+X). On its own, scripts
-# run in the `pnxr` program next to this one (so V8 is not linked twice);
-# with `script-engine` they run in this process, on V8.
-scripting = ["dep:pnxr-script"]
-script-engine = ["scripting"]
+# Plugin commands and scripts from the panels (Ctrl+X): they run in this
+# process, on the Rhai and WASM engines (ADR 0068).
+scripting = ["dep:pnxr-script", "dep:notify"]
 
 [dev-dependencies]
 pnxr-providers.workspace = true

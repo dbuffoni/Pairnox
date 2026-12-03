@@ -126,16 +126,28 @@ pub(crate) fn register(engine: &mut Engine, host: &Arc<Host>) {
     let max = engine.max_array_size();
     engine.register_fn("push", move |items: &mut Array, item: Dynamic| -> R<()> {
         if max > 0 && items.len() >= max {
-            return Err(EvalAltResult::ErrorDataTooLarge("Size of array".into(), rhai::Position::NONE).into());
+            return Err(EvalAltResult::ErrorDataTooLarge(
+                "Size of array".into(),
+                rhai::Position::NONE,
+            )
+            .into());
         }
         items.push(item);
         Ok(())
     });
     engine.register_fn("insert", move |items: &mut Array, at: INT, item: Dynamic| -> R<()> {
         if max > 0 && items.len() >= max {
-            return Err(EvalAltResult::ErrorDataTooLarge("Size of array".into(), rhai::Position::NONE).into());
+            return Err(EvalAltResult::ErrorDataTooLarge(
+                "Size of array".into(),
+                rhai::Position::NONE,
+            )
+            .into());
         }
-        let at = if at < 0 { items.len().saturating_sub(at.unsigned_abs() as usize) } else { (at as usize).min(items.len()) };
+        let at = if at < 0 {
+            items.len().saturating_sub(at.unsigned_abs() as usize)
+        } else {
+            (at as usize).min(items.len())
+        };
         items.insert(at, item);
         Ok(())
     });
@@ -203,5 +215,7 @@ pub(crate) fn register(engine: &mut Engine, host: &Arc<Host>) {
     let h = host.clone();
     engine.register_fn("log", move |value: Dynamic| h.print(&crate::api::show(&value)));
     let h = host.clone();
-    engine.register_fn("warn", move |value: Dynamic| h.print(&format!("warning: {}", crate::api::show(&value))));
+    engine.register_fn("warn", move |value: Dynamic| {
+        h.print(&format!("warning: {}", crate::api::show(&value)))
+    });
 }

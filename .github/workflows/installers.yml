@@ -42,11 +42,6 @@ jobs:
         with:
           cache-on-failure: true
           key: installer
-      # rust-cache can restore v8's build output without the prebuilt
-      # library its build script downloaded; make the script run again.
-      - name: Let v8 fetch its library
-        shell: bash
-        run: rm -rf target/*/build/v8-* target/*/.fingerprint/v8-* target/*/deps/libv8-* target/*/deps/v8-*
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.9.3"
@@ -59,7 +54,7 @@ jobs:
         shell: bash
         run: echo "VERSION=${GITHUB_REF_NAME//[^A-Za-z0-9._-]/-}" >> "$GITHUB_ENV"
       # Two builds: built together, Cargo would unify features and give
-      # pnxr-gui pnxr's script engine (V8) as well.
+      # pnxr-gui pnxr's other features as well.
       - name: Build pnxr and pnxr-gui
         shell: bash
         run: |
