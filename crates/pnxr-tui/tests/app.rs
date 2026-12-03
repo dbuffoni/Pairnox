@@ -5250,9 +5250,8 @@ async fn a_plugin_handler_runs_when_the_folder_changes() {
     // A change in the folder starts the handler.
     fs::write(h.path("left/new.txt"), "x").unwrap();
     let flag = h.path("left/seen.flag");
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while !flag.exists() && std::time::Instant::now() < deadline {
-        h.settle_until(|_| flag.exists()).await;
-    }
+    // The file exists a moment before its text is written.
+    let written = || fs::read_to_string(&flag).is_ok_and(|t| !t.is_empty());
+    h.settle_until(|_| written()).await;
     assert_eq!(fs::read_to_string(&flag).unwrap(), "folder-changed");
 }
