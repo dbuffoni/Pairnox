@@ -17,7 +17,7 @@ jobs:
         continue-on-error: true
         run: |
           cargo test -p pnxr-wasm --test run --no-run 2>&1 | tail -2
-          exe=$(ls target/debug/deps/run-*.exe | head -1)
+          exe=$(ls target/debug/deps/run-*.exe | head -1); $exe --list; echo "list => $?"
           for t in $($exe --list 2>/dev/null | grep ': test' | sed 's/: test//'); do
             $exe --exact "$t" --test-threads=1 >/tmp/out.txt 2>&1; echo "$t => exit $?"
           done
