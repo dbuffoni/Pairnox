@@ -5,7 +5,9 @@
 //! The functions here only change a [`Config`]; the application saves it
 //! and applies it (key map, transfer manager) afterwards.
 
-use pnxr_config::{Action, Config, KeyChord, Keymap, TerminalImages, TransferProfile};
+use pnxr_config::{
+    Action, Config, KeyChord, Keymap, StartupPlace, TerminalImages, TransferProfile,
+};
 use pnxr_index::SortKey;
 use pnxr_ops::{ConflictPolicy, VerifyMode};
 
@@ -146,6 +148,12 @@ pub enum Field {
     TerminalImages,
     /// Icons for the kinds of files.
     Icons,
+    /// What the left panel shows at startup.
+    StartupLeft,
+    /// What the right panel shows at startup.
+    StartupRight,
+    /// Where a panel goes when its place cannot be reached.
+    StartupFallback,
     /// Font family of the window.
     FontFamily,
     /// Font size of the window.
@@ -208,7 +216,7 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 33] = [
+    pub const ALL: [Field; 36] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::Editor,
@@ -222,6 +230,9 @@ impl Field {
         Field::HumanSizes,
         Field::ArrowNavigation,
         Field::Icons,
+        Field::StartupLeft,
+        Field::StartupRight,
+        Field::StartupFallback,
         Field::AutoParallelism,
         Field::Profile,
         Field::KeepStats,
@@ -252,6 +263,7 @@ impl Field {
             ShowHidden | HideDsStore | Sort | Descending | HumanSizes | ArrowNavigation | Icons => {
                 "Panels"
             }
+            StartupLeft | StartupRight | StartupFallback => "Startup",
             GitStatus | GitExecutable => "Git",
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
             | VerifyRemoteFast | Conflict | BandwidthLimit | Retries | TrashInstant => "Transfers",
@@ -314,6 +326,14 @@ impl Field {
             Icons => (
                 "Draw a small icon for the kind of each file.",
                 "Outline icons for folders, pictures, archives, code... Default: yes.",
+            ),
+            StartupLeft | StartupRight => (
+                "What this panel shows when Pairnox starts.",
+                "Left and Right choose: the folder Pairnox is started from (default), the last location this panel had when Pairnox was closed, or one of your bookmarks. A place given on the command line wins. A bookmark that is a startup place cannot be removed until you change this. If the place cannot be reached, the panel goes to its parent folder when the folder is gone, else to the fallback below.",
+            ),
+            StartupFallback => (
+                "Where a panel goes when its place is out of reach.",
+                "A folder or a URI; empty: the home folder. Used at startup, when a bookmark is opened and when the folder a panel shows disappears (the parent folder is tried first when only the folder is gone). If this place cannot be reached either, the home folder and then the start folder follow.",
             ),
             ParallelJobs => (
                 "How many transfers run at the same time.",
@@ -414,6 +434,9 @@ impl Field {
             GitStatus => "Git marks and branch in repositories",
             GitExecutable => "Git program (empty: git)",
             Icons => "Icons for the kinds of files",
+            StartupLeft => "Left panel at startup",
+            StartupRight => "Right panel at startup",
+            StartupFallback => "Fallback place (empty: home)",
             ParallelJobs => "Jobs at the same time (1: one after the other)",
             ParallelFiles => "Files at the same time when Parallelism is fixed",
             AutoParallelism => "Parallelism of transfers",
@@ -443,10 +466,9 @@ impl Field {
             ConfirmDelete | UseTrash | ShowHidden | HideDsStore | Descending | HumanSizes
             | ArrowNavigation | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast
             | KeepStats => FieldKind::Toggle,
-            Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages => {
-                FieldKind::Choice
-            }
-            Terminal | GitExecutable => FieldKind::Text,
+            Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages | StartupLeft
+            | StartupRight => FieldKind::Choice,
+            Terminal | GitExecutable | StartupFallback => FieldKind::Text,
             Editor | GuiEditor | TerminalEditor => FieldKind::Editor,
             FontFamily | FixedFontFamily => FieldKind::Font,
             FontSize => FieldKind::Number(0, 48),
@@ -481,6 +503,9 @@ impl Field {
             GitStatus => on(p.git_status),
             GitExecutable => config.git.executable.clone(),
             Icons => on(p.icons),
+            StartupLeft => startup_name(config, &config.startup.left),
+            StartupRight => startup_name(config, &config.startup.right),
+            StartupFallback => config.startup.fallback.clone(),
             ParallelJobs => t.parallel_jobs.to_string(),
             ParallelFiles => t.parallel_files.to_string(),
             AutoParallelism => if t.auto_parallelism { "automatic" } else { "fixed" }.to_owned(),
@@ -522,6 +547,17 @@ impl Field {
             Profile => t.profile = cycle(&PROFILES, t.profile, delta),
             VerifyRemoteFast => t.verify_remote_fast ^= true,
             Icons => p.icons ^= true,
+            StartupLeft | StartupRight => {
+                let options = startup_options(&config.bookmarks);
+                let place = if self == StartupLeft {
+                    &mut config.startup.left
+                } else {
+                    &mut config.startup.right
+                };
+                let at = options.iter().position(|o| o == place).unwrap_or(0) as i64;
+                let step = if delta < 0 { -1 } else { 1 };
+                *place = options[(at + step).rem_euclid(options.len() as i64) as usize].clone();
+            }
             Wrap => v.wrap ^= true,
             QuickActualSize => v.quick_actual_size ^= true,
             Sort => p.sort = cycle(&SORTS, p.sort, delta),
@@ -529,7 +565,7 @@ impl Field {
             Conflict => t.conflict = cycle(&CONFLICTS, t.conflict, delta),
             TerminalImages => v.terminal_images = cycle(&IMAGES, v.terminal_images, delta),
             Editor | GuiEditor | TerminalEditor | Terminal | GitExecutable | FontFamily
-            | FixedFontFamily => {}
+            | FixedFontFamily | StartupFallback => {}
             _ => {
                 let current: u64 = self.value(config).parse().unwrap_or(0);
                 let next = current.saturating_add_signed(delta);
@@ -566,6 +602,7 @@ impl Field {
             Field::TerminalEditor => config.general.terminal_editor = text.to_owned(),
             Field::Terminal => config.general.terminal = text.to_owned(),
             Field::GitExecutable => config.git.executable = text.to_owned(),
+            Field::StartupFallback => config.startup.fallback = text.to_owned(),
             Field::FontFamily => config.appearance.font_family = text.to_owned(),
             Field::FixedFontFamily => config.appearance.fixed_font_family = text.to_owned(),
             _ => {}
@@ -577,6 +614,11 @@ impl Field {
     pub fn reset(self, config: &mut Config) {
         let defaults = Config::default();
         let value = self.value(&defaults);
+        match self {
+            Field::StartupLeft => return config.startup.left = defaults.startup.left,
+            Field::StartupRight => return config.startup.right = defaults.startup.right,
+            _ => {}
+        }
         match self.kind() {
             FieldKind::Number(..) | FieldKind::Text | FieldKind::Font | FieldKind::Editor => {
                 let _ = self.set(config, &value);
@@ -591,6 +633,26 @@ impl Field {
                 }
             }
         }
+    }
+}
+
+/// The places a panel can start on: the current folder, the last location,
+/// then each bookmark.
+fn startup_options(bookmarks: &[pnxr_config::Bookmark]) -> Vec<StartupPlace> {
+    let mut options = vec![StartupPlace::Current, StartupPlace::Last];
+    options.extend(bookmarks.iter().map(|b| StartupPlace::Bookmark(b.name.clone())));
+    options
+}
+
+/// A startup place as shown on the settings screen.
+fn startup_name(config: &Config, place: &StartupPlace) -> String {
+    match place {
+        StartupPlace::Current => "current folder".to_owned(),
+        StartupPlace::Last => "last location".to_owned(),
+        StartupPlace::Bookmark(name) if config.bookmarks.iter().any(|b| b.name == *name) => {
+            format!("bookmark {name}")
+        }
+        StartupPlace::Bookmark(name) => format!("bookmark {name} (not found)"),
     }
 }
 

@@ -259,6 +259,33 @@ impl App {
         }
     }
 
+    /// Writes the folders of the two panels for the next start, when they
+    /// changed (the visible tab of each side; a folder that could not be
+    /// listed is not kept).
+    pub(super) fn remember_locations(&mut self) {
+        let now = [SideId::Left, SideId::Right].map(|side| {
+            let panel = self.workspace.side(side).panel();
+            (panel.error().is_none() && !panel.is_loading()).then(|| panel.location().to_string())
+        });
+        for (index, place) in now.iter().enumerate() {
+            if place.is_none() {
+                continue;
+            }
+            if self.saved_last[index] != *place {
+                self.saved_last[index] = place.clone();
+            }
+        }
+        if self.saved_last == self.written_last {
+            return;
+        }
+        self.written_last = self.saved_last.clone();
+        let text = |place: &Option<String>| place.clone().unwrap_or_default();
+        let _ = self
+            .context
+            .paths
+            .save_last_locations(&text(&self.saved_last[0]), &text(&self.saved_last[1]));
+    }
+
     /// Opens the bookmarks list: bookmarks first, then the recent folders;
     /// typing narrows both.
     pub(super) fn open_bookmarks(&mut self) {
@@ -360,6 +387,10 @@ impl App {
                 let ChoosePurpose::Bookmarks(rows) = &dialog.purpose else { return None };
                 if let Some(JumpRow::Bookmark(index)) = rows.get(dialog.cursor) {
                     let name = self.context.config.bookmarks[*index].name.clone();
+                    if !self.context.config.startup.panels_using(&name).is_empty() {
+                        self.refuse_bookmark_removal(*index);
+                        return Some(false);
+                    }
                     self.overlay = Some(super::forget_question(
                         Forget::Bookmark(*index),
                         format!("Remove the bookmark \"{name}\"?"),

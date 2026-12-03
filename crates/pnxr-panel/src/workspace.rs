@@ -3,7 +3,7 @@
 use pnxr_index::SortSpec;
 use pnxr_vfs::VfsPath;
 
-use crate::panel::{Listing, LoadRequest, Panel};
+use crate::panel::{Listing, LoadRequest, Panel, Recovered};
 
 /// Left or right half of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -111,7 +111,8 @@ impl Workspace {
     ) -> (Self, [(SideId, LoadRequest); 2]) {
         let mut left = Panel::new(left, sort, show_hidden);
         let mut right = Panel::new(right, sort, show_hidden);
-        let requests = [(SideId::Left, left.reload()), (SideId::Right, right.reload())];
+        let requests =
+            [(SideId::Left, left.first_listing()), (SideId::Right, right.first_listing())];
         (
             Workspace { left: Side::new(left), right: Side::new(right), active: SideId::Left },
             requests,
@@ -175,6 +176,18 @@ impl Workspace {
     /// same side of the screen.
     pub fn swap_sides(&mut self) {
         std::mem::swap(&mut self.left, &mut self.right);
+    }
+
+    /// The panels (any side, any tab) whose last listing failed in a way
+    /// that moves them: for each, the request for the place to try next
+    /// (see [`Panel::take_recovery`]).
+    pub fn recover(&mut self, fallbacks: &[VfsPath]) -> Vec<(LoadRequest, Recovered)> {
+        self.left
+            .tabs
+            .iter_mut()
+            .chain(self.right.tabs.iter_mut())
+            .filter_map(|panel| panel.take_recovery(fallbacks))
+            .collect()
     }
 
     /// Hands a listing to whichever panel (any side, any tab) asked for it.

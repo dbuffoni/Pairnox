@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.10 (in progress)
+
+- **Where the panels start** (ADR 0071). New *Startup* section in the settings: for
+  each panel, the folder Pairnox is started from (as before, still the default),
+  the *last location* the panel had when Pairnox was closed, or one of your
+  *bookmarks* (by name); and a *fallback place* (empty: the home folder). A place
+  given on the command line always wins. The last locations are kept in the data
+  folder (`last-locations`), not in the settings file.
+- **A place that cannot be reached no longer leaves an empty panel.** At startup, when
+  a bookmark is opened and when the folder a panel shows disappears while Pairnox
+  runs, a folder that is gone sends the panel to its nearest parent that exists
+  (the cursor on the way down); a place that does not answer (offline, no
+  permission, no answer in 5 s) sends it to the fallback place, then home, then
+  the start folder. The status line says what happened. Folders typed by hand
+  keep the old behaviour (the error shows, the panel stays).
+- **A bookmark that a panel starts on cannot be removed.** Delete in the bookmarks list
+  explains why and offers the settings, where the startup place is changed.
+
 ## 0.8.9 (in progress)
 
 - **Release with the fixes of 0.8.8** (its tag was typed wrong). The program, About

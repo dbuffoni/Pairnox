@@ -9,9 +9,51 @@ impl App {
         let registry = self.context.registry.clone();
         let events = self.events.clone();
         tokio::spawn(async move {
-            let listing = pnxr_panel::load(&registry, request).await;
+            let (id, path, branch, timeout) =
+                (request.id, request.path.clone(), request.branch, request.timeout);
+            let listing = match timeout {
+                Some(limit) => {
+                    match tokio::time::timeout(limit, pnxr_panel::load(&registry, request)).await {
+                        Ok(listing) => listing,
+                        Err(_) => pnxr_panel::Listing {
+                            id,
+                            path,
+                            branch,
+                            truncated: false,
+                            result: Err(pnxr_vfs::VfsError::Other(format!(
+                                "no answer within {} s",
+                                limit.as_secs()
+                            ))),
+                        },
+                    }
+                }
+                None => pnxr_panel::load(&registry, request).await,
+            };
             let _ = events.send(AppEvent::Listing(listing));
         });
+    }
+
+    /// Sends the panels whose place could not be listed to the parent folder
+    /// (when the folder is gone) or to the fallback places, and says so.
+    fn recover_panels(&mut self) {
+        let here = std::env::current_dir()
+            .ok()
+            .and_then(|dir| VfsPath::from_local(dir).ok())
+            .unwrap_or_else(|| self.workspace.active().location().clone());
+        let chain = crate::startup::fallback_chain(&self.context.config, &here);
+        let mut notes = Vec::new();
+        for (request, moved) in self.workspace.recover(&chain) {
+            let (from, to) = (display_location(&moved.from), display_location(&moved.to));
+            notes.push(if moved.gone {
+                format!("{from} is gone, showing {to}")
+            } else {
+                format!("{from} cannot be reached, showing {to}")
+            });
+            self.load(request);
+        }
+        if let Some(note) = notes.pop() {
+            self.set_status(note);
+        }
     }
 
     pub(super) fn load_opt(&self, request: Option<LoadRequest>) {
@@ -176,6 +218,7 @@ impl App {
                         }
                     }
                     self.record_visits(&listed);
+                    self.remember_locations();
                     // The marks of an earlier look at this folder are gone
                     // at once; git is asked again.
                     for side in [SideId::Left, SideId::Right] {
@@ -187,7 +230,10 @@ impl App {
                     self.refresh_folder_text(&listed);
                     self.refresh_plugin_columns(&listed);
                     self.release_archives();
-                    if let Some(error) = self.workspace.active().error() {
+                    // A panel that is on its way to another place says so below.
+                    if let Some(error) = self.workspace.active().error()
+                        && !self.workspace.active().is_loading()
+                    {
                         let mut error = error.to_owned();
                         if pnxr_ops::is_connection_error(&error) {
                             // The next listing opens the connection again.
@@ -203,6 +249,7 @@ impl App {
                     if let Some(error) = failed {
                         self.offer_install_for(&listed, &error);
                     }
+                    self.recover_panels();
                     self.update_quick_view();
                 }
             }

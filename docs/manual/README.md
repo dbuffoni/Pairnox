@@ -946,6 +946,34 @@ starts. `pnxr desktop remove` takes it away. From the AppImage:
 
 ![Bookmarks](images/bookmarks.png)
 
+### Where the panels start
+
+By default both panels open on the folder Pairnox was started from. In the
+settings (**Ctrl+,**, section *Startup*) each panel can start on its **last
+location** (the folder it showed when you closed Pairnox, kept in the data
+folder) or on one of your **bookmarks**; a place given on the command line
+always wins. Only the visible tab of each side is remembered.
+
+When a place cannot be reached, the panel does not stay empty:
+
+1. A folder that is **gone** (deleted, or no longer a folder) while its place
+   answers: the panel goes to the nearest parent folder that exists, with the
+   cursor on the way down. This also happens while Pairnox runs, when the folder
+   a panel shows disappears.
+2. A place that **does not answer** (a server that is off, no permission, no
+   answer in 5 seconds): the panel goes to the *fallback place* of the settings
+   (empty: your home folder), then home, then the folder Pairnox started in.
+
+The status line says what happened. This applies at startup, when you open a
+bookmark and when the folder shown disappears; a folder you type yourself that
+does not exist still shows the error and the panel stays where it was.
+
+A bookmark that a panel starts on **cannot be removed**: Delete in the
+bookmarks list says so and offers to open the settings, where you choose
+another startup place first. A connection that asks for its password every time
+is not opened at startup (the panel goes to the fallback); open it from the
+drive list.
+
 ### Recent folders
 
 Every folder you open is remembered, local or remote. The bookmarks list
@@ -1153,6 +1181,9 @@ with a dot.
   - General: confirm before deleting, use the recycle bin, the editor.
   - Panels: hidden files, sort order, human-readable sizes, ← and → to move
     between folders, git marks, icons for the kinds of files.
+  - Startup: what each panel shows when Pairnox starts (the folder it is
+    started from, the last location, or a bookmark; ← → go through them) and the
+    fallback place (see [Where the panels start](#where-the-panels-start)).
   - Transfers: jobs at the same time (1 runs them one after the other, in
     priority order), files at the same time in a job, the check after
     copying, what to do when a file exists, the bandwidth limit, retries, and how

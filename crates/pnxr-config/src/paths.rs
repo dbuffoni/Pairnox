@@ -106,6 +106,28 @@ impl AppPaths {
         std::fs::write(self.window_file(), format!("{width}x{height}\n"))
     }
 
+    /// Where the panels were when the program was last used: the left
+    /// folder on the first line, the right one on the second (URIs).
+    pub fn last_locations_file(&self) -> PathBuf {
+        self.data_dir.join("last-locations")
+    }
+
+    /// The remembered folders of the left and the right panel.
+    pub fn load_last_locations(&self) -> [Option<String>; 2] {
+        let text = std::fs::read_to_string(self.last_locations_file()).unwrap_or_default();
+        let mut lines = text.lines().map(|l| Some(l.trim().to_owned()).filter(|l| !l.is_empty()));
+        [lines.next().flatten(), lines.next().flatten()]
+    }
+
+    /// Remembers the folders of the left and the right panel for the next
+    /// start. A line with a line break in it cannot be kept and is dropped.
+    pub fn save_last_locations(&self, left: &str, right: &str) -> std::io::Result<()> {
+        let clean =
+            |text: &str| if text.contains(['\n', '\r']) { String::new() } else { text.to_owned() };
+        std::fs::create_dir_all(&self.data_dir)?;
+        std::fs::write(self.last_locations_file(), format!("{}\n{}\n", clean(left), clean(right)))
+    }
+
     /// What worked on each server (level and limit of files at once).
     pub fn stats_file(&self) -> PathBuf {
         self.data_dir.join("connection-stats.json")
@@ -120,6 +142,21 @@ impl AppPaths {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_locations_are_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::in_dir(dir.path());
+        assert_eq!(paths.load_last_locations(), [None, None]);
+        paths.save_last_locations("file:///a", "sftp://host/b").unwrap();
+        assert_eq!(
+            paths.load_last_locations(),
+            [Some("file:///a".to_owned()), Some("sftp://host/b".to_owned())]
+        );
+        // A side that cannot be kept stays empty; the other one is not lost.
+        paths.save_last_locations("bad\nline", "file:///c").unwrap();
+        assert_eq!(paths.load_last_locations(), [None, Some("file:///c".to_owned())]);
+    }
 
     #[test]
     fn the_window_size_is_remembered() {
