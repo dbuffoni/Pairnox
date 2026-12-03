@@ -258,6 +258,10 @@ pub struct TransferSettings {
     /// internet" flag (`com.apple.quarantine`). Other extended attributes
     /// are always copied.
     pub strip_quarantine: bool,
+    /// Deleting to the trash goes through the queue like any job. Fewer
+    /// items than this start at once, without waiting for a free slot
+    /// behind big copies (0 = always wait in the queue).
+    pub trash_instant_below: usize,
 }
 
 impl Default for TransferSettings {
@@ -274,6 +278,7 @@ impl Default for TransferSettings {
             bandwidth_limit_kib: 0,
             retries: 3,
             strip_quarantine: false,
+            trash_instant_below: 20,
         }
     }
 }

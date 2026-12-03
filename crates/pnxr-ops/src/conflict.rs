@@ -166,6 +166,28 @@ mod tests {
     use pnxr_vfs::EntryKind;
     use std::time::{Duration, UNIX_EPOCH};
 
+    #[test]
+    fn a_script_can_only_be_more_cautious_than_the_user() {
+        use ConflictPolicy::*;
+        // The user's setting first, what the script asked for second.
+        assert_eq!(Ask.at_most_as_destructive_as(Overwrite), Ask);
+        assert_eq!(Skip.at_most_as_destructive_as(Overwrite), Skip);
+        assert_eq!(Overwrite.at_most_as_destructive_as(Fail), Fail);
+        assert_eq!(Overwrite.at_most_as_destructive_as(Skip), Skip);
+        assert_eq!(Fail.at_most_as_destructive_as(Overwrite), Fail);
+        assert_eq!(KeepBoth.at_most_as_destructive_as(KeepBoth), KeepBoth);
+        for a in [Fail, Skip, Ask, KeepBoth, OverwriteIfDifferentSize, OverwriteIfNewer, Overwrite]
+        {
+            for b in
+                [Fail, Skip, Ask, KeepBoth, OverwriteIfDifferentSize, OverwriteIfNewer, Overwrite]
+            {
+                let chosen = a.at_most_as_destructive_as(b);
+                assert!(chosen.destructiveness() <= a.destructiveness());
+                assert!(chosen.destructiveness() <= b.destructiveness());
+            }
+        }
+    }
+
     fn conflict(src_age: Option<u64>, dst_age: Option<u64>, sizes: (u64, u64)) -> Conflict {
         let entry = |age: Option<u64>, size| {
             let mut e = Entry::new("f.txt", EntryKind::File).with_size(size);

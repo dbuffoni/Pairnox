@@ -1233,17 +1233,13 @@ fn active_jobs(jobs: &[JobInfo], app: &App) -> Option<Active> {
     let running: Vec<&&JobInfo> = active.iter().filter(|j| j.state == JobState::Running).collect();
     let mut kinds = active.iter().map(|j| j.spec.kind);
     let verb = match kinds.next() {
-        Some(first) if kinds.all(|k| k == first) => match first {
-            JobKind::Copy => "Copying",
-            JobKind::Move => "Moving",
-            JobKind::Delete => "Deleting",
-        },
+        Some(first) if kinds.all(|k| k == first) => first.doing(),
         Some(_) => "Transfers",
         None => "Paused",
     };
     let levels: Vec<usize> = running
         .iter()
-        .filter(|j| j.spec.kind != JobKind::Delete)
+        .filter(|j| !matches!(j.spec.kind, JobKind::Delete | JobKind::Pack))
         .filter_map(|j| app.manager.job_parallelism(j.id).ok())
         .collect();
     Some(Active {

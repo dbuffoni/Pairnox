@@ -1,10 +1,11 @@
 //! Advanced pack (one form: path, format, level, password) and the password
 //! of encrypted archives.
 
-use pnxr_archive::{ArchiveFormat, Compression, PackOptions};
+use pnxr_archive::{ArchiveFormat, Compression};
+use pnxr_transfer::{JobKind, JobSpec};
 use pnxr_vfs::VfsPath;
 
-use super::{App, MessageDialog, done, resolve_location};
+use super::{App, MessageDialog, resolve_location};
 use crate::dialogs::{FormDialog, FormPurpose, InputDialog, InputPurpose, Overlay};
 use crate::form::{Control, Form, FormEvent};
 use crate::input::KeyPress;
@@ -167,18 +168,33 @@ impl App {
             }
         };
         let level = form.control("level").and_then(|c| LEVELS.get(c.index)).map_or(6, |&(_, n)| n);
-        let mut options = PackOptions::new(format);
-        options.level = level;
-        options.password = (!password.is_empty()).then_some(password);
-        let name = output.file_name().unwrap_or_default().to_owned();
-        let registry = self.context.registry.clone();
-        let paths = paths.to_vec();
-        self.set_status(format!("Packing {name}…"));
-        self.spawn_task(async move {
-            let result = pnxr_archive::pack(&registry, &paths, &output, options).await;
-            done(result.map(|count| format!("Packed {count} entries into {name}")), None)
-        });
+        self.submit_pack(paths.to_vec(), output, format, level, (!password.is_empty()).then_some(password));
         true
+    }
+
+    /// Queues the packing of `paths` into the archive `output`.
+    pub(super) fn submit_pack(
+        &mut self,
+        paths: Vec<VfsPath>,
+        output: VfsPath,
+        format: ArchiveFormat,
+        level: u32,
+        password: Option<String>,
+    ) {
+        let options = self.context.job_options_to(None, Some(&output));
+        let spec = JobSpec {
+            pack: Some(pnxr_transfer::PackSpec { format, level, encrypted: password.is_some() }),
+            ..JobSpec::new(JobKind::Pack, paths, Some(output), options)
+        };
+        let title = spec.title();
+        match self.manager.submit_with_password(spec, password) {
+            Ok(_) => {
+                self.set_status(format!("Queued: {title}"));
+                self.workspace.active_mut().clear_selection();
+            }
+            Err(e) => self.set_error(e.to_string()),
+        }
+        self.refresh_jobs();
     }
 
     /// The password of an encrypted archive.

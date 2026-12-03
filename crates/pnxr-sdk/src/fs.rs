@@ -128,6 +128,17 @@ pub fn delete(paths: &[&str], trash: bool) -> Result<()> {
     call("pnxr-op/delete", json!([paths, { "trash": trash }])).map(drop)
 }
 
+/// What a job did, the same for every kind of job.
+pub type JobReport = CopyReport;
+
+/// Runs a job of the queue by its kind (`copy`, `move`, `delete`, `pack` or
+/// `unpack`) and waits for it. `args` is a map with `sources`, `destination`,
+/// `conflict`, `trash`, `format`, `level` and `password`, as the API
+/// documents.
+pub fn job(kind: &str, args: &Value) -> Result<JobReport> {
+    Ok(serde_json::from_value(call("pnxr-op/job", json!([kind, args]))?)?)
+}
+
 /// What `fetch` answers.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Response {

@@ -314,6 +314,14 @@ returns = "void"
 since = 2
 
 [[operation]]
+name = "job"
+summary = "Runs a job of the queue by its kind (copy, move, delete, pack or unpack) and waits for it; it shows in the jobs window and returns what it did. The arguments are a map: sources, destination, conflict (never less cautious than the user's setting), trash, format, level and password (pack and protected archives)."
+access = "write"
+args = [{ name = "kind", type = "string" }, { name = "args", type = "JobArgs" }]
+returns = "JobReport"
+since = 2
+
+[[operation]]
 name = "fetch"
 summary = "Fetches a web address (GET by default) from a host listed in permissions.network; returns the status, headers and text."
 access = "network"

@@ -22,7 +22,8 @@ pub mod ui;
 use std::time::Duration;
 
 pub use host::{
-    CopyReport, EntryInfo, Host, HostError, HostOptions, ImageInfo, Invocation, JobKind, Jobs,
+    CopyReport, EntryInfo, Host, HostError, HostOptions, ImageInfo, Invocation, JobKind, JobReport,
+    JobRequest, Jobs,
     Output, READ_TEXT_LIMIT, RunReport, StopSignal, basename, conflict_policy, dirname, display,
     error_code, join,
 };

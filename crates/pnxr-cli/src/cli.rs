@@ -306,6 +306,10 @@ pub struct PackArgs {
     /// Compression level 1 (fast) to 9 (small).
     #[arg(short, long, default_value_t = 6)]
     pub level: u32,
+    /// Add to the background queue and return immediately (run it with
+    /// `pnxr jobs run`). Not with a password: it is never written to the queue.
+    #[arg(long)]
+    pub queue: bool,
 }
 
 #[derive(Debug, Args)]
@@ -317,6 +321,10 @@ pub struct UnpackArgs {
     /// What to do when a file exists.
     #[arg(long, value_enum)]
     pub conflict: Option<ConflictArg>,
+    /// Add to the background queue and return immediately (run it with
+    /// `pnxr jobs run`).
+    #[arg(long)]
+    pub queue: bool,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]

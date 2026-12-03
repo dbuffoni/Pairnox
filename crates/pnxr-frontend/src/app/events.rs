@@ -145,8 +145,8 @@ impl App {
                 self.plugin_handler_done(dir, title, lines, error)
             }
             AppEvent::PluginAsk { request, reply } => self.plugin_asked(request, reply),
-            AppEvent::PluginJob { kind, sources, destination, reply } => {
-                self.plugin_job(kind, sources, destination, reply)
+            AppEvent::PluginJob { spec, password, reply } => {
+                self.plugin_job(spec, password, reply)
             }
             AppEvent::PluginSay(reply, request) => self.plugin_said(reply, request),
             AppEvent::PluginCells(cells) => self.set_plugin_cells(*cells),

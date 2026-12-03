@@ -150,6 +150,10 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
             host.delete(&texts(args, 0, "paths")?, option_flag(args, 1, "trash"))?;
             Ok(Value::Null)
         }
+        "job" => to_value(&host.job(
+            &text(args, 0, "kind")?,
+            args.get(1).ok_or_else(|| invalid("the job needs its arguments"))?,
+        )?),
         "fetch" => host.fetch(&text(args, 0, "url")?, args.get(1).unwrap_or(&Value::Null)),
         "store_get" => host.store_get(&text(args, 0, "key")?),
         "store_set" => {

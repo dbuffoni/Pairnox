@@ -92,35 +92,25 @@ impl AppJobs {
 impl pnxr_script::Jobs for AppJobs {
     fn run(
         &self,
-        kind: pnxr_script::JobKind,
-        sources: Vec<pnxr_vfs::VfsPath>,
-        destination: Option<pnxr_vfs::VfsPath>,
-        _trash: bool,
-    ) -> Result<pnxr_script::CopyReport, pnxr_script::HostError> {
-        use pnxr_script::{HostError, JobKind as Kind};
+        request: pnxr_script::JobRequest,
+    ) -> Result<pnxr_script::JobReport, pnxr_script::HostError> {
+        use pnxr_script::HostError;
         let (sender, receiver) = std::sync::mpsc::channel();
-        let count = sources.len();
-        let job = match kind {
-            Kind::Copy => pnxr_transfer::JobKind::Copy,
-            Kind::Move => pnxr_transfer::JobKind::Move,
-            Kind::Delete => pnxr_transfer::JobKind::Delete,
-        };
         self.events
             .send(AppEvent::PluginJob {
-                kind: job,
-                sources,
-                destination,
+                spec: request.spec(),
+                password: request.password.clone(),
                 reply: PluginReply::new(sender),
             })
             .map_err(|_| HostError::new("Cancelled", "the program is closing"))?;
         let answer = receiver.recv().map_err(|_| HostError::new("Cancelled", "no answer"))?;
-        match answer.as_str() {
-            Some("Completed") => Ok(pnxr_script::CopyReport {
-                done: count,
-                skipped: 0,
-                failed: Vec::new(),
-                bytes: 0,
-            }),
+        let state = answer["state"].as_str();
+        match state {
+            Some("Completed") | Some("Failed") => {
+                let report: pnxr_transfer::JobReport =
+                    serde_json::from_value(answer["report"].clone()).unwrap_or_default();
+                Ok(report.into())
+            }
             Some("Cancelled") | None => {
                 Err(HostError::new("Cancelled", "the job was cancelled in the jobs window"))
             }
@@ -134,24 +124,33 @@ impl pnxr_script::Jobs for AppJobs {
 
 impl App {
     /// A job of a script: it joins the queue, and the script waits for it.
+    /// The script may only be more cautious than the user's conflict
+    /// setting, never less: of the two policies the less destructive runs.
     pub(super) fn plugin_job(
         &mut self,
-        kind: pnxr_transfer::JobKind,
-        sources: Vec<pnxr_vfs::VfsPath>,
-        destination: Option<pnxr_vfs::VfsPath>,
+        mut spec: pnxr_transfer::JobSpec,
+        password: Option<String>,
         reply: PluginReply,
     ) {
-        let options = self.context.job_options_to(None, destination.as_ref());
-        let spec = pnxr_transfer::JobSpec { kind, sources, destination, options, priority: 0 };
+        let user = self.context.config.transfers.conflict;
+        let options = self.context.job_options_to(None, spec.destination.as_ref());
+        spec.options = pnxr_transfer::JobOptions {
+            conflict: user.at_most_as_destructive_as(spec.options.conflict),
+            trash: spec.options.trash,
+            ..options
+        };
+        spec.immediate = spec.immediate
+            && spec.options.trash
+            && spec.sources.len() < self.context.config.transfers.trash_instant_below;
         let title = spec.title();
-        match self.manager.submit(spec) {
+        match self.manager.submit_with_password(spec, password) {
             Ok(id) => {
                 self.set_status(format!("Queued: {title}"));
                 self.plugin_jobs.insert(id, reply);
             }
             Err(e) => {
                 self.set_error(e.to_string());
-                reply.send(Value::String("Failed".into()));
+                reply.send(serde_json::json!({ "state": "Failed" }));
             }
         }
         self.refresh_jobs();
@@ -160,7 +159,8 @@ impl App {
     /// A job ended: the script that queued it goes on.
     pub(super) fn plugin_job_ended(&mut self, id: pnxr_transfer::JobId, state: &str) {
         if let Some(reply) = self.plugin_jobs.remove(&id) {
-            reply.send(Value::String(state.to_owned()));
+            let report = self.manager.report(id).unwrap_or_default();
+            reply.send(serde_json::json!({ "state": state, "report": report }));
         }
     }
 

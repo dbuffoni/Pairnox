@@ -4084,10 +4084,12 @@ version = "0.7.2"
 dependencies = [
  "image",
  "pnxr-api",
+ "pnxr-archive",
  "pnxr-config",
  "pnxr-ops",
  "pnxr-picture",
  "pnxr-providers",
+ "pnxr-transfer",
  "pnxr-vfs",
  "reqwest",
  "rustls",

@@ -76,11 +76,11 @@ pub async fn copy_or_move(context: &AppContext, args: TransferArgs, is_move: boo
 
     if args.queue {
         let manager = context.transfer_manager()?;
-        let spec = JobSpec {
-            kind: if is_move { JobKind::Move } else { JobKind::Copy },
-            sources: paths,
-            destination: Some(destination),
-            options: JobOptions {
+        let spec = JobSpec::new(
+            if is_move { JobKind::Move } else { JobKind::Copy },
+            paths,
+            Some(destination),
+            JobOptions {
                 conflict: if conflict == ConflictPolicy::Ask {
                     ConflictPolicy::Skip
                 } else {
@@ -93,9 +93,9 @@ pub async fn copy_or_move(context: &AppContext, args: TransferArgs, is_move: boo
                 auto_parallelism: args.parallel.is_none() && settings.auto_parallelism,
                 retry: RetryPolicy { attempts: settings.retries, ..Default::default() },
                 bandwidth_limit: limit,
+                trash: false,
             },
-            priority: 0,
-        };
+        );
         let title = spec.title();
         let id = manager.submit(spec)?;
         crate::out!("queued {id}: {title}");
