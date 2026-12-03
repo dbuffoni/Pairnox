@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.8.8 (in progress)
+## 0.8.9 (in progress)
+
+- **Release with the fixes of 0.8.8** (its tag was typed wrong). The program, About
+  and the artifacts say 0.8.9.
+- CI runs `scripts/qt-screenshots.sh` (a QML warning fails it) and attaches the
+  pictures as the `qt-screenshots` artifact, so the visual check before a release
+  is repeatable.
+- The Plugins dialog keeps the height of its longest list instead of a share of
+  the window, and its name and version columns have a wider gap.
+
+## 0.8.8 (not released, see 0.8.9)
 
 - **0.8.7 was never released** (its tag was made on the wrong commit); 0.8.8 is the
   first release with everything below. The program, About and the artifacts say
