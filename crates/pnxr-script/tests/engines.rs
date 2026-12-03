@@ -149,7 +149,10 @@ fn cases() -> Vec<Case> {
                     ("confirm", json!(["sure?"])),
                     ("prompt", json!(["name?", { "initial": "x" }])),
                     ("pick", json!(["kind", ["a", "b"]])),
-                    ("form", json!([{ "title": "T", "fields": [{ "name": "n", "type": "text", "label": "N", "value": "1" }] }])),
+                    (
+                        "form",
+                        json!([{ "title": "T", "fields": [{ "name": "n", "type": "text", "label": "N", "value": "1" }] }]),
+                    ),
                     ("progress", json!([1, 2, "half"])),
                     ("status", json!(["working"])),
                     ("set_clipboard", json!(["copied"])),
@@ -174,17 +177,31 @@ fn cases() -> Vec<Case> {
         ),
         // The error codes: the same code from both engines.
         failing(
-            case("NotFound", vec![("read_text", json!(["missing.txt"]))], r#"read_text("missing.txt");"#),
+            case(
+                "NotFound",
+                vec![("read_text", json!(["missing.txt"]))],
+                r#"read_text("missing.txt");"#,
+            ),
             "NotFound",
         ),
         failing(
-            case("PermissionDenied", vec![("read_text", json!(["/etc/hostname"]))], r#"read_text("/etc/hostname");"#),
+            case(
+                "PermissionDenied",
+                vec![("read_text", json!(["/etc/hostname"]))],
+                r#"read_text("/etc/hostname");"#,
+            ),
             "PermissionDenied",
         ),
         failing(case("Conflict", vec![("mkdir", json!(["d"]))], r#"mkdir("d");"#), "Conflict"),
-        failing(case("WrongKind", vec![("list", json!(["a.txt"]))], r#"list("a.txt");"#), "WrongKind"),
+        failing(
+            case("WrongKind", vec![("list", json!(["a.txt"]))], r#"list("a.txt");"#),
+            "WrongKind",
+        ),
         with(
-            failing(case("Unsupported", vec![("confirm", json!(["?"]))], r#"confirm("?");"#), "Unsupported"),
+            failing(
+                case("Unsupported", vec![("confirm", json!(["?"]))], r#"confirm("?");"#),
+                "Unsupported",
+            ),
             Setup::NoDialogs,
         ),
         failing(
@@ -196,7 +213,10 @@ fn cases() -> Vec<Case> {
             "InvalidArgument",
         ),
         with(
-            failing(case("Cancelled", vec![("confirm", json!(["?"]))], r#"confirm("?");"#), "Cancelled"),
+            failing(
+                case("Cancelled", vec![("confirm", json!(["?"]))], r#"confirm("?");"#),
+                "Cancelled",
+            ),
             Setup::DialogsCancel,
         ),
         with(
@@ -355,12 +375,7 @@ async fn run(case: &Case, engine: Engine) -> Outcome {
     let mut files = BTreeMap::new();
     tree(&root, &root, &mut files);
     let printed = printed.lock().unwrap().clone();
-    Outcome {
-        files,
-        printed,
-        asked: scripted.asked(),
-        error: result.err().map(|e| e.to_string()),
-    }
+    Outcome { files, printed, asked: scripted.asked(), error: result.err().map(|e| e.to_string()) }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -101,7 +101,9 @@ impl Permissions {
             && !host.starts_with('[');
         let ok = (named || self.local_network)
             && self.network.iter().any(|allowed| match allowed.strip_prefix("*.") {
-                Some(domain) => host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}")),
+                Some(domain) => {
+                    host.len() > domain.len() + 1 && host.ends_with(&format!(".{domain}"))
+                }
                 None => allowed == &host,
             });
         if ok {

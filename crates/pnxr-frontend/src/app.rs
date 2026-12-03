@@ -1027,6 +1027,21 @@ impl App {
         if self.conflict_help { None } else { self.conflicts.front().map(|p| &p.conflict) }
     }
 
+    /// Whether a plugin has put a dialog on the screen and waits for the user:
+    /// the application is busy, but only the user can go on (the self test
+    /// of the window takes its picture then).
+    pub fn waits_for_the_user(&self) -> bool {
+        use crate::{ChoosePurpose, ConfirmPurpose, FormPurpose, InputPurpose};
+        match &self.overlay {
+            Some(Overlay::Confirm(d)) => matches!(d.purpose, ConfirmPurpose::PluginAsk(..)),
+            Some(Overlay::Input(d)) => matches!(d.purpose, InputPurpose::PluginAsk(..)),
+            Some(Overlay::Choose(d)) => matches!(d.purpose, ChoosePurpose::PluginAsk(..)),
+            Some(Overlay::Form(d)) => matches!(d.purpose, FormPurpose::Plugin(..)),
+            Some(Overlay::Message(d)) => d.reply.is_some(),
+            _ => false,
+        }
+    }
+
     /// Whether background work is still going on: listings, tasks or jobs
     /// that are queued or running. Tests wait for this to become `false`.
     pub fn is_busy(&self) -> bool {

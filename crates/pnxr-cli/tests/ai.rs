@@ -199,7 +199,8 @@ fn a_plugin_that_asks_for_too_little_is_fixed_by_the_api_check() {
             ]
         })
     };
-    let (url, seen) = fake_api(vec![draft(r#"{ "read": ["$PANEL"] }"#), draft(r#"{ "write": ["$PANEL"] }"#)]);
+    let (url, seen) =
+        fake_api(vec![draft(r#"{ "read": ["$PANEL"] }"#), draft(r#"{ "write": ["$PANEL"] }"#)]);
     let dir = TempDir::new().unwrap();
     pnxr(&dir, &url)
         .args(["ai", "new", "--plugin", "write", "a", "note"])

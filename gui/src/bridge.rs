@@ -364,10 +364,9 @@ impl qobject::Commander {
         // A copy waiting for the answer to a conflict question is busy, but
         // it is as settled as it will get: the picture shows the question.
         let idle = rust.sized
-            && rust
-                .app
-                .as_ref()
-                .is_some_and(|app| !app.is_busy() || app.pending_conflict().is_some());
+            && rust.app.as_ref().is_some_and(|app| {
+                !app.is_busy() || app.pending_conflict().is_some() || app.waits_for_the_user()
+            });
         if !idle {
             return;
         }

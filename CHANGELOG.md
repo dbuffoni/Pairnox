@@ -35,6 +35,16 @@
   "requires newer Pairnox". Every error has `error.code` (`PermissionDenied`,
   `NotFound`, `Conflict`, `WrongKind`, `Unsupported`, `InvalidArgument`,
   `Cancelled`, `Failed`).
+- **One set of cases for every engine.** `crates/pnxr-script/tests/engines.rs`
+  runs each case as a Rhai script and as the requests of a WASM module on the
+  same folder and compares files, printed lines, dialogs and error codes; a
+  test fails when an operation or error code of the spec has no case.
+  `fetch` never reaches an address of the user's own machine or network, even
+  through a name that points there.
+- **Pictures of the plugin dialogs** in `docs/manual/images/plugin-dialogs/`
+  (window, light and dark, two sizes) and `plugin-dialogs-tui/`, made by
+  `scripts/qt-screenshots.sh`. The window's self test no longer stops while a
+  plugin waits for an answer.
 - **Spikes written down:** `docs/spikes/wasm-engine.md` (10,000 pictures in
   18 s, about 950,000 host calls a second through the ABI, a stop noticed in
   2 ms) and `docs/spikes/rhai.md`.
