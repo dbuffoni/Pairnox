@@ -376,8 +376,8 @@ async fn the_selection_and_the_panels_come_from_the_context() {
     write(&s.path("left/one.txt"), "1");
     write(&s.path("left/two.txt"), "22");
     write(&s.path("right/keep.txt"), "k");
-    let left = s.path("left").display().to_string();
-    let right = s.path("right").display().to_string();
+    let left = s.path("left").display().to_string().replace('\\', "/");
+    let right = s.path("right").display().to_string().replace('\\', "/");
     let mut options = s.options(s.own_folder());
     options.invocation = Some(pnxr_host::Invocation {
         command: "test".into(),
