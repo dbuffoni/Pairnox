@@ -2,6 +2,7 @@
 
 ## 0.8.10 (in progress)
 
+- **Release with the startup places** below. The program, About and the artifacts say 0.8.10.
 - **Where the panels start** (ADR 0071). New *Startup* section in the settings: for
   each panel, the folder Pairnox is started from (as before, still the default),
   the *last location* the panel had when Pairnox was closed, or one of your
