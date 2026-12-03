@@ -13,7 +13,7 @@ read rar, and browse archives like folders, all natively.
 - **Browsing** is an `ArchiveProvider` per archive scheme (`zip`, `tar`,
   `7z`, `rar`, and `gz`/`xz`/`bz2`/`zst` for single compressed files, which
   appear as a folder with one file). The provider is read-only. Extracting
-  is an ordinary `nmc-ops` copy out of the archive, so it gets conflict
+  is an ordinary `pnxr-ops` copy out of the archive, so it gets conflict
   handling, progress, verification and the transfer queue for free.
 - **Packing** (`nmc_archive::pack`) walks sources on any provider and feeds a
   blocking writer thread through bounded channels. The archive is written to

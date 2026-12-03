@@ -1,11 +1,11 @@
 # 0016. Plugins: a folder with a manifest, permissions granted once
 
-- Status: Accepted
+- Status: Accepted; the engine, isolation and TypeScript parts are replaced by [0068](0068-rhai-and-wasm-engines.md)
 - Date: 2026-11-15
 
 ## Context
 
-After scripts (ADR 0015), the architecture document asks for plugins: a
+After scripts, the architecture document asks for plugins: a
 package with a manifest, permissions declared there and granted by the user
 at first use, no free access by default, and an isolate per plugin with
 memory and time limits so a stuck plugin does not block the interface. It
@@ -16,13 +16,13 @@ plugins add.
 
 - **Package.** A plugin is a folder with `plugin.json` (name, version,
   description, `main` script, commands, permissions, limits) and its
-  script. `nmc plugin install FOLDER` copies it to the data folder
+  script. `pnxr plugin install FOLDER` copies it to the data folder
   (`plugins/NAME`); `list`, `remove`, `allow`, `deny` and `run` manage it.
   Unknown manifest fields are refused, so a manifest asking for a
   permission that does not exist yet (network, processes) fails loudly
   instead of being ignored.
 - **Commands first.** This version lets plugins add commands. A command
-  runs the plugin's script with nmc.context (command id, both panels'
+  runs the plugin's script with pnxr.context (command id, both panels'
   folders, the selection). Ctrl+X ("Plugins and scripts…", in the Tools
   menu of the TUI and the window) lists them, and also offers to run the
   `.ts`/`.js` file under the cursor. Providers, viewers, columns and search
@@ -36,7 +36,7 @@ plugins add.
   that asks for something different must be allowed again. A script run
   from a panel may change its panel's folder and read the other one, after
   a confirmation each time.
-- **Isolation.** Each run gets its own isolate on its own thread (ADR 0015)
+- **Isolation.** Each run gets its own isolate on its own thread (replaced by ADR 0068)
   with the manifest's limits (256 MiB and 300 s by default). The interface
   only waits for an event; what the plugin printed is shown when it ends.
 

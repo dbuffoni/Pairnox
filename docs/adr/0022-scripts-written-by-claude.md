@@ -1,20 +1,20 @@
-# 0022. `nmc ai`: scripts written by Claude, checked by `nmc test`
+# 0022. `pnxr ai`: scripts written by Claude, checked by `pnxr test`
 
-- Status: Accepted
+- Status: Accepted; scripts are Rhai since [0068](0068-rhai-and-wasm-engines.md)
 - Date: 2026-11-16
 
 ## Context
 
-After ADR 0021 the maintainer asked for the second step: NemesisCommander itself
+After ADR 0021 the maintainer asked for the second step: Pairnox itself
 writes scripts and plugins with AI, and tests them.
 
 ## Decision
 
-- `nmc ai new "description"` (`--plugin` for a plugin) sends one request to
-  the Claude Messages API: the system prompt is the guide (`nmc run
-  --guide`) and `nmc.d.ts`; the answer is structured output (`summary`,
+- `pnxr ai new "description"` (`--plugin` for a plugin) sends one request to
+  the Claude Messages API: the system prompt is the guide (`pnxr run
+  --guide`) and `pnxr.d.ts`; the answer is structured output (`summary`,
   `files`). The files go to a temporary folder and are tested with the
-  code of `nmc test`. A failed report goes back as the next user message,
+  code of `pnxr test`. A failed report goes back as the next user message,
   with Claude's previous answer appended unchanged, up to `--tries`
   (default 3).
 - What passes is saved: a script in the user's scripts folder (so it is
@@ -22,7 +22,7 @@ writes scripts and plugins with AI, and tests them.
   use, as for any plugin). Existing names need `--force`; nothing is saved
   when no try passes, and the drafts are kept.
 - The user's key: `ANTHROPIC_API_KEY`, or the file `anthropic-api-key` in
-  the settings folder, written with mode 600 by `nmc ai key`. No account,
+  the settings folder, written with mode 600 by `pnxr ai key`. No account,
   no key in the settings file, nothing sent but the description, the
   guide, the API and the test reports (file names and printed lines of the
   sample files).
@@ -30,12 +30,12 @@ writes scripts and plugins with AI, and tests them.
   server-side refusal fallbacks (`fallbacks: "default"`). A refusal or a
   too-long answer stops with a message.
 - Raw HTTP with the reqwest and rustls already linked for WebDAV and S3
-  (there is no official Rust SDK). `NMC_AI_URL` points tests at a fake
+  (there is no official Rust SDK). `PNXR_AI_URL` points tests at a fake
   server.
 - In the terminal UI and the window, Tools, "Write a script with AI…"
-  asks for the description and runs `nmc ai new` (the window has no V8 and
-  runs `nmc` anyway, ADR 0020).
-- Behind the `ai` feature of `nmc`, on by default; agent builds leave it out.
+  asks for the description and runs `pnxr ai new` (the window has no V8 and
+  runs `pnxr` anyway, ADR 0020).
+- Behind the `ai` feature of `pnxr`, on by default; agent builds leave it out.
 
 ## Consequences
 
@@ -47,11 +47,11 @@ writes scripts and plugins with AI, and tests them.
 
 ## Addendum (2026-11-16): rename rules
 
-The maintainer asked for AI in the multi-rename too. `nmc ai rename "description"
+The maintainer asked for AI in the multi-rename too. `pnxr ai rename "description"
 FILES...` asks for a `RenameRule` (structured output with the rule's
 fields), checks it with `preview_renames` on the files and sends the error
-back (3 tries), then prints the rule (as `nmc rename` options, or `--json`)
+back (3 tries), then prints the rule (as `pnxr rename` options, or `--json`)
 and the new names; it renames nothing. Only the file names are sent, at
-most 40 of them. F9, Files, "Multi-rename with AI…" runs it through `nmc`
+most 40 of them. F9, Files, "Multi-rename with AI…" runs it through `pnxr`
 and shows the explanation, the rule and the new names in the usual
 multi-rename confirmation.

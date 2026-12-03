@@ -43,7 +43,7 @@ MD
 printf 'Groceries: milk, eggs, coffee\nGarden: prune the roses in March\n' > "$h/Projects/notes/todo.txt"
 printf '#!/bin/sh\n# Back up the photos\nrsync -a "$HOME/Pictures/" /mnt/backup/pictures/\n' > "$h/Projects/scripts/backup.sh"
 chmod +x "$h/Projects/scripts/backup.sh"
-printf 'const names = (await pnxr.list(pnxr.context!.panel!)).map((e) => e.name);\nsc.print(names.join("\\n"));\n' > "$h/Projects/scripts/list.ts"
+printf 'for entry in list(panel) {\n  print(entry.name);\n}\n' > "$h/Projects/scripts/list.rhai"
 head -c 2400000 /dev/urandom > "$h/Downloads/installer.bin"
 head -c 180000 /dev/urandom > "$h/Music/morning.flac"
 head -c 95000 /dev/urandom > "$h/Music/evening.flac"
@@ -63,6 +63,7 @@ def png(path, w, h, f):
 base = sys.argv[1]
 png(f"{base}/2026/sunset.png", 480, 320, lambda x, y: (255, int(120 + 100 * y / 320), int(60 + 150 * (1 - y / 320))))
 png(f"{base}/2026/lake.png", 480, 320, lambda x, y: (int(40 + 40 * math.sin(x / 30)), int(110 + 60 * y / 320), 200))
+png(f"{base}/2026/sunset-copy.png", 480, 320, lambda x, y: (255, int(120 + 100 * y / 320), int(60 + 150 * (1 - y / 320))))
 png(f"{base}/forest.png", 400, 400, lambda x, y: (30, int(90 + 90 * abs(math.sin((x + y) / 50))), 40))
 PY
 fi
@@ -82,3 +83,9 @@ if command -v cargo >/dev/null; then
   rm "$h/Documents/guide.md"
 fi
 touch -d '2026-11-02 09:15' "$h/Documents/invoice-2026-114.txt" 2>/dev/null || true
+# Dates that look lived in, not all the moment the script ran.
+d=0
+for f in "$h"/Projects/* "$h"/Pictures/* "$h"/Pictures/2026/* "$h"/Pictures/*.png "$h"/Projects/*/* "$h"/Downloads/* "$h"/Music/* "$h"/Documents/*; do
+  [ -e "$f" ] || continue
+  d=$((d + 9)); touch -d "2026-0$((d % 9 + 1))-$((d % 27 + 1)) 1$((d % 9)):$((d % 50 + 10))" "$f" 2>/dev/null || true
+done

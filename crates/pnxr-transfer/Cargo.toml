@@ -11,6 +11,7 @@ authors.workspace = true
 [dependencies]
 pnxr-vfs.workspace = true
 pnxr-ops.workspace = true
+pnxr-archive.workspace = true
 async-trait.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

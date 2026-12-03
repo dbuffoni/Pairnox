@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use pnxr_app::AppContext;
 use pnxr_archive::{ArchiveFormat, PackOptions, archive_root};
 use pnxr_ops::{ConflictPolicy, ExecuteOptions, Executor, OpEvent, PlanOptions, plan_copy};
+use pnxr_transfer::{JobKind, JobSpec, PackSpec};
 use pnxr_vfs::collect_listing;
 
 use super::CmdResult;
@@ -29,13 +30,28 @@ pub async fn pack(context: &AppContext, args: PackArgs) -> CmdResult {
             .and_then(ArchiveFormat::from_file_name)
             .ok_or("cannot tell the archive format from the output name; use --format")?,
     };
+    // Never on the command line (it would show in `ps`).
+    let password = std::env::var(PASSWORD_VARIABLE).ok().filter(|p| !p.is_empty());
+    if args.queue {
+        if password.is_some() {
+            return Err("a password is never written to the queue: pack without --queue".into());
+        }
+        let manager = context.transfer_manager()?;
+        let spec = JobSpec {
+            pack: Some(PackSpec { format, level: args.level, encrypted: false }),
+            ..JobSpec::new(JobKind::Pack, sources, Some(output), context.job_options_to(None, None))
+        };
+        let title = spec.title();
+        let id = manager.submit(spec)?;
+        crate::out!("queued {id}: {title}");
+        return Ok(ExitCode::SUCCESS);
+    }
     let progress = Arc::new(Mutex::new(Progress::new(0)));
     let tick = progress.clone();
     let options = PackOptions {
         format,
         level: args.level,
-        // Never on the command line (it would show in `ps`).
-        password: std::env::var(PASSWORD_VARIABLE).ok().filter(|p| !p.is_empty()),
+        password,
         progress: Some(Arc::new(move |n| tick.lock().unwrap_or_else(|e| e.into_inner()).add(n))),
         cancel: Default::default(),
     };
@@ -52,6 +68,21 @@ pub async fn unpack(context: &AppContext, args: UnpackArgs) -> CmdResult {
         pnxr_archive::set_password(&archive, &password);
     }
     let destination = location::parse(args.destination.as_deref().unwrap_or("."))?;
+    if args.queue {
+        let manager = context.transfer_manager()?;
+        let options = pnxr_transfer::JobOptions {
+            conflict: match conflict_policy(args.conflict, ConflictPolicy::Fail) {
+                ConflictPolicy::Ask => ConflictPolicy::Skip,
+                other => other,
+            },
+            ..context.job_options_to(None, Some(&destination))
+        };
+        let spec = JobSpec::new(JobKind::Unpack, vec![archive], Some(destination), options);
+        let title = spec.title();
+        let id = manager.submit(spec)?;
+        crate::out!("queued {id}: {title}");
+        return Ok(ExitCode::SUCCESS);
+    }
     let provider = context.registry.provider_for(&root).await?;
     let members: Vec<_> = collect_listing(provider.as_ref(), &root)
         .await?

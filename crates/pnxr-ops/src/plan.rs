@@ -69,6 +69,11 @@ pub enum Step {
         /// Whether it is a directory.
         is_dir: bool,
     },
+    /// Move a file or a whole folder to the recycle bin of its provider.
+    Trash {
+        /// What to move to the bin.
+        path: VfsPath,
+    },
 }
 
 impl Step {
@@ -83,6 +88,7 @@ impl Step {
         match self {
             Step::CreateDir { path }
             | Step::SetAttributes { path, .. }
+            | Step::Trash { path }
             | Step::Remove { path, .. } => vec![path],
             Step::CopyFile { from, to, .. }
             | Step::CopySymlink { from, to, .. }
@@ -95,6 +101,7 @@ impl Step {
         match self {
             Step::CreateDir { path }
             | Step::SetAttributes { path, .. }
+            | Step::Trash { path }
             | Step::Remove { path, .. } => path,
             Step::CopyFile { to, .. } | Step::CopySymlink { to, .. } | Step::Move { to, .. } => to,
         }
@@ -208,6 +215,21 @@ pub async fn plan_delete(registry: &ProviderRegistry, paths: &[VfsPath]) -> Resu
     for path in paths {
         let provider = registry.provider_for(path).await?;
         add_removal(provider.as_ref(), path, &mut plan).await?;
+    }
+    Ok(plan)
+}
+
+/// Like [`plan_delete`], but each item goes to the recycle bin of its
+/// provider when it has one; items on providers without a bin are deleted.
+pub async fn plan_trash(registry: &ProviderRegistry, paths: &[VfsPath]) -> Result<Plan> {
+    let mut plan = Plan::default();
+    for path in paths {
+        let provider = registry.provider_for(path).await?;
+        if provider.capabilities().contains(pnxr_vfs::Capabilities::TRASH) {
+            plan.steps.push(Step::Trash { path: path.clone() });
+        } else {
+            add_removal(provider.as_ref(), path, &mut plan).await?;
+        }
     }
     Ok(plan)
 }
@@ -434,6 +456,7 @@ mod tests {
                 Step::SetAttributes { path, .. } => format!("attrs {}", path.path()),
                 Step::Move { from, to } => format!("move {} -> {}", from.path(), to.path()),
                 Step::Remove { path, .. } => format!("rm {}", path.path()),
+                Step::Trash { path } => format!("trash {}", path.path()),
             })
             .collect()
     }

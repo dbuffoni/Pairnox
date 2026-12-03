@@ -7,9 +7,9 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::json;
 
-use pnxr_ops::{
-    ConflictPolicy, DeleteOptions, ExecuteOptions, Executor, PlanOptions, Step, delete_paths,
-    plan_copy, plan_move,
+use pnxr_ops::ConflictPolicy;
+use pnxr_transfer::{
+    JobOptions, JobSpec, JobState, Journal, ManagerOptions, PackSpec, TransferManager,
 };
 use pnxr_vfs::{
     Entry, EntryKind, Provider, ProviderRegistry, VfsError, VfsPath, WriteOptions, collect_listing,
@@ -107,18 +107,33 @@ impl EntryInfo {
     }
 }
 
-/// What `copy` reports. Counts are of files (and links): folders are
-/// created as needed and not counted.
+/// What a job reports, the same for every kind (`copy`, `move`, `job`).
+/// Counts are of files (and links): folders are created as needed and not
+/// counted.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CopyReport {
-    /// Files copied.
+pub struct JobReport {
+    /// Items done: files copied, moved or deleted; members packed.
     pub done: usize,
-    /// Files skipped by the conflict policy.
+    /// Items skipped by the conflict policy.
     pub skipped: usize,
     /// What failed, one line each.
     pub failed: Vec<String>,
-    /// Bytes copied.
+    /// Bytes written.
     pub bytes: i64,
+}
+
+/// What `copy` and `move` report (the report of any job).
+pub type CopyReport = JobReport;
+
+impl From<pnxr_transfer::JobReport> for JobReport {
+    fn from(report: pnxr_transfer::JobReport) -> Self {
+        JobReport {
+            done: report.done,
+            skipped: report.skipped,
+            failed: report.failed,
+            bytes: i64::try_from(report.bytes).unwrap_or(i64::MAX),
+        }
+    }
 }
 
 /// What `run` reports.
@@ -169,30 +184,77 @@ impl Invocation {
     }
 }
 
-/// What a job of the queue does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JobKind {
-    /// Copy the sources into the destination.
-    Copy,
-    /// Move the sources into the destination.
-    Move,
-    /// Delete the sources (the destination is unused).
-    Delete,
+pub use pnxr_transfer::JobKind;
+
+/// A job a script asks for: any kind, one description.
+#[derive(Debug, Clone)]
+pub struct JobRequest {
+    /// What to do.
+    pub kind: JobKind,
+    /// What to work on (for an unpack: the archive).
+    pub sources: Vec<VfsPath>,
+    /// Where to (a folder; the archive file for a pack). Unused by deletes.
+    pub destination: Option<VfsPath>,
+    /// What to do when something is already there. The queue may be more
+    /// cautious than this, never less (the user's setting wins).
+    pub conflict: ConflictPolicy,
+    /// For deletes: to the trash where there is one.
+    pub trash: bool,
+    /// For packs: the format and level.
+    pub pack: Option<(pnxr_archive::ArchiveFormat, u32)>,
+    /// The password of an encrypted pack or of a protected archive.
+    pub password: Option<String>,
+}
+
+impl JobRequest {
+    /// The queue's description of the job.
+    pub fn spec(&self) -> JobSpec {
+        let options =
+            JobOptions { conflict: self.conflict, trash: self.trash, ..JobOptions::default() };
+        let mut spec =
+            JobSpec::new(self.kind, self.sources.clone(), self.destination.clone(), options);
+        spec.pack = self.pack.map(|(format, level)| PackSpec {
+            format,
+            level,
+            encrypted: self.password.is_some() && self.kind == JobKind::Pack,
+        });
+        spec.immediate = self.kind == JobKind::Delete && self.trash;
+        spec
+    }
 }
 
 /// Runs the bulk operations of a script as jobs of the program's queue, so
 /// that they show in the jobs window with their progress (and can be
 /// paused or cancelled there). The call waits for the job to end.
 pub trait Jobs: Send + Sync {
-    /// Queues the job and waits for it. `conflict` and `trash` are what the
-    /// script asked for; the queue may apply the user's settings instead.
-    fn run(
-        &self,
-        kind: JobKind,
-        sources: Vec<VfsPath>,
-        destination: Option<VfsPath>,
-        trash: bool,
-    ) -> Result<CopyReport, HostError>;
+    /// Queues the job and waits for it.
+    fn run(&self, request: JobRequest) -> Result<JobReport, HostError>;
+}
+
+/// Runs a job on a queue of its own, for programs that have no jobs window
+/// (the command line, tests): the same planning and executing as the
+/// program's queue, one job at a time.
+fn run_on_private_queue(
+    registry: Arc<ProviderRegistry>,
+    request: JobRequest,
+) -> Result<JobReport, HostError> {
+    block(async move {
+        let failed = |e: pnxr_transfer::JournalError| HostError::new("Failed", e.to_string());
+        let manager = TransferManager::new(
+            registry,
+            Journal::open_in_memory().map_err(failed)?,
+            ManagerOptions { max_concurrent_jobs: 1, ..ManagerOptions::default() },
+        )
+        .map_err(failed)?;
+        let id = manager.submit_with_password(request.spec(), request.password).map_err(failed)?;
+        manager.run_until_idle().await;
+        let job = manager.job(id).map_err(failed)?;
+        let report = manager.report(id).map_err(failed)?;
+        match job.state {
+            JobState::Cancelled => Err(HostError::new("Cancelled", "the job was cancelled")),
+            _ => Ok(report.into()),
+        }
+    })
 }
 
 /// What a [`Host`] is made of.
@@ -658,15 +720,14 @@ impl Host {
         self.transfer(JobKind::Move, sources, destination, conflict)
     }
 
-    /// Copy or move: a job of the program's queue when there is one, else
-    /// the same engine run at once.
+    /// Copy or move, as a job.
     fn transfer(
         &self,
         kind: JobKind,
         sources: &[String],
         destination: &str,
         conflict: &str,
-    ) -> Result<CopyReport, HostError> {
+    ) -> Result<JobReport, HostError> {
         let conflict = conflict_policy(conflict)?;
         self.check_stop()?;
         let access = if kind == JobKind::Move { Access::Write } else { Access::Read };
@@ -674,36 +735,25 @@ impl Host {
         for source in sources {
             paths.push(self.locate(source, access)?.1);
         }
-        let (registry, destination) = self.locate(destination, Access::Write)?;
-        if let Some(jobs) = &self.jobs {
-            return jobs.run(kind, paths, Some(destination), false);
-        }
-        block(async move {
-            let plan = if kind == JobKind::Move {
-                plan_move(&registry, &paths, &destination, PlanOptions::default()).await
-            } else {
-                plan_copy(&registry, &paths, &destination, PlanOptions::default()).await
-            }
-            .map_err(vfs_error)?;
-            let options = ExecuteOptions { conflict, ..ExecuteOptions::default() };
-            let report = Executor::new(registry, options).run(&plan).await.map_err(vfs_error)?;
-            let is_file = |index: usize| {
-                matches!(
-                    plan.steps.get(index),
-                    Some(Step::CopyFile { .. } | Step::CopySymlink { .. } | Step::Move { .. })
-                )
-            };
-            let files = (0..plan.steps.len()).filter(|&index| is_file(index)).count();
-            let failed_files = report.failed.iter().filter(|(index, _)| is_file(*index)).count();
-            let mut failed = plan.warnings.clone();
-            failed.extend(report.failed.into_iter().map(|(_, message)| message));
-            Ok(CopyReport {
-                done: files.saturating_sub(failed_files + report.skipped),
-                skipped: report.skipped,
-                failed,
-                bytes: report.bytes as i64,
-            })
+        let destination = self.locate(destination, Access::Write)?.1;
+        self.run_job(JobRequest {
+            kind,
+            sources: paths,
+            destination: Some(destination),
+            conflict,
+            trash: false,
+            pack: None,
+            password: None,
         })
+    }
+
+    /// The job on the program's queue when there is one, else on a queue of
+    /// its own.
+    fn run_job(&self, request: JobRequest) -> Result<JobReport, HostError> {
+        match &self.jobs {
+            Some(jobs) => jobs.run(request),
+            None => run_on_private_queue(self.registry.clone(), request),
+        }
     }
 
     /// `delete`: files and folders with everything below them, as a job.
@@ -713,18 +763,116 @@ impl Host {
         for path in paths {
             located.push(self.locate(path, Access::Write)?.1);
         }
-        // The queue deletes for good; the trash is quick and goes at once.
-        if let (Some(jobs), false) = (&self.jobs, trash) {
-            return jobs.run(JobKind::Delete, located, None, false).map(drop);
+        let report = self.run_job(JobRequest {
+            kind: JobKind::Delete,
+            sources: located,
+            destination: None,
+            conflict: ConflictPolicy::Fail,
+            trash,
+            pack: None,
+            password: None,
+        })?;
+        match report.failed.first() {
+            Some(message) => Err(HostError::new("Failed", message.clone())),
+            None => Ok(()),
         }
-        let registry = self.registry.clone();
-        block(async move {
-            let options = DeleteOptions { use_trash: trash, observer: None };
-            let report = delete_paths(&registry, &located, options).await.map_err(vfs_error)?;
-            match report.failed.first() {
-                Some((_, message)) => Err(HostError::new("Failed", message.clone())),
-                None => Ok(()),
+    }
+
+    /// `job`: any job of the queue by its kind name (`copy`, `move`,
+    /// `delete`, `pack`, `unpack`), described by a map.
+    pub fn job(&self, kind: &str, args: &serde_json::Value) -> Result<JobReport, HostError> {
+        self.check_stop()?;
+        let invalid = |message: String| HostError::new("InvalidArgument", message);
+        let kind = JobKind::parse(kind).ok_or_else(|| {
+            invalid(format!("unknown job kind {kind:?}; use copy, move, delete, pack or unpack"))
+        })?;
+        let map =
+            args.as_object().ok_or_else(|| invalid("the job arguments must be a map".into()))?;
+        const KNOWN: [&str; 7] =
+            ["sources", "destination", "conflict", "trash", "format", "level", "password"];
+        if let Some(unknown) = map.keys().find(|key| !KNOWN.contains(&key.as_str())) {
+            return Err(invalid(format!("unknown job argument {unknown:?}")));
+        }
+        let text = |key: &str| -> Result<Option<String>, HostError> {
+            match map.get(key) {
+                None | Some(serde_json::Value::Null) => Ok(None),
+                Some(serde_json::Value::String(s)) => Ok(Some(s.clone())),
+                Some(_) => Err(invalid(format!("{key} must be text"))),
             }
+        };
+        let sources: Vec<String> = match map.get("sources") {
+            Some(serde_json::Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| invalid("sources must be a list of text".into()))
+                })
+                .collect::<Result<_, _>>()?,
+            _ => return Err(invalid("sources must be a list of text".into())),
+        };
+        if sources.is_empty() || (kind == JobKind::Unpack && sources.len() != 1) {
+            return Err(invalid(if kind == JobKind::Unpack {
+                "unpack takes exactly one archive in sources".into()
+            } else {
+                "sources is empty".into()
+            }));
+        }
+        let destination = text("destination")?;
+        if kind.needs_destination() && destination.is_none() {
+            return Err(invalid(format!("{} needs a destination", kind.name())));
+        }
+        let conflict = conflict_policy(&text("conflict")?.unwrap_or_else(|| "fail".into()))?;
+        let trash = match map.get("trash") {
+            None | Some(serde_json::Value::Null) => false,
+            Some(serde_json::Value::Bool(b)) => *b,
+            Some(_) => return Err(invalid("trash must be true or false".into())),
+        };
+        let password = text("password")?.filter(|p| !p.is_empty());
+        let pack = if kind == JobKind::Pack {
+            let format = match text("format")? {
+                Some(name) => pnxr_archive::ArchiveFormat::parse(&name)
+                    .ok_or_else(|| invalid(format!("unknown archive format {name:?}")))?,
+                None => destination
+                    .as_deref()
+                    .and_then(|d| d.rsplit(['/', '\\']).next())
+                    .and_then(pnxr_archive::ArchiveFormat::from_file_name)
+                    .ok_or_else(|| {
+                        invalid("cannot tell the archive format from the name; give format".into())
+                    })?,
+            };
+            let level = match map.get("level") {
+                None | Some(serde_json::Value::Null) => 6,
+                Some(value) => value
+                    .as_u64()
+                    .filter(|l| (1..=9).contains(l))
+                    .ok_or_else(|| invalid("level must be a number from 1 to 9".into()))?
+                    as u32,
+            };
+            Some((format, level))
+        } else {
+            None
+        };
+        let (source_access, destination_access) = match kind {
+            JobKind::Move | JobKind::Delete => (Access::Write, Access::Write),
+            _ => (Access::Read, Access::Write),
+        };
+        let mut located = Vec::new();
+        for source in &sources {
+            located.push(self.locate(source, source_access)?.1);
+        }
+        let destination = match &destination {
+            Some(d) if kind.needs_destination() => Some(self.locate(d, destination_access)?.1),
+            _ => None,
+        };
+        self.run_job(JobRequest {
+            kind,
+            sources: located,
+            destination,
+            conflict,
+            trash,
+            pack,
+            password,
         })
     }
 

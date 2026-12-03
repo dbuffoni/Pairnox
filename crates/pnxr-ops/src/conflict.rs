@@ -25,6 +25,30 @@ pub enum ConflictPolicy {
     Fail,
 }
 
+impl ConflictPolicy {
+    /// How much this policy may destroy: 0 stops or leaves everything alone,
+    /// higher values replace existing files. Used to let a caller ask for a
+    /// stricter policy than the user's setting, never a looser one.
+    pub fn destructiveness(self) -> u8 {
+        match self {
+            ConflictPolicy::Fail => 0,
+            ConflictPolicy::Skip => 1,
+            ConflictPolicy::Ask => 2,
+            ConflictPolicy::KeepBoth => 3,
+            ConflictPolicy::OverwriteIfDifferentSize => 4,
+            ConflictPolicy::OverwriteIfNewer => 5,
+            ConflictPolicy::Overwrite => 6,
+        }
+    }
+
+    /// The policy to run with when `self` is the user's setting and `asked`
+    /// what a script asked for: the less destructive of the two. Asking for
+    /// more than the setting allows has no effect.
+    pub fn at_most_as_destructive_as(self, asked: ConflictPolicy) -> ConflictPolicy {
+        if asked.destructiveness() < self.destructiveness() { asked } else { self }
+    }
+}
+
 /// A single resolved decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConflictAction {
@@ -141,6 +165,28 @@ mod tests {
     use super::*;
     use pnxr_vfs::EntryKind;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn a_script_can_only_be_more_cautious_than_the_user() {
+        use ConflictPolicy::*;
+        // The user's setting first, what the script asked for second.
+        assert_eq!(Ask.at_most_as_destructive_as(Overwrite), Ask);
+        assert_eq!(Skip.at_most_as_destructive_as(Overwrite), Skip);
+        assert_eq!(Overwrite.at_most_as_destructive_as(Fail), Fail);
+        assert_eq!(Overwrite.at_most_as_destructive_as(Skip), Skip);
+        assert_eq!(Fail.at_most_as_destructive_as(Overwrite), Fail);
+        assert_eq!(KeepBoth.at_most_as_destructive_as(KeepBoth), KeepBoth);
+        for a in [Fail, Skip, Ask, KeepBoth, OverwriteIfDifferentSize, OverwriteIfNewer, Overwrite]
+        {
+            for b in
+                [Fail, Skip, Ask, KeepBoth, OverwriteIfDifferentSize, OverwriteIfNewer, Overwrite]
+            {
+                let chosen = a.at_most_as_destructive_as(b);
+                assert!(chosen.destructiveness() <= a.destructiveness());
+                assert!(chosen.destructiveness() <= b.destructiveness());
+            }
+        }
+    }
 
     fn conflict(src_age: Option<u64>, dst_age: Option<u64>, sizes: (u64, u64)) -> Conflict {
         let entry = |age: Option<u64>, size| {

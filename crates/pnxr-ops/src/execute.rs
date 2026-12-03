@@ -406,6 +406,14 @@ impl Executor {
                     .map(|_| StepOutcome::Done)
             }
             Step::Move { from, to } => self.move_item(from, to).await,
+            Step::Trash { path } => {
+                let provider = self.registry.provider_for(path).await?;
+                match provider.trash(path).await {
+                    Ok(()) => Ok(StepOutcome::Done),
+                    Err(e) if e.is_not_found() => Ok(StepOutcome::Done), // idempotent
+                    Err(e) => Err(e),
+                }
+            }
             Step::Remove { path, is_dir } => {
                 let provider = self.registry.provider_for(path).await?;
                 let removed = if *is_dir {

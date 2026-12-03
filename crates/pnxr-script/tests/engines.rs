@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use pnxr_script::{
-    CopyReport, HostError, Invocation, JobKind, Jobs, Permissions, ScriptError, ScriptOptions,
+    HostError, Invocation, JobReport, JobRequest, Jobs, Permissions, ScriptError, ScriptOptions,
     Scripted, Ui, UiRequest,
 };
 use pnxr_vfs::VfsPath;
@@ -105,6 +105,49 @@ fn cases() -> Vec<Case> {
             ],
             r#"copy(["a.txt"], "d"); move(["d/a.txt"], "m"); delete(["d/x.txt"]);
                copy(["a.txt"], "d", #{ conflict: "skip" });"#,
+        ),
+        case(
+            "jobs: pack and unpack",
+            vec![
+                ("job", json!(["pack", { "sources": ["d"], "destination": "out.zip" }])),
+                ("job", json!(["unpack", { "sources": ["out.zip"], "destination": "m" }])),
+                (
+                    "job",
+                    json!(["copy", { "sources": ["a.txt"], "destination": "d", "conflict": "skip" }]),
+                ),
+                ("job", json!(["delete", { "sources": ["m/d/x.txt"], "trash": false }])),
+            ],
+            r##"job("pack", #{ sources: ["d"], destination: "out.zip" });
+               job("unpack", #{ sources: ["out.zip"], destination: "m" });
+               job("copy", #{ sources: ["a.txt"], destination: "d", conflict: "skip" });
+               job("delete", #{ sources: ["m/d/x.txt"], trash: false });"##,
+        ),
+        failing(
+            case(
+                "an unknown kind of job",
+                vec![("job", json!(["shred", { "sources": ["a.txt"] }]))],
+                r##"job("shred", #{ sources: ["a.txt"] });"##,
+            ),
+            "InvalidArgument",
+        ),
+        failing(
+            case(
+                "an unknown argument of a job",
+                vec![(
+                    "job",
+                    json!(["copy", { "sources": ["a.txt"], "destination": "d", "speed": 3 }]),
+                )],
+                r##"job("copy", #{ sources: ["a.txt"], destination: "d", speed: 3 });"##,
+            ),
+            "InvalidArgument",
+        ),
+        failing(
+            case(
+                "a pack needs to know its format",
+                vec![("job", json!(["pack", { "sources": ["d"], "destination": "out.unknown" }]))],
+                r##"job("pack", #{ sources: ["d"], destination: "out.unknown" });"##,
+            ),
+            "InvalidArgument",
         ),
         case(
             "the store",
@@ -240,13 +283,7 @@ impl Ui for Cancelling {
 /// Fails every job.
 struct FailingJobs;
 impl Jobs for FailingJobs {
-    fn run(
-        &self,
-        _: JobKind,
-        _: Vec<VfsPath>,
-        _: Option<VfsPath>,
-        _: bool,
-    ) -> Result<CopyReport, HostError> {
+    fn run(&self, _: JobRequest) -> Result<JobReport, HostError> {
         Err(HostError::new("Failed", "the job failed on purpose"))
     }
 }

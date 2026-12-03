@@ -4084,10 +4084,12 @@ version = "0.7.2"
 dependencies = [
  "image",
  "pnxr-api",
+ "pnxr-archive",
  "pnxr-config",
  "pnxr-ops",
  "pnxr-picture",
  "pnxr-providers",
+ "pnxr-transfer",
  "pnxr-vfs",
  "reqwest",
  "rustls",
@@ -4374,6 +4376,7 @@ name = "pnxr-transfer"
 version = "0.7.2"
 dependencies = [
  "async-trait",
+ "pnxr-archive",
  "pnxr-ops",
  "pnxr-providers",
  "pnxr-vfs",

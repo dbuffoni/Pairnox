@@ -2,7 +2,7 @@
 //!
 //! The background transfer engine.
 //!
-//! A [`TransferManager`] accepts jobs (copy, move, delete), plans them with
+//! A [`TransferManager`] accepts jobs (copy, move, delete, pack, unpack), plans them with
 //! `pnxr-ops`, stores the plan in a [`Journal`] (SQLite in WAL mode) and runs
 //! them according to priority. Because every step's result is written to the
 //! journal, jobs survive crashes and application restarts: on the next start
@@ -18,7 +18,9 @@ mod stats;
 mod throttle;
 mod tuning;
 
-pub use job::{JobEvent, JobId, JobInfo, JobKind, JobOptions, JobSpec, JobState};
+pub use job::{
+    JobEvent, JobId, JobInfo, JobKind, JobOptions, JobReport, JobSpec, JobState, PackSpec,
+};
 pub use journal::{Journal, JournalError};
 pub use manager::{ManagerOptions, ServerCopier, ServerCopyReport, TransferManager, endpoint_key};
 pub use stats::{Owner, ServerStats, StatsData, StatsStore};

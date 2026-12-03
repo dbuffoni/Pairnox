@@ -108,6 +108,8 @@ for photo in panel.files().filter(|f| ["jpg", "png"].contains(f.ext.to_lower()))
 - **Plain functions** (the same operations over paths as text): `list`,
   `stat`, `exists`, `read_text`, `read_bytes`, `write_text`, `write_bytes`,
   `mkdir`, `rename`, `remove`, `copy(sources, folder[, #{conflict: "skip"}])`,
+  `job(kind, #{sources, destination, conflict, trash, format, level, password})`
+  (kind: copy, move, delete, pack or unpack; returns `#{done, skipped, failed, bytes}`),
   `image_hash`, `run(program, args)`, `show_results(map)`, `join`,
   `basename`, `dirname`.
 - **Helpers that run natively** (use them instead of loops over many files):

@@ -149,6 +149,20 @@ impl AppContext {
             auto_parallelism: settings.auto_parallelism,
             retry: RetryPolicy { attempts: settings.retries, ..Default::default() },
             bandwidth_limit: settings.bandwidth_limit_kib * 1024,
+            trash: false,
+        }
+    }
+
+    /// The job that deletes `paths`: to the trash (where a provider has
+    /// one) or for good. A few items to the trash start at once, so they do
+    /// not wait behind big copies.
+    pub fn delete_job(&self, paths: Vec<pnxr_vfs::VfsPath>, trash: bool) -> pnxr_transfer::JobSpec {
+        let below = self.config.transfers.trash_instant_below;
+        let immediate = trash && paths.len() < below;
+        let options = pnxr_transfer::JobOptions { trash, ..self.job_options(None) };
+        pnxr_transfer::JobSpec {
+            immediate,
+            ..pnxr_transfer::JobSpec::new(pnxr_transfer::JobKind::Delete, paths, None, options)
         }
     }
 }
@@ -269,6 +283,25 @@ pub fn build_registry_for(paths: &AppPaths) -> ProviderRegistry {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_few_items_to_the_trash_start_at_once_and_the_rest_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = pnxr_config::AppPaths::in_dir(dir.path());
+        let mut context = super::AppContext::load_from(paths).unwrap();
+        let items = |n: usize| -> Vec<pnxr_vfs::VfsPath> {
+            (0..n).map(|i| pnxr_vfs::VfsPath::parse(&format!("mem://h/{i}")).unwrap()).collect()
+        };
+        context.config.transfers.trash_instant_below = 20;
+        let few = context.delete_job(items(19), true);
+        assert!(few.immediate && few.options.trash);
+        let many = context.delete_job(items(20), true);
+        assert!(!many.immediate && many.options.trash);
+        let permanent = context.delete_job(items(1), false);
+        assert!(!permanent.immediate && !permanent.options.trash);
+        context.config.transfers.trash_instant_below = 0;
+        assert!(!context.delete_job(items(1), true).immediate);
+    }
+
     #[test]
     fn size_checks_become_content_checks_on_servers() {
         use pnxr_ops::VerifyMode;

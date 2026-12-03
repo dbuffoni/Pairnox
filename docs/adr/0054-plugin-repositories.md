@@ -22,12 +22,12 @@ programs (ADR 0016 left that for later).
   browsing works offline. Fetching uses the system `git`, as before.
   `plugin-lock.json` keeps the repository and folder, so `plugin update`
   fetches from the right place.
-- `nmc plugin available | repo add|list|remove|official | install NAME[@REPO]`
+- `pnxr plugin available | repo add|list|remove|official | install NAME[@REPO]`
   and, in both interfaces, Ctrl+X, "Browse and install plugins…" with a list
   of repositories (F7). The list marks plugins Official or Unofficial,
   Installed and update available.
 - Permission to run programs: `permissions.run` lists bare program names;
-  `nmc.run(program, args, {cwd})` starts one without a shell, the arguments
+  `pnxr.run(program, args, {cwd})` starts one without a shell, the arguments
   reach it unchanged, a program not in the list is refused, and `all` does not
   include programs. The list is part of the grant, so changing it asks again.
 

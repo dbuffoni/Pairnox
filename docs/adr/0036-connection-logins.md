@@ -26,14 +26,14 @@ editing), and a safe way to keep the login or to type it every time.
   memory. Saving a password writes `machine H login U password P` to the netrc
   file, mode 600, replacing the entry of the same host and user; S3 keys go to
   the profile in `~/.aws/credentials`, other keys and profiles kept. WebDAV and
-  SMB already read `nmc-vfs::netrc`, which now looks first in a per-process login
+  SMB already read `pnxr-vfs::netrc`, which now looks first in a per-process login
   map (`set_session`); S3 has the same map for keys (`settings::set_session`). A
   user name is asked when the address has none.
-- **SSH passwords.** `nmc-ssh` looks up a login for the target's host and user
+- **SSH passwords.** `pnxr-ssh` looks up a login for the target's host and user
   (session map, then netrc). If there is one, `ssh` runs without batch mode,
   with `NumberOfPasswordPrompts=1`, `SSH_ASKPASS_REQUIRE=force` and
   `SSH_ASKPASS` pointing to a small script in the temp folder that prints
-  `$NMC_SSH_PASSWORD`; the password is only in the environment of that `ssh`
+  `$PNXR_SSH_PASSWORD`; the password is only in the environment of that `ssh`
   process. Keys and the agent are still tried first. Without a login nothing
   changes (batch mode). An unknown host key still fails, since the helper would
   answer the yes/no question with the password.

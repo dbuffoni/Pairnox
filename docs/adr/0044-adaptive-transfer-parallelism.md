@@ -30,7 +30,7 @@ itself. The goal now: as automatic as possible for the user, with few settings.
   `p` pauses; a manual pause is never undone by the controller.
 - F1 on the settings screen explains all this (`settings::help_lines`).
 
-**The controller** (`nmc-transfer/src/tuning.rs`, every 3 s per job)
+**The controller** (`pnxr-transfer/src/tuning.rs`, every 3 s per job)
 
 - Throughput is a moving average (about 6 s), not two samples.
 - Slow start: from 2 files (1 for discreet, or the level that worked last time
@@ -52,7 +52,7 @@ itself. The goal now: as automatic as possible for the user, with few settings.
   the program runs.
 
 **Server memory file** (`connection-stats.json` in the data folder, small
-JSON; `nmc-transfer/src/stats.rs`): per server (`scheme://user@host`) the level
+JSON; `pnxr-transfer/src/stats.rs`): per server (`scheme://user@host`) the level
 a copy ended with, the learned limit, the number of copies and when it was last
 used; a server saved as a connection also records that connection's name and
 address. New copies start from it, and the learned limit applies at once.
@@ -95,8 +95,8 @@ remote one, and never replace existing files.
 
 - The tuner is unit-tested against a simulated link (`tuning::tests`) and the
   executor's wait against a real run (`level_zero_waits_and_then_continues`).
-- The window (QML) shows the same strings (they come from `nmc-frontend`); it
+- The window (QML) shows the same strings (they come from `pnxr-frontend`); it
   could not be built in the cloud, so the indicators were checked as terminal
-  screens (`NMC_SCREENS=dir cargo test -p nmc-tui --test app`).
+  screens (`PNXR_SCREENS=dir cargo test -p pnxr-tui --test app`).
 
 > 0.7.4: the *Generate random text files…* command was removed from the program; the `random-file` plugin replaces it.

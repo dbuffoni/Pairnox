@@ -5,7 +5,7 @@
 
 ## Context
 
-Plugins and scripts use the `pnxr` API (ADR 0015, 0016). A plugin could say
+Plugins and scripts use the `pnxr` API (ADR 0016, 0068). A plugin could say
 which Pairnox it needs (`min_pnxr`), but nothing said which API it was written
 for, so the API could not change without a risk of breaking plugins in other
 people's repositories. Errors were matched on their text, except

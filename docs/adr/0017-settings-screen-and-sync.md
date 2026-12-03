@@ -13,7 +13,7 @@ settings to remote instances when needed.
 
 ## Decision
 
-- **One screen, shared by both interfaces.** `nmc-frontend::settings`
+- **One screen, shared by both interfaces.** `pnxr-frontend::settings`
   describes every option (section, label, how it changes: toggle, choice,
   number, text) and builds the rows: options, then every command's
   shortcuts by category, then the commands that share settings. The window
@@ -28,8 +28,8 @@ settings to remote instances when needed.
   taken from another command is removed there, and the status line says
   so. Only keys that differ from the built-in ones are written to `[keys]`.
 - **Sending settings is explicit, not a sync.** "Send these settings to
-  another machine" (also `nmc config push`) writes this machine's
-  settings to another one; "Get the settings of another machine" (`nmc
+  another machine" (also `pnxr config push`) writes this machine's
+  settings to another one; "Get the settings of another machine" (`pnxr
   config pull`) reads them, then asks replace or merge. Nothing runs in
   the background and nothing is compared.
   - Through the agent (`agent://host`, `scs://host`) the location of the

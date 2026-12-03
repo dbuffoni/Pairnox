@@ -242,6 +242,10 @@ fn register_files(engine: &mut Engine, host: &Arc<Host>) {
         };
         h.delete(&paths, trash).map_err(error)
     });
+    op!("job", |h, kind: &str, args: Map| -> R<Dynamic> {
+        let args = json_of(Dynamic::from(args))?;
+        dynamic(&h.job(kind, &args).map_err(error)?)
+    });
     op!("fetch", |h, url: &str| -> R<Dynamic> {
         dynamic(&h.fetch(url, &Value::Null).map_err(error)?)
     });

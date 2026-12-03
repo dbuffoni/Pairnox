@@ -20,7 +20,7 @@ buttons were as wide as their own text.
   (6 to 8), five below 91 columns.
 - A plugin command has an optional `"short"` (1 to 8 characters, no control
   characters, checked when the manifest loads). Without it the first word of
-  the title cut at 8 is used, and `nmc plugin install` and `nmc test` warn.
+  the title cut at 8 is used, and `pnxr plugin install` and `pnxr test` warn.
 - The command list's help line (F1) says what the button says.
 - Window: every function-key button is as wide as `F10` plus `Commands`;
   only a longer label stretches its own button. The priority rule that drops

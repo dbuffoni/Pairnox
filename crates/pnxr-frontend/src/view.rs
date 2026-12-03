@@ -1233,17 +1233,13 @@ fn active_jobs(jobs: &[JobInfo], app: &App) -> Option<Active> {
     let running: Vec<&&JobInfo> = active.iter().filter(|j| j.state == JobState::Running).collect();
     let mut kinds = active.iter().map(|j| j.spec.kind);
     let verb = match kinds.next() {
-        Some(first) if kinds.all(|k| k == first) => match first {
-            JobKind::Copy => "Copying",
-            JobKind::Move => "Moving",
-            JobKind::Delete => "Deleting",
-        },
+        Some(first) if kinds.all(|k| k == first) => first.doing(),
         Some(_) => "Transfers",
         None => "Paused",
     };
     let levels: Vec<usize> = running
         .iter()
-        .filter(|j| j.spec.kind != JobKind::Delete)
+        .filter(|j| !matches!(j.spec.kind, JobKind::Delete | JobKind::Pack))
         .filter_map(|j| app.manager.job_parallelism(j.id).ok())
         .collect();
     Some(Active {
@@ -1406,11 +1402,22 @@ pub fn job_transport(job: &JobInfo, app: &App) -> String {
     }
 }
 
+/// "3/10 items"; a pack, which runs in one piece, says how many it packed.
+fn items_text(job: &JobInfo, app: &App) -> String {
+    if job.spec.kind == JobKind::Pack {
+        return match app.manager.report(job.id) {
+            Ok(report) if job.state == JobState::Completed => format!("{} items", report.done),
+            _ => "packing".into(),
+        };
+    }
+    format!("{}/{} items", job.finished_steps, job.total_steps)
+}
+
 /// How long a job has waited, run and moved data, from what this window saw.
 fn job_stats(job: &JobInfo, app: &App) -> String {
     use std::time::Instant;
     let Some(clock) = app.job_clock.get(&job.id) else {
-        return format!("{}/{} items", job.finished_steps, job.total_steps);
+        return items_text(job, app);
     };
     let now = Instant::now();
     let moved = clock.moved;
@@ -1418,7 +1425,7 @@ fn job_stats(job: &JobInfo, app: &App) -> String {
         (seconds >= 1.0 && moved > 0)
             .then(|| format!("avg {}/s", human_size((moved as f64 / seconds) as u64)))
     };
-    let items = format!("{}/{} items", job.finished_steps, job.total_steps);
+    let items = items_text(job, app);
     let mut parts = Vec::new();
     match (job.state, clock.started, clock.ended) {
         (JobState::Queued, _, _) => {
@@ -1476,7 +1483,10 @@ pub fn job_state(state: JobState) -> &'static str {
 
 /// A job of the transfer queue as one line.
 pub fn job_line(job: &JobInfo, app: &App) -> String {
-    let done = job.done_bytes + app.live_bytes.get(&job.id).copied().unwrap_or(0);
+    let mut done = job.done_bytes + app.live_bytes.get(&job.id).copied().unwrap_or(0);
+    if job.spec.kind == JobKind::Pack && job.state == JobState::Completed {
+        done = job.total_bytes; // a pack has no steps to add up
+    }
     let progress =
         percent(done, job.total_bytes).map_or_else(|| "   -".to_owned(), |p| format!("{p:>3}%"));
     let mut text = format!(

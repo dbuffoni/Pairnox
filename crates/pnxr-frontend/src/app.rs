@@ -14,12 +14,12 @@ use std::time::SystemTime;
 
 use async_trait::async_trait;
 use pnxr_app::AppContext;
-use pnxr_archive::{ArchiveFormat, PackOptions, archive_root};
+use pnxr_archive::{ArchiveFormat, archive_root};
 use pnxr_config::{Action, Bookmark, ExportBundle, ImportMode, Key, Keymap};
 use pnxr_index::{SearchCriteria, SearchHit, SortKey, SortSpec};
 use pnxr_ops::{
-    Conflict, ConflictAction, ConflictResolver, DeleteOptions, Resolution, apply_renames,
-    delete_paths, rename_conflicts, renamed,
+    Conflict, ConflictAction, ConflictResolver, Resolution, apply_renames, rename_conflicts,
+    renamed,
 };
 use pnxr_panel::{Listing, LoadRequest, Panel, SideId, Workspace};
 use pnxr_transfer::{JobEvent, JobId, JobInfo, JobKind, JobSpec, JobState, TransferManager};
@@ -123,15 +123,13 @@ pub enum AppEvent {
         /// Where the answer goes.
         reply: crate::dialogs::PluginReply,
     },
-    /// A script queues a copy, a move or a delete and waits for it.
+    /// A script queues a job (any kind) and waits for it.
     PluginJob {
-        /// What to do.
-        kind: JobKind,
-        /// The items.
-        sources: Vec<VfsPath>,
-        /// Where they go (not for a delete).
-        destination: Option<VfsPath>,
-        /// Where the end of the job is told (`"Completed"`, `"Failed"`, ...).
+        /// What to do, with the conflict policy the script asked for.
+        spec: pnxr_transfer::JobSpec,
+        /// The password of an encrypted pack or a protected archive.
+        password: Option<String>,
+        /// Where the end of the job is told, with its report.
         reply: crate::dialogs::PluginReply,
     },
     /// Something happened that plugins may react to.
@@ -1503,7 +1501,7 @@ impl App {
         destination: VfsPath,
     ) -> Option<JobId> {
         let options = self.context.job_options_to(None, Some(&destination));
-        let spec = JobSpec { kind, sources, destination: Some(destination), options, priority: 0 };
+        let spec = JobSpec::new(kind, sources, Some(destination), options);
         let title = spec.title();
         let id = match self.manager.submit(spec) {
             Ok(id) => {
@@ -1635,13 +1633,7 @@ impl App {
                         "Unknown archive type: {name} (try .zip, .7z, .tar.zst)"
                     ));
                 };
-                self.set_status(format!("Packing {name}…"));
-                self.spawn_task(async move {
-                    let result =
-                        pnxr_archive::pack(&registry, &paths, &output, PackOptions::new(format))
-                            .await;
-                    done(result.map(|count| format!("Packed {count} entries into {name}")), None)
-                });
+                self.submit_pack(paths, output, format, 6, None);
             }
             purpose @ InputPurpose::ArchivePassword(_) => {
                 self.submit_archive_input(purpose, dialog.field.text())
@@ -1756,7 +1748,6 @@ impl App {
     }
 
     fn confirmed(&mut self, purpose: ConfirmPurpose) {
-        let registry = self.context.registry.clone();
         match purpose {
             ConfirmPurpose::ReplaceFunctionKey { id, name, chord } => {
                 if let Ok(chord) = chord.parse() {
@@ -1766,22 +1757,13 @@ impl App {
             ConfirmPurpose::Delete { paths, trash } => {
                 self.workspace.active_mut().clear_selection();
                 self.basket_forget(&paths);
-                self.spawn_task(async move {
-                    let count = paths.len();
-                    let options = DeleteOptions { use_trash: trash, observer: None };
-                    let result =
-                        delete_paths(&registry, &paths, options).await.and_then(|report| {
-                            match report.failed.first() {
-                                Some((_, message)) => {
-                                    Err(pnxr_vfs::VfsError::Other(message.clone()))
-                                }
-                                None => Ok(()),
-                            }
-                        });
-                    let verb = if trash { "Moved to trash" } else { "Deleted" };
-                    let noun = if count == 1 { "item" } else { "items" };
-                    done(result.map(|()| format!("{verb}: {count} {noun}")), None)
-                });
+                let spec = self.context.delete_job(paths, trash);
+                let title = spec.title();
+                match self.manager.submit(spec) {
+                    Ok(_) => self.set_status(format!("Queued: {title}")),
+                    Err(e) => self.set_error(e.to_string()),
+                }
+                self.refresh_jobs();
             }
             ConfirmPurpose::GitDiscard(dir, files) => self.git_discard(dir, files),
             ConfirmPurpose::ChecksumOverwrite(job) => self.write_checksum_files(*job, true),
@@ -2214,17 +2196,16 @@ impl App {
         let options = self.context.job_options_to(None, Some(&destination));
         self.spawn_task(async move {
             let result = async {
+                // Open the archive and read one file now: when that needs a
+                // password the user is asked, instead of the job failing.
                 let provider = registry.provider_for(&root).await?;
-                let listing = collect_listing(provider.as_ref(), &root).await?;
                 probe_member(provider.as_ref(), &root).await?;
-                let members: Vec<VfsPath> = listing.iter().map(|e| root.join(&e.name)).collect();
-                let spec = JobSpec {
-                    kind: JobKind::Copy,
-                    sources: members,
-                    destination: Some(destination),
+                let spec = JobSpec::new(
+                    JobKind::Unpack,
+                    vec![archive.clone()],
+                    Some(destination),
                     options,
-                    priority: 0,
-                };
+                );
                 let title = spec.title();
                 manager.submit(spec).map_err(|e| pnxr_vfs::VfsError::Other(e.to_string()))?;
                 Ok(format!("Queued: {title}"))

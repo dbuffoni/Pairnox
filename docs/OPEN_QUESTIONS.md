@@ -13,15 +13,15 @@ Decisions that should not be taken without the owner.
 
 ## Open
 
-1. **Windows and macOS packages of the window.** The window builds on the
-   same code everywhere, but only the Linux AppImage is produced. Installers
-   for Windows (MSI/NSIS with windeployqt) and macOS (signed .dmg with
-   macdeployqt) need signing certificates that only the owner can provide.
+1. **Signing of the Windows and macOS packages.** The installers, the
+   portable zip and the disk image are built (`.github/workflows/installers.yml`,
+   [docs/ci.md](ci.md)) but are unsigned: signing needs certificates that only
+   the owner can provide.
 
-2. **High-level functions in phase 4.** The roadmap puts "TypeScript
-   extensions and high-level functions" in phase 4, while the base version
+2. **High-level functions in phase 4.** The roadmap puts "extensions
+   and high-level functions" in phase 4, while the base version
    leaves out folder synchronization and disk utilities (space used,
-   cleanup, duplicates). Extensions are done (ADR 0015, 0016); the
+   cleanup, duplicates). Extensions are done (ADR 0016, 0068); the
    high-level functions are not started. Build them natively next, leave
    them to plugins, or keep them out for now?
 

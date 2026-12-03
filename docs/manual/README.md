@@ -823,11 +823,18 @@ route taken; `--route` chooses one.
 
 ## The transfer queue
 
-Copies and moves run in the background as jobs. **Ctrl+J** shows the queue:
+Copies, moves, deletions, packing and unpacking run in the background as jobs.
+**Ctrl+J** shows the queue:
 progress, speed and errors of each job, with keys to pause (`p`), resume or
 retry (`r`), cancel (`c`), change priority (`+`/`-`), change how many files
 are copied at once (`[`/`]`), switch the automatic choice of that number on or
 off for the job (`a`) and clear finished jobs (`x`).
+
+Deleting to the trash is a job too. A few items (fewer than the setting
+*Delete at once below this many items*, 20 by default) start at once, even
+when other jobs are busy; more wait their turn like a copy. A script that
+asks for a job gets the same treatment, and its conflict policy can only be
+more cautious than your setting, never less.
 
 ### How many files at once
 
@@ -947,11 +954,14 @@ folder you use often is a few keys away without bookmarking it.
 
 ## Plugins and scripts
 
-Pairnox runs extensions written in TypeScript (or JavaScript) with a
-small `pnxr` API to list, read, write, copy and search files on any location.
-Scripts run in a sandbox: they can only touch the paths they were allowed.
+Pairnox runs scripts written in Rhai and plugins that are Rhai or compiled to
+WebAssembly (WASM), all with the same API to list, read, write, copy, move,
+fetch and ask the user, on any location. They run in a sandbox: scripts and
+plugins can only touch the paths and use the permissions they were given.
+TypeScript scripts and plugins of earlier versions are not run any more;
+Pairnox says so once at the first start. See [scripting.md](../scripting.md).
 
-- `pnxr run script.ts` runs a script from the command line, with
+- `pnxr run script.rhai` runs a script from the command line, with
   `--allow-read` and `--allow-write` for the paths it may use.
 - Installing, writing and publishing plugins, repositories included, is in
   [plugins.md](../plugins.md). In short: `pnxr plugin available`, `pnxr plugin
@@ -975,7 +985,7 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   the category their manifest names (`"category": "Files"`), or in
   **Plugins**. Each can have a shortcut (Ctrl+K in the list).
 - Your own scripts go in the `scripts` folder of the data folder
-  (`~/.local/share/pairnox/scripts` on Linux). Each `.ts` or `.js`
+  (`~/.local/share/pairnox/scripts` on Linux). Each `.rhai`
   file there is a command in the **Scripts** category, which can have a
   shortcut too. It runs on the active panel like a script from a panel, with
   no question, since you put it there.
@@ -995,9 +1005,13 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   `failed:` and the reason. To write a plugin with an AI assistant, see
   [Developing a plugin with AI](../plugins.md#developing-a-plugin-with-ai), with
   a prompt to paste.
-- The window has no script engine of its own: it runs scripts and plugins
-  with the `pnxr` program installed next to it (the AppImage has both), so
-  they behave exactly as from the command line.
+- The window runs scripts and plugins itself, with the same engines as
+  `pnxr`, so they behave exactly as from the command line. Dialogs a plugin
+  asks for (alert, confirm, prompt, pick, form) are the program's own, with
+  the plugin's name in the title.
+- A plugin can start by itself: its `events` entry runs a handler when a
+  folder shown in a panel changes. It needs the `events` permission and your
+  yes, shown in words like the other permissions.
 
 - `pnxr test SCRIPT_OR_PLUGIN` tries it on sample files in a throwaway
   folder and lists what it printed and which files it created, removed and
@@ -1006,7 +1020,7 @@ Scripts run in a sandbox: they can only touch the paths they were allowed.
   AI assistants.
 - **Tools/Write a script with AI…** (F9) asks what the script should do;
   Claude writes it with your Anthropic API key, `pnxr test` checks it, and
-  Claude fixes it until it passes. It then appears under **Scripts**. From
+  Claude fixes it until it passes (in Rhai). It then appears under **Scripts**. From
   the command line: `pnxr ai new "description"`. Anthropic is the default;
   **Settings, AI providers…** (also in the Pairnox menu) adds OpenRouter,
   OpenAI, a local model (Ollama, LM Studio) or any server that speaks the
@@ -1073,7 +1087,7 @@ jobs. Every command accepts the same locations as the panels.
 | `pnxr hash FILE...` | Checksums (`--algorithm blake3`, `xxh3` or `sha256`) |
 | `pnxr find DIR` | Search by `--name`, `--content` (`--regex`), size and age; `--archives` looks inside archives |
 | `pnxr pick [LOCATION]` | Use the terminal interface as a file chooser: the choice is printed on standard output (`--dir`, `--multiple`, `-0`) |
-| `pnxr pack` / `pnxr unpack` | Create and extract archives |
+| `pnxr pack` / `pnxr unpack` | Create and extract archives (`--queue` adds the job to the queue) |
 | `pnxr rename FILE...` | Rename many files with a template (`[N]`, `[E]`, `[C]` counter, find and replace); `--preview` shows the new names only |
 | `pnxr jobs` | Show and control the transfer queue |
 | `pnxr config path / show / export / import` | Locate, print, back up and restore the settings |
@@ -1141,7 +1155,8 @@ with a dot.
     between folders, git marks, icons for the kinds of files.
   - Transfers: jobs at the same time (1 runs them one after the other, in
     priority order), files at the same time in a job, the check after
-    copying, what to do when a file exists, the bandwidth limit, retries.
+    copying, what to do when a file exists, the bandwidth limit, retries, and how
+    many items to delete to the trash at once.
   - Viewer: wrapping, tab width, when to open files as hex.
   - Window fonts: the font and its size for all text, and the fixed-width
     font of the viewers and lists (empty or 0: the system's). Only the
@@ -1263,7 +1278,7 @@ on the settings screen (Ctrl+,).
 Every command, with all its shortcuts, is in the [command list (F9)](#commands-f9).
 
 
-## The pnxr command, messages and pictures in the terminal (0.7.1)
+## The pnxr command, messages and pictures in the terminal
 
 - **Pairnox menu, Install the pnxr command…** puts a `pnxr` launcher in
   `~/.local/bin` (or a folder you type) so that the terminal interface and the
@@ -1285,22 +1300,23 @@ Every command, with all its shortcuts, is in the [command list (F9)](#commands-f
   terminal* (or the variable `PNXR_IMAGES=kitty|iterm2|sixel|blocks|sextants`)
   forces one; sextants are sharper but need a font that has them.
 
-## Script library (0.7.3)
+## Script library
 
 Scripts can use global, synchronous functions, with nothing to import:
 
-```ts
-for (const photo of panel.files().filter((f) => f.ext === "jpg")) {
-  photo.moveTo(panel.dir(format(photo.modified ?? now(), "YYYY")).make());
+```rhai
+for photo in panel.files().filter(|f| f.ext.to_lower() == "jpg") {
+    let year = format_date(photo.modified ?? now(), "YYYY");
+    photo.move_to(panel.dir(year).make());
 }
 ```
 
-`panel`, `other`, `selection`, `file()`, `dir()`, `path`, `log`, `warn`,
-`progress`, `today`, `now`, `format`, `slug`, `pad`, `sortBy`, `groupBy`,
-`unique`, `run`. The older `pnxr.*` functions still work. `pnxr run --types`
-prints all the declarations.
+`panel`, `other`, `selection`, `file()`, `dir()`, `log`, `progress`, `today()`,
+`now()`, `format_date`, `slug`, `pad`, `sort_by`, `group_by`, `unique`, `run`.
+`pnxr run --types` prints all the declarations; the guide is
+[`crates/pnxr-rhai/GUIDE.md`](../../crates/pnxr-rhai/GUIDE.md).
 
-## Quick view: small pictures (0.7.3)
+## Quick view: small pictures
 
 Shift+F12 in the quick view (or Settings, Viewer, *Quick view: keep small
 pictures small*) shows a picture smaller than the panel at its own size,

@@ -35,7 +35,7 @@ the error and offers "ask every time"; nothing is stored.
 
 ## Tests
 
-Unit tests run a fake command on every Unix system (`NMC_SECRET_TOOL` /
+Unit tests run a fake command on every Unix system (`PNXR_SECRET_TOOL` /
 `set_command`), so the macOS backend is tested on Linux too. The real stores
 are tested only in the full CI tier, on the Windows runner and on the macOS
 runner (which first makes a throwaway default keychain), with a throwaway host

@@ -832,13 +832,7 @@ impl App {
             let options = self
                 .context
                 .job_options_to(Some(pnxr_ops::ConflictPolicy::Overwrite), Some(&destination));
-            let spec = JobSpec {
-                kind: JobKind::Copy,
-                sources,
-                destination: Some(destination),
-                options,
-                priority: 0,
-            };
+            let spec = JobSpec::new(JobKind::Copy, sources, Some(destination), options);
             if let Err(e) = self.manager.submit(spec) {
                 self.set_error(e.to_string());
             }

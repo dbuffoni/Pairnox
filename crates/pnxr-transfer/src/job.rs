@@ -25,6 +25,60 @@ pub enum JobKind {
     Move,
     /// Delete sources.
     Delete,
+    /// Pack sources into the archive file named by the destination.
+    Pack,
+    /// Copy everything in the archive (the only source) to the destination
+    /// folder.
+    Unpack,
+}
+
+impl JobKind {
+    /// The name scripts and the command line use.
+    pub fn name(self) -> &'static str {
+        match self {
+            JobKind::Copy => "copy",
+            JobKind::Move => "move",
+            JobKind::Delete => "delete",
+            JobKind::Pack => "pack",
+            JobKind::Unpack => "unpack",
+        }
+    }
+
+    /// The kind with this name.
+    pub fn parse(name: &str) -> Option<JobKind> {
+        [JobKind::Copy, JobKind::Move, JobKind::Delete, JobKind::Pack, JobKind::Unpack]
+            .into_iter()
+            .find(|kind| kind.name() == name)
+    }
+
+    /// Whether jobs of this kind need a destination.
+    pub fn needs_destination(self) -> bool {
+        self != JobKind::Delete
+    }
+
+    /// The word of the jobs window ("Copying").
+    pub fn doing(self) -> &'static str {
+        match self {
+            JobKind::Copy => "Copying",
+            JobKind::Move => "Moving",
+            JobKind::Delete => "Deleting",
+            JobKind::Pack => "Packing",
+            JobKind::Unpack => "Unpacking",
+        }
+    }
+}
+
+/// What a pack job makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackSpec {
+    /// The archive format.
+    pub format: pnxr_archive::ArchiveFormat,
+    /// Compression level, 1 to 9.
+    pub level: u32,
+    /// Whether the archive is encrypted. The password is never written to
+    /// the journal: it is given to the manager with the job and lives in
+    /// memory only, so after a restart the job asks to be started again.
+    pub encrypted: bool,
 }
 
 fn default_auto() -> bool {
@@ -52,6 +106,9 @@ pub struct JobOptions {
     pub retry: RetryPolicy,
     /// Per-job bandwidth limit in bytes/s (0 = only the global limit).
     pub bandwidth_limit: u64,
+    /// For delete jobs: move to the recycle bin when the provider has one.
+    #[serde(default)]
+    pub trash: bool,
 }
 
 impl Default for JobOptions {
@@ -64,6 +121,7 @@ impl Default for JobOptions {
             auto_parallelism: true,
             retry: RetryPolicy { attempts: 3, ..Default::default() },
             bandwidth_limit: 0,
+            trash: false,
         }
     }
 }
@@ -81,9 +139,27 @@ pub struct JobSpec {
     pub options: JobOptions,
     /// Higher runs first. Jobs with equal priority run in submission order.
     pub priority: i32,
+    /// For pack jobs: what to make.
+    #[serde(default)]
+    pub pack: Option<PackSpec>,
+    /// Start at once, even when the jobs allowed at the same time are
+    /// running (quick jobs that should not wait behind big copies, such as a
+    /// few files to the trash). The job still shows in the jobs window.
+    #[serde(default)]
+    pub immediate: bool,
 }
 
 impl JobSpec {
+    /// A job of `kind` with normal priority.
+    pub fn new(
+        kind: JobKind,
+        sources: Vec<VfsPath>,
+        destination: Option<VfsPath>,
+        options: JobOptions,
+    ) -> Self {
+        JobSpec { kind, sources, destination, options, priority: 0, pack: None, immediate: false }
+    }
+
     /// What the job does, without the places: "Copy 3 items", "Move a.txt",
     /// "Delete b.txt".
     pub fn what(&self) -> String {
@@ -94,6 +170,8 @@ impl JobSpec {
         match (self.kind, &self.destination) {
             (JobKind::Copy, Some(_)) => format!("Copy {what}"),
             (JobKind::Move, Some(_)) => format!("Move {what}"),
+            (JobKind::Pack, Some(_)) => format!("Pack {what}"),
+            (JobKind::Unpack, Some(_)) => format!("Unpack {what}"),
             (JobKind::Delete, _) | (_, None) => format!("Delete {what}"),
         }
     }
@@ -112,9 +190,24 @@ impl JobSpec {
         match (self.kind, &self.destination) {
             (JobKind::Copy, Some(d)) => format!("Copy {what} to {}", d.shown()),
             (JobKind::Move, Some(d)) => format!("Move {what} to {}", d.shown()),
+            (JobKind::Pack, Some(d)) => format!("Pack {what} into {}", d.shown()),
+            (JobKind::Unpack, Some(d)) => format!("Unpack {what} to {}", d.shown()),
             (JobKind::Delete, _) | (_, None) => format!("Delete {what}"),
         }
     }
+}
+
+/// What a finished job did, the same for every kind of job.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct JobReport {
+    /// Items done: files copied, moved, packed or deleted.
+    pub done: usize,
+    /// Items left alone because of the conflict policy.
+    pub skipped: usize,
+    /// What failed, one line each.
+    pub failed: Vec<String>,
+    /// Bytes written (read, for a pack).
+    pub bytes: u64,
 }
 
 /// Lifecycle of a job.

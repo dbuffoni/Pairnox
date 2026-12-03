@@ -12,7 +12,7 @@ clean SVG and approved on 2026-11-27.
 
 ## Decision
 
-- Formerly NemesisCommander / SuperCommander: the old artwork is gone from the
+- Formerly Pairnox / Pairnox: the old artwork is gone from the
   product (it stays in git history).
 - Three masters in `branding/`, never edited: the icon, the wordmark for light
   backgrounds and the wordmark for dark backgrounds.

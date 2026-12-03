@@ -27,7 +27,7 @@ window and in the terminal, for local and remote places alike.
   one in the other panel, while Esc leaves that panel as it is.
 - Both panels resolve locations with `resolve_location`, the call used by
   Go to, drives and plain bookmarks, so remote and archive targets need no
-  separate code. All of it lives in `nmc-frontend`, shared by TUI and GUI.
+  separate code. All of it lives in `pnxr-frontend`, shared by TUI and GUI.
 - Targets are edited by adding them with Ctrl+Shift+B or in `config.toml`;
   Delete in the list still removes the whole bookmark. A dedicated editor
   can come later if needed.
@@ -35,5 +35,5 @@ window and in the terminal, for local and remote places alike.
 ## Consequences
 
 - The bookmark list shows `→ target` or `→ N targets` after the folder.
-- Settings merge (import, `nmc config push/pull`) keeps working by name: a
+- Settings merge (import, `pnxr config push/pull`) keeps working by name: a
   merged bookmark takes its targets from the incoming side.
