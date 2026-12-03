@@ -23,12 +23,15 @@ mkdir -p "$home/data/plugins/demo-dialogs" "$home/data/scripts"
 cp "$root/scripts/demo-plugin-dialogs.json" "$home/data/plugins/demo-dialogs/plugin.json"
 cp "$root/scripts/demo-plugin-dialogs.rhai" "$home/data/plugins/demo-dialogs/main.rhai"
 
+failed=0
+cfgdir="$home/cfg"   # a shot may use another settings folder (see below)
 shot() { # NAME THEME SIZE KEYS
-  local env=(HOME="$home" PNXR_CONFIG_DIR="$home/cfg" PNXR_DATA_DIR="$home/data"
+  local env=(HOME="$home" PNXR_CONFIG_DIR="$cfgdir" PNXR_DATA_DIR="$home/data"
              XDG_RUNTIME_DIR="$home" QT_QPA_PLATFORM=offscreen PNXR_TEST_PALETTE="$2")
   [ "$2" = dark ] && env+=(QT_QUICK_CONTROLS_STYLE=Material QT_QUICK_CONTROLS_MATERIAL_THEME=Dark)
   env "${env[@]}" "$gui" --self-test --size="$3" --keys="$4" \
-    --screenshot="$out/$1-$2-$3.png" "$home/left" "$home/right" >/dev/null 2>"$out/$1-$2-$3.log"
+    --screenshot="$out/$1-$2-$3.png" "$home/left" "$home/right" >/dev/null 2>"$out/$1-$2-$3.log" \
+    || { echo "FAILED: $1-$2-$3" >&2; failed=1; }
   if grep -q 'qrc:/' "$out/$1-$2-$3.log"; then
     echo "QML warnings in $1-$2-$3" >&2
     warned=1
@@ -37,6 +40,9 @@ shot() { # NAME THEME SIZE KEYS
 # The question to allow the plugin comes once; the pictures below come after it.
 shot plugin-allow dark 1280x800 "Ctrl+X Enter"
 shot plugin-allowed dark 1280x800 "Ctrl+X Enter Enter"
+# A bookmark that is a startup place, for the question when it is removed.
+mkdir -p "$home/cfg-startup"
+printf '[[bookmarks]]\nname = "work"\npath = "%s"\n\n[startup]\nright = "bookmark:work"\n' "$home/left" > "$home/cfg-startup/config.toml"
 echo "// old" > "$home/data/scripts/tidy.ts"   # the note is shown once, at the next start
 shot plugin-old-scripts dark 1280x800 "Down"
 for theme in dark light; do
@@ -56,6 +62,11 @@ for theme in dark light; do
     shot viewer $theme $size "Down Down F3"
     shot properties $theme $size "Down Down Ctrl+E"
     shot copy $theme $size "Down Down F5"
+    # 0.8.10: the startup settings and the bookmark that cannot be removed.
+    shot settings-startup $theme $size "Ctrl+, s t a r t u p"
+    cfgdir="$home/cfg-startup"
+    shot bookmark-in-use $theme $size "Ctrl+D Delete"
+    cfgdir="$home/cfg"
     # Dialogs a plugin asks for (the first Ctrl+X Enter allows the plugin).
     shot plugin-confirm $theme $size "Ctrl+X Enter"
     shot plugin-prompt $theme $size "Ctrl+X Enter Enter"
@@ -66,4 +77,5 @@ for theme in dark light; do
 done
 echo "pictures in $out"
 # PNXR_STRICT=1 (CI): QML warnings fail the run.
+[ "$failed" = 0 ] || exit 1
 [ "$warned" = 0 ] || [ -z "${PNXR_STRICT:-}" ] || exit 1

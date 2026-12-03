@@ -1,0 +1,59 @@
+# Pictures of the Qt window on Windows (real Windows fonts and DPI rules), to
+# look at before a release. The pictures are pushed to the branch
+# `qt-shots-windows` as well as uploaded as an artifact, so they can be read
+# where the artifact host is not reachable.
+name: Qt pictures on Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/project-thread-pm3blh"]
+    paths: [".github/workflows/qt-windows-shots.yml", "scripts/qt-screenshots.sh"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: gui
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.9.3"
+          cache: true
+      - run: cargo build -p pnxr-cli
+      - run: cargo build -p pnxr-gui
+      - name: Take the pictures
+        shell: bash
+        env:
+          PNXR_GUI: target/debug/pnxr-gui.exe
+        run: scripts/qt-screenshots.sh "$RUNNER_TEMP/shots" 2>&1 | tail -n 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qt-screenshots-windows
+          path: ${{ runner.temp }}/shots/*
+          if-no-files-found: ignore
+      - name: Push the pictures to a branch
+        if: always()
+        shell: bash
+        run: |
+          set -e
+          d="$RUNNER_TEMP/branch"; mkdir -p "$d"
+          cp "$RUNNER_TEMP"/shots/*.png "$d"/ || true
+          cp "$RUNNER_TEMP"/shots/*.log "$d"/ || true
+          cd "$d"
+          git init -q; git checkout -q -b qt-shots-windows
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git add -A; git commit -q -m "Qt pictures on Windows ($GITHUB_SHA)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" qt-shots-windows
