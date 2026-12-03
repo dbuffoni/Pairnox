@@ -167,8 +167,7 @@ impl App {
     fn start_watching(&self, folders: &[PathBuf]) -> Option<Box<dyn std::any::Any + Send>> {
         use notify::Watcher;
         let events = self.events.clone();
-        // The system may report paths by their real names (macOS: /private/var
-        // for /var), so both spellings of each folder are watched for.
+        // macOS reports real paths (`/private/var/..` for `/var/..`): match both.
         let roots: Vec<(PathBuf, PathBuf)> = folders
             .iter()
             .map(|f| (f.clone(), std::fs::canonicalize(f).unwrap_or_else(|_| f.clone())))
@@ -182,7 +181,7 @@ impl App {
                 for path in &event.paths {
                     let Some((folder, _)) = roots
                         .iter()
-                        .find(|(shown, real)| path.starts_with(shown) || path.starts_with(real))
+                        .find(|(r, real)| path.starts_with(r) || path.starts_with(real))
                     else {
                         continue;
                     };
