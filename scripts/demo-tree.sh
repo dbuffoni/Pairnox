@@ -83,3 +83,9 @@ if command -v cargo >/dev/null; then
   rm "$h/Documents/guide.md"
 fi
 touch -d '2026-11-02 09:15' "$h/Documents/invoice-2026-114.txt" 2>/dev/null || true
+# Dates that look lived in, not all the moment the script ran.
+d=0
+for f in "$h"/Projects/* "$h"/Pictures/* "$h"/Pictures/2026/* "$h"/Pictures/*.png "$h"/Projects/*/* "$h"/Downloads/* "$h"/Music/* "$h"/Documents/*; do
+  [ -e "$f" ] || continue
+  d=$((d + 9)); touch -d "2026-0$((d % 9 + 1))-$((d % 27 + 1)) 1$((d % 9)):$((d % 50 + 10))" "$f" 2>/dev/null || true
+done

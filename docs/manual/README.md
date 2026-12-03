@@ -1270,7 +1270,7 @@ on the settings screen (Ctrl+,).
 Every command, with all its shortcuts, is in the [command list (F9)](#commands-f9).
 
 
-## The pnxr command, messages and pictures in the terminal (0.7.1)
+## The pnxr command, messages and pictures in the terminal
 
 - **Pairnox menu, Install the pnxr command…** puts a `pnxr` launcher in
   `~/.local/bin` (or a folder you type) so that the terminal interface and the
@@ -1292,22 +1292,23 @@ Every command, with all its shortcuts, is in the [command list (F9)](#commands-f
   terminal* (or the variable `PNXR_IMAGES=kitty|iterm2|sixel|blocks|sextants`)
   forces one; sextants are sharper but need a font that has them.
 
-## Script library (0.7.3)
+## Script library
 
 Scripts can use global, synchronous functions, with nothing to import:
 
-```ts
-for (const photo of panel.files().filter((f) => f.ext === "jpg")) {
-  photo.moveTo(panel.dir(format(photo.modified ?? now(), "YYYY")).make());
+```rhai
+for photo in panel.files().filter(|f| f.ext.to_lower() == "jpg") {
+    let year = format_date(photo.modified ?? now(), "YYYY");
+    photo.move_to(panel.dir(year).make());
 }
 ```
 
-`panel`, `other`, `selection`, `file()`, `dir()`, `path`, `log`, `warn`,
-`progress`, `today`, `now`, `format`, `slug`, `pad`, `sortBy`, `groupBy`,
-`unique`, `run`. The older `pnxr.*` functions still work. `pnxr run --types`
-prints all the declarations.
+`panel`, `other`, `selection`, `file()`, `dir()`, `log`, `progress`, `today()`,
+`now()`, `format_date`, `slug`, `pad`, `sort_by`, `group_by`, `unique`, `run`.
+`pnxr run --types` prints all the declarations; the guide is
+[`crates/pnxr-rhai/GUIDE.md`](../../crates/pnxr-rhai/GUIDE.md).
 
-## Quick view: small pictures (0.7.3)
+## Quick view: small pictures
 
 Shift+F12 in the quick view (or Settings, Viewer, *Quick view: keep small
 pictures small*) shows a picture smaller than the panel at its own size,
