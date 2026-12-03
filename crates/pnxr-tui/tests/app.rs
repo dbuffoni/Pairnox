@@ -1177,6 +1177,103 @@ async fn bookmarks_are_saved_and_opened() {
     assert!(h.names(SideId::Left).contains(&"docs".to_owned()));
 }
 
+#[tokio::test]
+async fn a_bookmark_that_is_a_startup_place_cannot_be_removed() {
+    let mut h = Harness::with_context(|context| {
+        let path = context.paths.config_dir.join("..").display().to_string();
+        context.config.bookmarks.push(pnxr_config::Bookmark {
+            name: "work".into(),
+            path,
+            targets: Vec::new(),
+        });
+        context.config.startup.right = pnxr_config::StartupPlace::Bookmark("work".into());
+    })
+    .await;
+    h.key("Ctrl+D");
+    h.key("Delete");
+    let Some(Overlay::Confirm(dialog)) = h.app.overlay() else { panic!("a question") };
+    assert_eq!(dialog.title, "Bookmark in use");
+    let text = dialog.lines.join(" ");
+    assert!(text.contains("work") && text.contains("right panel"), "{text}");
+    // No: nothing is removed. Yes: the settings open.
+    h.key("n");
+    assert_eq!(h.app.context().config.bookmarks.len(), 1);
+    h.key("Ctrl+D");
+    h.key("Delete");
+    h.key("y");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Settings(_))));
+    assert_eq!(h.app.context().config.bookmarks.len(), 1);
+}
+
+#[tokio::test]
+async fn an_unused_bookmark_is_still_removed() {
+    let mut h = Harness::with_settings(|c| {
+        c.bookmarks.push(pnxr_config::Bookmark {
+            name: "work".into(),
+            path: "/".into(),
+            targets: Vec::new(),
+        });
+        c.startup.left = pnxr_config::StartupPlace::Bookmark("other".into());
+    })
+    .await;
+    h.key("Ctrl+D");
+    h.key("Delete");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Confirm(d)) if d.title == "Remove"));
+    h.key("y");
+    assert!(h.app.context().config.bookmarks.is_empty());
+}
+
+#[tokio::test]
+async fn a_folder_that_vanishes_sends_the_panel_to_its_parent() {
+    let mut h = Harness::new().await;
+    h.focus("docs");
+    h.key("Enter");
+    h.settle().await;
+    assert_eq!(h.names(SideId::Left), ["..", "readme.md"]);
+    fs::remove_dir_all(h.path("left/docs")).unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    assert_eq!(h.names(SideId::Left), ["..", "a.txt", "notes.txt"]);
+    assert_eq!(h.current(), "..", "no docs row left to stand on");
+    assert!(h.status().contains("is gone"), "{}", h.status());
+}
+
+#[tokio::test]
+async fn the_last_locations_are_written_when_a_panel_changes_folder() {
+    let mut h = Harness::new().await;
+    h.focus("docs");
+    h.key("Enter");
+    h.settle().await;
+    let [left, right] = h.app.context().paths.load_last_locations();
+    assert!(left.unwrap().ends_with("left/docs"));
+    assert!(right.unwrap().ends_with("right"));
+}
+
+#[tokio::test]
+async fn the_startup_settings_are_changed_on_the_settings_screen() {
+    let mut h = Harness::with_settings(|c| {
+        c.bookmarks.push(pnxr_config::Bookmark {
+            name: "work".into(),
+            path: "/".into(),
+            targets: Vec::new(),
+        });
+    })
+    .await;
+    h.key("Ctrl+,");
+    for c in "left panel at startup".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Right");
+    assert_eq!(h.app.context().config.startup.left, pnxr_config::StartupPlace::Last);
+    h.key("Right");
+    assert_eq!(
+        h.app.context().config.startup.left,
+        pnxr_config::StartupPlace::Bookmark("work".into())
+    );
+    h.key("Delete");
+    assert_eq!(h.app.context().config.startup.left, pnxr_config::StartupPlace::Current);
+}
+
 /// Desktops such as GNOME keep Shift+F1/F5/F7 for themselves, so the same
 /// commands answer to Shift+F too.
 #[tokio::test]

@@ -485,6 +485,9 @@ pub enum ConfirmPurpose {
     ChecksumOverwrite(Box<crate::app::ChecksumJob>),
     /// Discard the changes of these files (names relative to the folder).
     GitDiscard(std::path::PathBuf, Vec<String>),
+    /// A bookmark cannot be removed because a panel starts on it: yes
+    /// opens the settings, where the startup place is changed.
+    OpenStartupSettings,
     /// A server of a saved `scs://` location does not answer: offer to
     /// install `pnxr serve` there (its host).
     OfferInstall(String),

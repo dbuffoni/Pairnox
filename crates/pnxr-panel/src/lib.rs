@@ -19,6 +19,7 @@ mod panel;
 mod workspace;
 
 pub use panel::{
-    BRANCH_LIMIT, Listing, LoadRequest, PARENT, Panel, SelectionSummary, load, set_hide_ds_store,
+    BRANCH_LIMIT, Listing, LoadRequest, PARENT, Panel, Recovered, STORED_TIMEOUT, SelectionSummary,
+    load, set_hide_ds_store,
 };
 pub use workspace::{Side, SideId, Workspace};

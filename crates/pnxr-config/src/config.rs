@@ -205,6 +205,95 @@ impl Default for PanelSettings {
     }
 }
 
+/// What one panel shows when the program starts.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum StartupPlace {
+    /// The folder the program was started from (the way it always was).
+    #[default]
+    Current,
+    /// The folder the panel showed when the program was closed.
+    Last,
+    /// The bookmark with this name.
+    Bookmark(String),
+}
+
+impl StartupPlace {
+    /// The text kept in the settings file: empty, `last` or `bookmark:NAME`.
+    pub fn to_text(&self) -> String {
+        match self {
+            StartupPlace::Current => String::new(),
+            StartupPlace::Last => "last".to_owned(),
+            StartupPlace::Bookmark(name) => format!("bookmark:{name}"),
+        }
+    }
+
+    /// The place a settings text names (anything unknown is the current folder).
+    pub fn from_text(text: &str) -> Self {
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("last") {
+            StartupPlace::Last
+        } else if let Some(name) = text.strip_prefix("bookmark:") {
+            StartupPlace::Bookmark(name.trim().to_owned())
+        } else {
+            StartupPlace::Current
+        }
+    }
+
+    /// The bookmark it names, if it is one.
+    pub fn bookmark(&self) -> Option<&str> {
+        match self {
+            StartupPlace::Bookmark(name) => Some(name),
+            _ => None,
+        }
+    }
+}
+
+impl Serialize for StartupPlace {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_text())
+    }
+}
+
+impl<'de> Deserialize<'de> for StartupPlace {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(|text| StartupPlace::from_text(&text))
+    }
+}
+
+/// What the panels show at startup, and where they go when a place cannot
+/// be reached (ADR 0071).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StartupSettings {
+    /// What the left panel shows.
+    pub left: StartupPlace,
+    /// What the right panel shows.
+    pub right: StartupPlace,
+    /// Where a panel goes when its place cannot be reached; empty: the home
+    /// folder. A folder or a URI.
+    pub fallback: String,
+}
+
+impl StartupSettings {
+    /// Nothing was changed: the file has no startup section.
+    pub fn is_unchanged(&self) -> bool {
+        *self == StartupSettings::default()
+    }
+
+    /// The panels that start on the bookmark `name`, for the message that
+    /// explains why it cannot be removed (`left panel`, `right panel`).
+    pub fn panels_using(&self, name: &str) -> Vec<&'static str> {
+        let mut panels = Vec::new();
+        if self.left.bookmark() == Some(name) {
+            panels.push("left");
+        }
+        if self.right.bookmark() == Some(name) {
+            panels.push("right");
+        }
+        panels
+    }
+}
+
 impl PanelSettings {
     /// The initial sort as a [`SortSpec`].
     pub fn sort_spec(&self) -> SortSpec {
@@ -465,6 +554,10 @@ pub struct Config {
     pub general: GeneralSettings,
     /// Panels.
     pub panels: PanelSettings,
+    /// What the panels show at startup (not written while unchanged, so
+    /// older versions can still read the file).
+    #[serde(skip_serializing_if = "StartupSettings::is_unchanged")]
+    pub startup: StartupSettings,
     /// Transfers.
     pub transfers: TransferSettings,
     /// Viewer.
@@ -594,6 +687,22 @@ pub(crate) fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_places_round_trip_and_stay_out_of_an_unchanged_file() {
+        assert!(!Config::default().to_toml().contains("startup"));
+        let mut config = Config::default();
+        config.startup.left = StartupPlace::Last;
+        config.startup.right = StartupPlace::Bookmark("Work: a b".into());
+        config.startup.fallback = "~/docs".into();
+        let text = config.to_toml();
+        assert!(text.contains("bookmark:Work: a b"), "{text}");
+        let (back, _) = Config::from_toml_noting(&text, "test").unwrap();
+        assert_eq!(back.startup, config.startup);
+        assert_eq!(config.startup.panels_using("Work: a b"), ["right"]);
+        assert!(config.startup.panels_using("other").is_empty());
+        assert_eq!(StartupPlace::from_text("nonsense"), StartupPlace::Current);
+    }
 
     #[test]
     fn plugin_repositories_are_added_once_and_removed_by_label() {

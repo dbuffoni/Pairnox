@@ -509,6 +509,10 @@ pub struct App {
     fonts: Vec<String>,
     /// The folder last recorded for each side.
     visited: [Option<String>; 2],
+    /// The folders written to the file of the last locations.
+    saved_last: [Option<String>; 2],
+    /// What the file of the last locations holds.
+    written_last: [Option<String>; 2],
     /// The last search, to save it.
     last_search: crate::searches::SearchSpec,
     /// The mask of the last Select / Unselect, offered again.
@@ -867,6 +871,8 @@ impl App {
             frecency,
             fonts: Vec::new(),
             visited: [None, None],
+            saved_last: [None, None],
+            written_last: [None, None],
             last_search: crate::searches::SearchSpec::default(),
             last_mask: crate::masks::MaskMemory::default(),
             ai_history: Vec::new(),
@@ -934,6 +940,14 @@ impl App {
     /// `false` once the user asked to quit.
     pub fn is_running(&self) -> bool {
         self.running
+    }
+
+    /// Shows what is worth knowing about the places the panels started on
+    /// (a bookmark that is no longer there).
+    pub fn set_startup_notes(&mut self, notes: &[String]) {
+        if let Some(note) = notes.last() {
+            self.set_status(note.clone());
+        }
     }
 
     /// Turns the application into a chooser: Enter on a file (or Ctrl+F10)
@@ -1164,7 +1178,7 @@ impl App {
         let here = self.workspace.active().location().clone();
         match resolve_location(&bookmark.path, &here) {
             Ok(path) => {
-                let request = self.workspace.active_mut().navigate(path);
+                let request = self.workspace.active_mut().navigate_stored(path);
                 self.load(request);
             }
             Err(e) => return self.set_error(e),
@@ -1191,7 +1205,7 @@ impl App {
         let here = self.workspace.inactive().location().clone();
         match resolve_location(location, &here) {
             Ok(path) => {
-                let request = self.workspace.inactive_mut().navigate(path);
+                let request = self.workspace.inactive_mut().navigate_stored(path);
                 self.load(request);
             }
             Err(e) => self.set_error(e),
@@ -1200,6 +1214,12 @@ impl App {
 
     /// Runs a key-map action (from a key or the menu).
     pub fn perform(&mut self, action: Action) {
+        self.perform_action(action);
+        // A tab switch or a quit changes what the next start shows.
+        self.remember_locations();
+    }
+
+    fn perform_action(&mut self, action: Action) {
         let targets = self.targets();
         let nothing = targets.is_empty();
         match action {
@@ -1722,11 +1742,44 @@ impl App {
         });
     }
 
+    /// Says why a bookmark cannot be removed while a panel starts on it, and
+    /// offers the settings, where that is changed.
+    pub(super) fn refuse_bookmark_removal(&mut self, index: usize) {
+        let Some(bookmark) = self.context.config.bookmarks.get(index) else { return };
+        let panels = self.context.config.startup.panels_using(&bookmark.name);
+        let which = match panels.as_slice() {
+            ["left"] => "the left panel".to_owned(),
+            ["right"] => "the right panel".to_owned(),
+            _ => "both panels".to_owned(),
+        };
+        self.overlay = Some(Overlay::Confirm(ConfirmDialog {
+            title: "Bookmark in use".into(),
+            lines: vec![
+                format!(
+                    "\"{}\" is where {which} start{}.",
+                    bookmark.name,
+                    if panels.len() == 1 { "s" } else { "" }
+                ),
+                "It cannot be removed until you choose another startup place.".into(),
+                String::new(),
+                "Open the settings to change it?".into(),
+            ],
+            purpose: ConfirmPurpose::OpenStartupSettings,
+        }));
+    }
+
     /// Removes what the user saved, after the question, and opens its list
     /// again.
     fn forget(&mut self, what: Forget) {
         match what {
             Forget::Bookmark(index) => {
+                let used =
+                    self.context.config.bookmarks.get(index).is_some_and(|b| {
+                        !self.context.config.startup.panels_using(&b.name).is_empty()
+                    });
+                if used {
+                    return self.refuse_bookmark_removal(index);
+                }
                 if index < self.context.config.bookmarks.len() {
                     self.context.config.bookmarks.remove(index);
                     self.save_settings();
@@ -1768,6 +1821,7 @@ impl App {
             ConfirmPurpose::GitDiscard(dir, files) => self.git_discard(dir, files),
             ConfirmPurpose::ChecksumOverwrite(job) => self.write_checksum_files(*job, true),
             ConfirmPurpose::Forget(what) => self.forget(what),
+            ConfirmPurpose::OpenStartupSettings => self.open_settings(),
             ConfirmPurpose::PluginAsk(reply, _) => reply.send(serde_json::Value::Bool(true)),
             ConfirmPurpose::RunPlugin(choice) => self.run_plugin_choice(choice),
             ConfirmPurpose::UninstallPlugin(name) => self.uninstall_plugin(&name),

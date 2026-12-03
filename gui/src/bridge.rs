@@ -411,12 +411,14 @@ fn create_app(
     let context = AppContext::load().map_err(|e| e.to_string())?;
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
     let here = VfsPath::from_local(here).map_err(|e| e.to_string())?;
-    let place = |text: &Option<String>| match text {
-        Some(text) => resolve_location(text, &here),
-        None => Ok(here.clone()),
-    };
-    let (left, right) = (place(&startup.left)?, place(&startup.right)?);
+    let place =
+        |text: &Option<String>| text.as_ref().map(|text| resolve_location(text, &here)).transpose();
+    let given = [place(&startup.left)?, place(&startup.right)?];
+    let last = context.paths.load_last_locations();
+    let start = pnxr_frontend::startup::startup_places(&context.config, &last, given, &here);
+    let [left, right] = start.places;
     let (mut app, events) = App::new(context, left, right)?;
+    app.set_startup_notes(&start.notes);
     app.graphical = true;
     Ok((app, events))
 }

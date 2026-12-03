@@ -158,9 +158,12 @@ async fn run_app(
         ));
     }
     let here = VfsPath::from_local(std::env::current_dir()?).map_err(io::Error::other)?;
-    let left = left.unwrap_or_else(|| here.clone());
-    let right = right.unwrap_or(here);
+    let last = context.paths.load_last_locations();
+    let start =
+        pnxr_frontend::startup::startup_places(&context.config, &last, [left, right], &here);
+    let [left, right] = start.places;
     let (mut app, mut events) = App::new(context, left, right).map_err(io::Error::other)?;
+    app.set_startup_notes(&start.notes);
     if let Some(mode) = pick {
         app.set_picker(mode);
     }

@@ -48,6 +48,7 @@ pub mod scripts;
 pub mod searches;
 pub mod settings;
 pub mod speed;
+pub mod startup;
 pub mod syncplan;
 pub mod terminal;
 pub mod usage;

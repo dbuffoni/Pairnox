@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use pnxr_index::{Mask, SortKey, SortSpec, sort_entries};
-use pnxr_vfs::{Entry, EntryKind, ProviderRegistry, Result, VfsPath, collect_listing};
+use pnxr_vfs::{Entry, EntryKind, ProviderRegistry, Result, VfsError, VfsPath, collect_listing};
 
 /// Ask the front end to list `path` and give the result back with
 /// [`Panel::apply`].
@@ -17,7 +17,14 @@ pub struct LoadRequest {
     /// List every file below `path` (the branch, or flat, view) instead of
     /// the folder itself.
     pub branch: bool,
+    /// Give up after this long (a place that does not answer when the
+    /// program starts must not hold the panel); `None`: wait.
+    pub timeout: Option<std::time::Duration>,
 }
+
+/// How long a place that is opened from what was stored (the start, a
+/// bookmark) may take to answer before the panel goes elsewhere.
+pub const STORED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The answer to a [`LoadRequest`].
 #[derive(Debug)]
@@ -138,6 +145,47 @@ pub struct Panel {
     branch: bool,
     /// The branch listing was cut at [`BRANCH_LIMIT`].
     truncated: bool,
+    /// How the outstanding listing recovers from a failure (ADR 0071).
+    pending_mode: Recovery,
+    /// A listing that failed in a way that moves the panel, until the
+    /// front end takes it with [`Panel::take_recovery`].
+    failure: Option<Failure>,
+    /// How many of the fallback places were tried since the last listing
+    /// that worked.
+    fallback_step: usize,
+}
+
+/// What a listing that fails does to the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Recovery {
+    /// The panel stays where it was and shows the error (a typed path).
+    Stay,
+    /// The folder shown is listed again: if it is gone, the panel goes to
+    /// the nearest parent that exists.
+    Reload,
+    /// A place from what was stored (start, bookmark): when it cannot be
+    /// reached, to the parent if the folder is gone, else to the fallback.
+    Stored,
+}
+
+#[derive(Debug, Clone)]
+struct Failure {
+    path: VfsPath,
+    /// The place answers but the folder is gone or is not a folder.
+    gone: bool,
+    mode: Recovery,
+}
+
+/// A panel that moved because its place could not be listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recovered {
+    /// The place that failed.
+    pub from: VfsPath,
+    /// Where the panel goes.
+    pub to: VfsPath,
+    /// The folder is gone (so `to` is its parent) and not the place
+    /// unreachable.
+    pub gone: bool,
 }
 
 static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
@@ -192,6 +240,9 @@ impl Panel {
             loading_error: None,
             branch: false,
             truncated: false,
+            pending_mode: Recovery::Stay,
+            failure: None,
+            fallback_step: 0,
         }
     }
 
@@ -202,13 +253,44 @@ impl Panel {
         // listing to every panel and exactly the one that asked takes it.
         let id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
         self.pending = Some(id);
-        LoadRequest { id, path, branch: false }
+        self.pending_mode = Recovery::Stay;
+        self.failure = None;
+        LoadRequest { id, path, branch: false, timeout: None }
     }
 
-    /// Lists the current location again, keeping cursor and selection.
+    /// A request for what was stored: it gives up after
+    /// [`STORED_TIMEOUT`] and a failure moves the panel.
+    fn stored_request(&mut self, path: VfsPath) -> LoadRequest {
+        let mut request = self.request(path);
+        self.pending_mode = Recovery::Stored;
+        request.timeout = Some(STORED_TIMEOUT);
+        request
+    }
+
+    /// The first listing of a panel at startup: a place that cannot be
+    /// reached sends the panel to the parent or to the fallback.
+    pub fn first_listing(&mut self) -> LoadRequest {
+        self.stored_request(self.location.clone())
+    }
+
+    /// Goes to a place that was stored (a bookmark): like
+    /// [`navigate`](Self::navigate), but a place that cannot be reached
+    /// sends the panel to the parent or to the fallback.
+    pub fn navigate_stored(&mut self, path: VfsPath) -> LoadRequest {
+        if path != self.location {
+            self.back.push(self.location.clone());
+            self.forward.clear();
+        }
+        self.focus_after_load = None;
+        self.stored_request(path)
+    }
+
+    /// Lists the current location again, keeping cursor and selection. A
+    /// folder that is gone makes the panel go to its nearest parent.
     pub fn reload(&mut self) -> LoadRequest {
         self.focus_after_load = self.current_entry().map(|e| e.name.clone());
         let mut request = self.request(self.location.clone());
+        self.pending_mode = Recovery::Reload;
         request.branch = self.branch;
         request
     }
@@ -237,6 +319,7 @@ impl Panel {
     /// example a folder that was just created).
     pub fn reload_focus(&mut self, name: &str) -> LoadRequest {
         let request = self.request(self.location.clone());
+        self.pending_mode = Recovery::Reload;
         self.focus_after_load = Some(name.to_owned());
         request
     }
@@ -275,6 +358,38 @@ impl Panel {
         self.pending
     }
 
+    /// If the last listing failed in a way that moves the panel, the
+    /// request for the next place to try, and what moved: the parent when
+    /// the folder is gone, else the next of `fallbacks` that is not the
+    /// place that failed. `None` when there is nowhere left to go (the panel
+    /// then stays with its error).
+    pub fn take_recovery(&mut self, fallbacks: &[VfsPath]) -> Option<(LoadRequest, Recovered)> {
+        let failure = self.failure.take()?;
+        self.focus_after_load = None;
+        let parent = failure.gone.then(|| failure.path.parent()).flatten();
+        let (to, focus) = match parent {
+            Some(parent) => (parent, failure.path.file_name().map(str::to_owned)),
+            None => {
+                let next = fallbacks
+                    .iter()
+                    .enumerate()
+                    .skip(self.fallback_step)
+                    .find(|(_, place)| **place != failure.path)?;
+                self.fallback_step = next.0 + 1;
+                (next.1.clone(), None)
+            }
+        };
+        self.focus_after_load = focus;
+        let mut request = self.request(to.clone());
+        if failure.mode == Recovery::Stored {
+            self.pending_mode = Recovery::Stored;
+            request.timeout = Some(STORED_TIMEOUT);
+        } else {
+            self.pending_mode = Recovery::Reload;
+        }
+        Some((request, Recovered { from: failure.path, to, gone: failure.gone }))
+    }
+
     /// The error of the last listing, if it failed.
     pub fn error(&self) -> Option<&str> {
         self.loading_error.as_deref()
@@ -287,8 +402,11 @@ impl Panel {
             return false;
         }
         self.pending = None;
+        let mode = std::mem::replace(&mut self.pending_mode, Recovery::Stay);
         match listing.result {
             Ok(entries) => {
+                self.fallback_step = 0;
+                self.failure = None;
                 if listing.path != self.location || listing.branch != self.branch {
                     self.selected.clear();
                     self.missing.clear();
@@ -312,8 +430,21 @@ impl Panel {
             }
             Err(e) => {
                 // Stay where we were; the front end shows the error.
-                self.focus_after_load = None;
                 self.loading_error = Some(e.to_string());
+                let gone = matches!(e, VfsError::NotFound(_) | VfsError::NotADirectory(_));
+                // A reload moves the panel only when the folder is gone: any
+                // other error (network, permissions) may pass.
+                let moves = match mode {
+                    Recovery::Stay => false,
+                    Recovery::Reload => gone,
+                    Recovery::Stored => !matches!(e, VfsError::Cancelled),
+                };
+                if moves {
+                    // `focus_after_load` stays: it names what led here.
+                    self.failure = Some(Failure { path: listing.path, gone, mode });
+                } else {
+                    self.focus_after_load = None;
+                }
             }
         }
         true
@@ -863,6 +994,90 @@ mod tests {
         assert_eq!(panel.location(), &p("/home"));
         assert!(panel.error().unwrap().contains("not found"));
         assert_eq!(panel.entries().len(), 6);
+    }
+
+    /// Lists what the panel asks for, then lets it recover until it has
+    /// nowhere to go; returns what moved.
+    async fn settle(
+        panel: &mut Panel,
+        registry: &ProviderRegistry,
+        mut request: LoadRequest,
+        fallbacks: &[VfsPath],
+    ) -> Vec<Recovered> {
+        let mut moved = Vec::new();
+        loop {
+            let listing = load(registry, request).await;
+            assert!(panel.apply(listing));
+            match panel.take_recovery(fallbacks) {
+                Some((next, recovered)) => {
+                    moved.push(recovered);
+                    request = next;
+                }
+                None => return moved,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stored_folder_that_is_gone_climbs_to_the_nearest_parent() {
+        let registry = registry();
+        let mut panel = Panel::new(p("/home"), SortSpec::default(), false);
+        let request = panel.navigate_stored(p("/home/gone/deeper"));
+        let moved = settle(&mut panel, &registry, request, &[p("/")]).await;
+        assert_eq!(moved.len(), 2);
+        assert!(moved.iter().all(|m| m.gone));
+        assert_eq!(panel.location(), &p("/home"));
+        assert!(panel.error().is_none());
+        assert_eq!(panel.entries().len(), 6);
+    }
+
+    #[tokio::test]
+    async fn a_reload_of_a_vanished_folder_climbs_and_puts_the_cursor_on_the_way_down() {
+        let registry = registry();
+        let mut panel = Panel::new(p("/home/gone"), SortSpec::default(), false);
+        let request = panel.reload();
+        let moved = settle(&mut panel, &registry, request, &[]).await;
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0], Recovered { from: p("/home/gone"), to: p("/home"), gone: true });
+        assert_eq!(panel.location(), &p("/home"));
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_place_goes_to_the_fallbacks_in_order() {
+        let registry = registry();
+        let dead = VfsPath::parse("nope://host/x").unwrap();
+        let mut panel = Panel::new(dead.clone(), SortSpec::default(), false);
+        let request = panel.first_listing();
+        // The first fallback is dead too; the second one works.
+        let fallbacks = [dead.clone(), VfsPath::parse("nope://other/").unwrap(), p("/home")];
+        let moved = settle(&mut panel, &registry, request, &fallbacks).await;
+        assert!(moved.iter().all(|m| !m.gone));
+        assert_eq!(panel.location(), &p("/home"));
+        assert!(panel.error().is_none());
+    }
+
+    #[tokio::test]
+    async fn without_a_place_left_the_panel_keeps_its_error() {
+        let registry = registry();
+        let dead = VfsPath::parse("nope://host/x").unwrap();
+        let mut panel = Panel::new(dead.clone(), SortSpec::default(), false);
+        let request = panel.first_listing();
+        assert!(settle(&mut panel, &registry, request, &[dead]).await.is_empty());
+        assert!(panel.error().is_some());
+    }
+
+    #[tokio::test]
+    async fn typed_paths_and_unreachable_reloads_do_not_move_the_panel() {
+        let (mut panel, registry) = home().await;
+        let request = panel.navigate(p("/missing"));
+        assert!(settle(&mut panel, &registry, request, &[p("/")]).await.is_empty());
+        assert_eq!(panel.location(), &p("/home"));
+        // A reload that fails for another reason than a missing folder.
+        let mut away =
+            Panel::new(VfsPath::parse("nope://h/x").unwrap(), SortSpec::default(), false);
+        let request = away.reload();
+        assert!(settle(&mut away, &registry, request, &[p("/")]).await.is_empty());
+        assert!(away.error().is_some());
     }
 
     #[tokio::test]
