@@ -155,6 +155,18 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
             args.get(1).ok_or_else(|| invalid("the job needs its arguments"))?,
         )?),
         "fetch" => host.fetch(&text(args, 0, "url")?, args.get(1).unwrap_or(&Value::Null)),
+        "call_api" => {
+            let list = match args.get(1) {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(list)) => list.clone(),
+                Some(_) => return Err(invalid("the arguments of a call must be a list")),
+            };
+            host.call_api(&text(args, 0, "name")?, list)
+        }
+        "reply" => {
+            host.reply(args.first().cloned().unwrap_or(Value::Null))?;
+            Ok(Value::Null)
+        }
         "store_get" => host.store_get(&text(args, 0, "key")?),
         "store_set" => {
             host.store_set(&text(args, 0, "key")?, args.get(1).cloned().unwrap_or(Value::Null))?;

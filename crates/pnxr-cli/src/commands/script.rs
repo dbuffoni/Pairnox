@@ -33,6 +33,9 @@ pub async fn run(context: &AppContext, args: RunArgs) -> CmdResult {
     for location in &args.allow_write {
         permissions.allow_write(crate::location::parse(location)?);
     }
+    for name in &args.allow_api {
+        permissions.allow_api(name);
+    }
     let time_limit = args
         .timeout
         .map(|seconds| {
@@ -60,6 +63,25 @@ pub async fn run(context: &AppContext, args: RunArgs) -> CmdResult {
     options.time_limit = time_limit;
     options.invocation = invocation;
     options.ui = Some(super::script_test::answers_ui(args.answers.as_deref())?);
+    if !args.allow_api.is_empty() {
+        let setup = pnxr_script::apis::ApiSetup {
+            plugins_dir: context.paths.plugins_dir(),
+            grants_file: context.paths.plugin_grants_file(),
+        };
+        let caller = pnxr_script::plugin::Context {
+            panel: args.panel.as_deref().map(crate::location::parse).transpose()?,
+            other: args.other.as_deref().map(crate::location::parse).transpose()?,
+            selection: crate::location::parse_all(&args.selected)?,
+            home: home_dir(),
+            ..pnxr_script::plugin::Context::default()
+        };
+        options.apis = Some(Arc::new(pnxr_script::apis::PluginApis::new(
+            setup,
+            &caller,
+            context.registry.clone(),
+            options.output.clone(),
+        )));
+    }
     pnxr_script::run(&name, &source, options).await?;
     Ok(ExitCode::SUCCESS)
 }
@@ -270,6 +292,10 @@ pub async fn plugin(context: &AppContext, args: PluginArgs) -> CmdResult {
                 home: home_dir(),
                 results: false,
                 data_dir: Some(context.paths.data_dir.clone()),
+                apis: Some(pnxr_script::apis::ApiSetup {
+                    plugins_dir: plugins_dir.clone(),
+                    grants_file: context.paths.plugin_grants_file(),
+                }),
                 ..Context::default()
             };
             let output: pnxr_script::Output = Arc::new(|line| crate::out!("{line}"));

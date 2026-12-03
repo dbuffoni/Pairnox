@@ -30,6 +30,7 @@ enum Setup {
     DialogsCancel,
     JobsFail,
     Results,
+    Apis,
 }
 
 struct Case {
@@ -269,6 +270,45 @@ fn cases() -> Vec<Case> {
             ),
             Setup::JobsFail,
         ),
+        with(
+            case(
+                "functions of plugins",
+                vec![
+                    ("call_api", json!(["text.echo", [1, "b"]])),
+                    ("call_api", json!(["text.echo"])),
+                    ("call_api", json!(["text.echo@2", []])),
+                ],
+                r#"call_api("text.echo", [1, "b"]); call_api("text.echo"); call_api("text.echo@2", []);"#,
+            ),
+            Setup::Apis,
+        ),
+        with(
+            case(
+                "the answer of a function",
+                vec![("reply", json!([{ "n": 7, "list": [true, null] }]))],
+                "reply(#{ n: 7, list: [true, ()] });",
+            ),
+            Setup::Apis,
+        ),
+        failing(
+            case(
+                "a function needs permission",
+                vec![("call_api", json!(["text.echo", []]))],
+                r#"call_api("text.echo", []);"#,
+            ),
+            "PermissionDenied",
+        ),
+        failing(
+            with(
+                case(
+                    "a function is named namespace.name",
+                    vec![("call_api", json!(["echo", []]))],
+                    r#"call_api("echo", []);"#,
+                ),
+                Setup::Apis,
+            ),
+            "InvalidArgument",
+        ),
     ]
 }
 
@@ -288,9 +328,32 @@ impl Jobs for FailingJobs {
     }
 }
 
+/// Answers every function call with what it was asked, and keeps the calls.
+#[derive(Default)]
+struct EchoApis {
+    calls: Mutex<Vec<Value>>,
+}
+impl pnxr_script::Apis for EchoApis {
+    fn call(
+        &self,
+        name: &str,
+        args: Vec<Value>,
+        caller: &Permissions,
+        depth: u32,
+    ) -> Result<Value, HostError> {
+        // The permissions the caller passes on are the ones it has.
+        assert!(caller.check_api("text.echo").is_ok());
+        let call = json!({ "name": name, "args": args, "depth": depth });
+        self.calls.lock().unwrap().push(call.clone());
+        Ok(call)
+    }
+}
+
 /// What a run left behind.
 #[derive(Debug, PartialEq)]
 struct Outcome {
+    api_calls: Vec<Value>,
+    reply: Option<Value>,
     files: BTreeMap<String, Vec<u8>>,
     printed: Vec<String>,
     asked: Vec<Value>,
@@ -381,6 +444,9 @@ async fn run(case: &Case, engine: Engine) -> Outcome {
         Setup::Network => {
             permissions.allow_network("127.0.0.1");
         }
+        Setup::Apis => {
+            permissions.allow_api("text.*");
+        }
         _ => {}
     }
     let mut options = ScriptOptions::new(
@@ -399,6 +465,9 @@ async fn run(case: &Case, engine: Engine) -> Outcome {
         options.jobs = Some(Arc::new(FailingJobs));
     }
     options.store = Some(root.join("store.json"));
+    let echo = Arc::new(EchoApis::default());
+    options.apis = Some(echo.clone());
+    let reply = options.reply.clone();
     let mut invocation = Invocation::new("go", None, None, &[]);
     invocation.results = case.setup == Setup::Results;
     options.invocation = Some(invocation.clone());
@@ -412,7 +481,16 @@ async fn run(case: &Case, engine: Engine) -> Outcome {
     let mut files = BTreeMap::new();
     tree(&root, &root, &mut files);
     let printed = printed.lock().unwrap().clone();
-    Outcome { files, printed, asked: scripted.asked(), error: result.err().map(|e| e.to_string()) }
+    let api_calls = echo.calls.lock().unwrap().clone();
+    let reply = reply.lock().unwrap().clone();
+    Outcome {
+        api_calls,
+        reply,
+        files,
+        printed,
+        asked: scripted.asked(),
+        error: result.err().map(|e| e.to_string()),
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -437,6 +515,8 @@ async fn every_engine_gives_the_same_results() {
         assert_eq!(rhai.files, wasm.files, "{}: files differ", case.name);
         assert_eq!(rhai.printed, wasm.printed, "{}: printed lines differ", case.name);
         assert_eq!(rhai.asked, wasm.asked, "{}: dialogs differ", case.name);
+        assert_eq!(rhai.api_calls, wasm.api_calls, "{}: function calls differ", case.name);
+        assert_eq!(rhai.reply, wasm.reply, "{}: replies differ", case.name);
     }
 }
 

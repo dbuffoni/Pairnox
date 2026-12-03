@@ -27,6 +27,9 @@ pub struct Permissions {
     events: bool,
     local_network: bool,
     all: bool,
+    apis: Vec<String>,
+    /// For a function a plugin provides: what the caller may touch too.
+    limit: Option<Box<Permissions>>,
 }
 
 impl Permissions {
@@ -81,6 +84,33 @@ impl Permissions {
         self.local_network
     }
 
+    /// Allows calling the functions of other plugins: `namespace.name`, or
+    /// `namespace.*` for a whole namespace, or `*` for all of them (for the
+    /// user's own scripts).
+    pub fn allow_api(&mut self, name: &str) -> &mut Self {
+        self.apis.push(name.to_owned());
+        self
+    }
+
+    /// Checks that the script may call the function `name`.
+    pub fn check_api(&self, name: &str) -> Result<(), String> {
+        if self.apis.iter().any(|a| a == "*" || pnxr_api::api_allows(a, name)) {
+            Ok(())
+        } else {
+            Err(format!(
+                "{name}: the plugin has no permission to call this function (\"apis\" in permissions)"
+            ))
+        }
+    }
+
+    /// Narrows these permissions to what `caller` may touch as well: a
+    /// plugin that answers a call never reaches a file the caller could
+    /// not (programs and hosts stay the plugin's own).
+    pub fn limited_by(mut self, caller: &Permissions) -> Self {
+        self.limit = Some(Box::new(caller.clone()));
+        self
+    }
+
     /// Allows reacting to events (a handler started by a change).
     pub fn allow_events(&mut self) -> &mut Self {
         self.events = true;
@@ -129,6 +159,9 @@ impl Permissions {
 
     /// Checks `path` for `access`; the error names the missing permission.
     pub fn check(&self, path: &VfsPath, access: Access) -> Result<(), String> {
+        if let Some(caller) = &self.limit {
+            caller.check(path, access)?;
+        }
         if self.all {
             return Ok(());
         }

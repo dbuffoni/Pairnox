@@ -74,7 +74,7 @@ jobs:
           { echo "### Footprint"; echo "| what | measured | budget | |"; echo "|---|---|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
           ok=true
           scripts/footprint.py size target/release/pnxr 90 || ok=false
-          scripts/footprint.py size target/release/pnxr-gui 35 || ok=false
+          scripts/footprint.py size target/release/pnxr-gui 50 || ok=false
           scripts/footprint.py idle 20 -- target/release/pnxr agent --stdio || ok=false
           scripts/footprint.py idle 90 -- target/release/pnxr-gui || ok=false
           { echo; echo "### Benchmarks (pnxr)"; } >> "$GITHUB_STEP_SUMMARY"

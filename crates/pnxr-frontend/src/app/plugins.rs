@@ -524,6 +524,15 @@ fn permission_question(_dir: &Path, _grants: &Path) -> Result<Option<Vec<String>
     Err("Plugins are not part of this build".into())
 }
 
+/// Where the functions that plugins provide are found.
+#[cfg(feature = "scripting")]
+fn api_setup(paths: &AppPaths) -> pnxr_script::apis::ApiSetup {
+    pnxr_script::apis::ApiSetup {
+        plugins_dir: paths.plugins_dir(),
+        grants_file: paths.plugin_grants_file(),
+    }
+}
+
 /// Runs a choice to its end: its title for messages, and its result.
 #[cfg(feature = "scripting")]
 #[allow(clippy::too_many_arguments)]
@@ -570,6 +579,7 @@ pub(super) async fn run_choice(
                 jobs,
                 event,
                 data_dir: Some(paths.data_dir.clone()),
+                apis: Some(api_setup(paths)),
                 ..Context::default()
             };
             let result = plugin.run(&command, &context, registry, output).await;
@@ -583,6 +593,22 @@ pub(super) async fn run_choice(
             };
             let mut permissions = Permissions::none();
             permissions.allow_write(panel.clone()).allow_read(other.clone());
+            // The user's own scripts may call any function of an allowed plugin.
+            permissions.allow_api("*");
+            let caller = Context {
+                panel: Some(panel.clone()),
+                other: Some(other.clone()),
+                selection: selection.clone(),
+                ui: ui.clone(),
+                jobs: jobs.clone(),
+                ..Context::default()
+            };
+            let apis = Arc::new(pnxr_script::apis::PluginApis::new(
+                api_setup(paths),
+                &caller,
+                registry.clone(),
+                output.clone(),
+            ));
             let mut options = ScriptOptions::new(
                 registry,
                 panel.to_local_path().unwrap_or_default(),
@@ -593,6 +619,7 @@ pub(super) async fn run_choice(
                 Some(Invocation::new("run", Some(&panel), Some(&other), &selection));
             options.ui = ui;
             options.jobs = jobs;
+            options.apis = Some(apis);
             let result = pnxr_script::run(&script.display().to_string(), &source, options).await;
             (name, result.map_err(|e| e.to_string()))
         }

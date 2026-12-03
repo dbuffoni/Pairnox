@@ -72,6 +72,7 @@ impl Case {
             selection: entries.iter().map(|n| self.panel.join(n).display().to_string()).collect(),
             results: false,
             event: None,
+            api: None,
         });
         options.base = self.panel.clone();
         pnxr_rhai::run(script, &source, options).await

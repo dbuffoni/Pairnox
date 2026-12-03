@@ -76,3 +76,4 @@ Template:
 ## Decision
 ## Consequences
 ```
+| 0070 | [Functions that plugins provide](0070-functions-that-plugins-provide.md) | Accepted |

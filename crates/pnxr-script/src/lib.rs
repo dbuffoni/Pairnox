@@ -6,15 +6,16 @@
 //! for `main.rhai`, WASM for a compiled plugin. The engines themselves are
 //! `pnxr-rhai` and `pnxr-wasm`; the operations they offer are `pnxr-host`.
 
+pub mod apis;
 pub mod catalog;
 pub mod plugin;
 pub mod source;
 
 pub use pnxr_host::permissions;
 pub use pnxr_host::{
-    Access, CopyReport, DEFAULT_HEAP_LIMIT, HostError, Invocation, JobKind, JobReport, JobRequest,
-    Jobs, Output, Permissions, READ_TEXT_LIMIT, ScriptError, ScriptOptions, Scripted, Ui,
-    UiRequest,
+    Access, ApiCall, Apis, CopyReport, DEFAULT_HEAP_LIMIT, HostError, Invocation, JobKind,
+    JobReport, JobRequest, Jobs, Output, Permissions, READ_TEXT_LIMIT, ReplySlot, ScriptError,
+    ScriptOptions, Scripted, Ui, UiRequest,
 };
 
 /// How to write and test scripts and plugins, for people and AI
