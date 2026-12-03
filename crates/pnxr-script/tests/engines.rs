@@ -111,7 +111,10 @@ fn cases() -> Vec<Case> {
             vec![
                 ("job", json!(["pack", { "sources": ["d"], "destination": "out.zip" }])),
                 ("job", json!(["unpack", { "sources": ["out.zip"], "destination": "m" }])),
-                ("job", json!(["copy", { "sources": ["a.txt"], "destination": "d", "conflict": "skip" }])),
+                (
+                    "job",
+                    json!(["copy", { "sources": ["a.txt"], "destination": "d", "conflict": "skip" }]),
+                ),
                 ("job", json!(["delete", { "sources": ["m/d/x.txt"], "trash": false }])),
             ],
             r##"job("pack", #{ sources: ["d"], destination: "out.zip" });
@@ -130,7 +133,10 @@ fn cases() -> Vec<Case> {
         failing(
             case(
                 "an unknown argument of a job",
-                vec![("job", json!(["copy", { "sources": ["a.txt"], "destination": "d", "speed": 3 }]))],
+                vec![(
+                    "job",
+                    json!(["copy", { "sources": ["a.txt"], "destination": "d", "speed": 3 }]),
+                )],
                 r##"job("copy", #{ sources: ["a.txt"], destination: "d", speed: 3 });"##,
             ),
             "InvalidArgument",

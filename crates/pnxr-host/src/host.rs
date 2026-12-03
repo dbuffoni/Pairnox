@@ -8,7 +8,9 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde_json::json;
 
 use pnxr_ops::ConflictPolicy;
-use pnxr_transfer::{Journal, JobOptions, JobSpec, JobState, ManagerOptions, PackSpec, TransferManager};
+use pnxr_transfer::{
+    JobOptions, JobSpec, JobState, Journal, ManagerOptions, PackSpec, TransferManager,
+};
 use pnxr_vfs::{
     Entry, EntryKind, Provider, ProviderRegistry, VfsError, VfsPath, WriteOptions, collect_listing,
 };
@@ -784,7 +786,8 @@ impl Host {
         let kind = JobKind::parse(kind).ok_or_else(|| {
             invalid(format!("unknown job kind {kind:?}; use copy, move, delete, pack or unpack"))
         })?;
-        let map = args.as_object().ok_or_else(|| invalid("the job arguments must be a map".into()))?;
+        let map =
+            args.as_object().ok_or_else(|| invalid("the job arguments must be a map".into()))?;
         const KNOWN: [&str; 7] =
             ["sources", "destination", "conflict", "trash", "format", "level", "password"];
         if let Some(unknown) = map.keys().find(|key| !KNOWN.contains(&key.as_str())) {

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use pnxr_app::AppContext;
 use pnxr_archive::{ArchiveFormat, PackOptions, archive_root};
-use pnxr_transfer::{JobKind, JobSpec, PackSpec};
 use pnxr_ops::{ConflictPolicy, ExecuteOptions, Executor, OpEvent, PlanOptions, plan_copy};
+use pnxr_transfer::{JobKind, JobSpec, PackSpec};
 use pnxr_vfs::collect_listing;
 
 use super::CmdResult;
@@ -39,12 +39,7 @@ pub async fn pack(context: &AppContext, args: PackArgs) -> CmdResult {
         let manager = context.transfer_manager()?;
         let spec = JobSpec {
             pack: Some(PackSpec { format, level: args.level, encrypted: false }),
-            ..JobSpec::new(
-                JobKind::Pack,
-                sources,
-                Some(output),
-                context.job_options_to(None, None),
-            )
+            ..JobSpec::new(JobKind::Pack, sources, Some(output), context.job_options_to(None, None))
         };
         let title = spec.title();
         let id = manager.submit(spec)?;

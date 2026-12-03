@@ -193,7 +193,12 @@ impl Journal {
         for message in query.query_map([id.0], |r| r.get::<_, Option<String>>(0))? {
             failed.extend(message?);
         }
-        Ok(JobReport { done: count("done")?, skipped: count("skipped")?, failed, bytes: bytes as u64 })
+        Ok(JobReport {
+            done: count("done")?,
+            skipped: count("skipped")?,
+            failed,
+            bytes: bytes as u64,
+        })
     }
 
     /// Records the final outcome of one step.

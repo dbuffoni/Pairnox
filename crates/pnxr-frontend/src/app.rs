@@ -18,8 +18,8 @@ use pnxr_archive::{ArchiveFormat, archive_root};
 use pnxr_config::{Action, Bookmark, ExportBundle, ImportMode, Key, Keymap};
 use pnxr_index::{SearchCriteria, SearchHit, SortKey, SortSpec};
 use pnxr_ops::{
-    Conflict, ConflictAction, ConflictResolver, Resolution, apply_renames,
-    rename_conflicts, renamed,
+    Conflict, ConflictAction, ConflictResolver, Resolution, apply_renames, rename_conflicts,
+    renamed,
 };
 use pnxr_panel::{Listing, LoadRequest, Panel, SideId, Workspace};
 use pnxr_transfer::{JobEvent, JobId, JobInfo, JobKind, JobSpec, JobState, TransferManager};
@@ -2200,8 +2200,12 @@ impl App {
                 // password the user is asked, instead of the job failing.
                 let provider = registry.provider_for(&root).await?;
                 probe_member(provider.as_ref(), &root).await?;
-                let spec =
-                    JobSpec::new(JobKind::Unpack, vec![archive.clone()], Some(destination), options);
+                let spec = JobSpec::new(
+                    JobKind::Unpack,
+                    vec![archive.clone()],
+                    Some(destination),
+                    options,
+                );
                 let title = spec.title();
                 manager.submit(spec).map_err(|e| pnxr_vfs::VfsError::Other(e.to_string()))?;
                 Ok(format!("Queued: {title}"))

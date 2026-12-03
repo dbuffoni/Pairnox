@@ -266,7 +266,8 @@ impl TransferManager {
     /// What a job did, the same for every kind of job. Meaningful once the
     /// job is final, and a snapshot of the work so far before that.
     pub fn report(&self, id: JobId) -> Result<JobReport, JournalError> {
-        if let Some(report) = self.inner.reports.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+        if let Some(report) = self.inner.reports.lock().unwrap_or_else(|e| e.into_inner()).get(&id)
+        {
             let mut report = report.clone();
             let journal = self.inner.journal.job(id)?;
             report.failed.extend(journal.errors);
@@ -753,8 +754,7 @@ impl Inner {
         spec: &JobSpec,
         cancel: CancellationToken,
     ) -> Result<bool, JobError> {
-        let pack =
-            spec.pack.ok_or_else(|| JobError::Failed("pack job without a format".into()))?;
+        let pack = spec.pack.ok_or_else(|| JobError::Failed("pack job without a format".into()))?;
         let output = destination(spec)?;
         let password = self.secrets.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
         if pack.encrypted && password.is_none() {
@@ -769,7 +769,8 @@ impl Inner {
                 .await
                 .map(|plan| plan.total_bytes)
                 .unwrap_or(0);
-            self.journal.store_plan(id, &pnxr_ops::Plan { total_bytes: total, ..Default::default() })?;
+            self.journal
+                .store_plan(id, &pnxr_ops::Plan { total_bytes: total, ..Default::default() })?;
         }
         let written = Arc::new(AtomicU64::new(0));
         let progress = {

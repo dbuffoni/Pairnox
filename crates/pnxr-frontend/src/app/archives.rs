@@ -168,7 +168,13 @@ impl App {
             }
         };
         let level = form.control("level").and_then(|c| LEVELS.get(c.index)).map_or(6, |&(_, n)| n);
-        self.submit_pack(paths.to_vec(), output, format, level, (!password.is_empty()).then_some(password));
+        self.submit_pack(
+            paths.to_vec(),
+            output,
+            format,
+            level,
+            (!password.is_empty()).then_some(password),
+        );
         true
     }
 
