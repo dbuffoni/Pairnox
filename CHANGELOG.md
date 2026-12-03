@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.8.7 (in progress)
+## 0.8.8 (in progress)
+
+- **0.8.7 was never released** (its tag was made on the wrong commit); 0.8.8 is the
+  first release with everything below. The program, About and the artifacts say
+  0.8.8.
+- **Qt window: the footer names the keys at full size, with the keys in bold, and
+  wraps only between hints; the viewer's keys are in the footer, not the header**,
+  like the terminal (one footer rule, ADR 0065).
+
+## 0.8.7 (not released, see 0.8.8)
 
 - **Plugins can provide functions that scripts and other plugins call**
   (ADR 0070). A plugin lists them in `apis` of `plugin.json` (`namespace.name`,
@@ -19,7 +28,7 @@
   plugins check the functions a plugin declares (form, standard contract) and
   the calls it makes (declared in `permissions.apis`). New bundled plugin
   `text-tools` (provides `text.stats`).
-- The version of the program, About and the artifacts say 0.8.7 (the workspace
+- The version of the program, About and the artifacts say 0.8.8 (0.8.7 was not released) (the workspace
   still said 0.7.2). The size budget of `pnxr-gui` in the release workflow is
   50 MB (was 35). The static (musl) agent builds again: the plugin build code
   is only compiled with scripting.
