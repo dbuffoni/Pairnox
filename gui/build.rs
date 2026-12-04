@@ -18,7 +18,9 @@ fn main() {
     ]);
     CxxQtBuilder::new_qml_module(module)
         .qrc("fonts/fonts.qrc")
-        .files(["src/ffi.rs"]).cpp_file("src/icon.cpp").build();
+        .files(["src/ffi.rs"])
+        .cpp_file("src/icon.cpp")
+        .build();
 }
 
 /// The program's own icon on Windows: the `.ico` of the brand folder, as the
