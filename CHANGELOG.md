@@ -2,6 +2,12 @@
 
 ## 0.9.0 (in progress)
 
+- **`pnxr-sdk` version `2.0.0`.** The major is the scripting API the crate is written
+  for, so the `pnxr-sdk = "2"` that `pnxr plugin new --rust` writes matches, and a test
+  checks it. Publishing on crates.io is on hold.
+- **The `pnxr` command line job on macOS** asked for the runner `macos-14`, which is not
+  supported (cancelled after one second on every run); it uses `macos-latest`.
+- **Qt pictures** of the plugin repositories (F7) and the official address (F4).
 - **Several panels per side, as tabs or stacked** (ADR 0073). A side can show its
   panels one below the other (**Ctrl+Shift+S**) with the same keys as tabs. No
   panel gets fewer rows than `panels.min_rows` (6); the ones that do not fit

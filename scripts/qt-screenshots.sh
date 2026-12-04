@@ -55,7 +55,10 @@ for theme in dark light; do
     shot multi-rename $theme $size "Down Insert Down Insert Shift+F2"
     shot pack $theme $size "Down Shift+F5"
     shot connection $theme $size "Shift+F1 End Enter"
-    shot plugins $theme $size "F9 p l u g i n s Enter Enter"
+    shot plugins $theme $size "Ctrl+X End Enter"
+    # 0.8.11: the plugins window's repositories (F7) and the official address (F4).
+    shot plugins-repos $theme $size "Ctrl+X End Enter F7"
+    shot plugins-official-address $theme $size "Ctrl+X End Enter F7 F4"
     shot scripts-new $theme $size "F9 s c r i p t s Enter Ctrl+N"
     shot select-mask $theme $size "+"
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
