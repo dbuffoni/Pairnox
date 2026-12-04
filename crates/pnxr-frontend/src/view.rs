@@ -23,7 +23,7 @@ use crate::viewer::Viewer;
 pub struct Screen {
     /// Left and right panel (or quick view).
     pub panels: [PanelView; 2],
-    /// The panels of a side that shows them stacked (ADR 0073); `None` for a
+    /// The panels of a side that shows them stacked; `None` for a
     /// side that shows its panels as tabs, or one panel.
     pub stacks: [Option<StackView>; 2],
     /// The status line: a message, or details of the entry under the cursor.

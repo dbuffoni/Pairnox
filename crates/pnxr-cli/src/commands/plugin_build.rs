@@ -1,4 +1,4 @@
-//! `pnxr plugin new`, `build` and `pack`: making a plugin (ADR 0068, 0072).
+//! `pnxr plugin new`, `build` and `pack`: making a plugin.
 //!
 //! A plugin is a Rhai script (`main.rhai`) or a Rust crate compiled to WASM
 //! (`plugin.wasm`, written against `pnxr-sdk`). `build` is the one place that

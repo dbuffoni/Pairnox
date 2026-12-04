@@ -96,7 +96,7 @@ async fn dialogs_are_described() {
     assert_eq!(json["panels"][0]["rows"][0]["size"], "UP");
 }
 
-/// Tools, "Scripts…" opens the list of the user's scripts (SC-258).
+/// Tools, "Scripts…" opens the list of the user's scripts.
 #[tokio::test]
 async fn the_scripts_command_opens_the_list() {
     let (mut app, _events, _dir) = app().await;

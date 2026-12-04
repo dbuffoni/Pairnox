@@ -1,5 +1,5 @@
 // One side of the window: its one visible panel, or, when the side shows its
-// panels stacked (ADR 0073), a column of them. `screen` is the description of
+// panels stacked, a column of them. `screen` is the description of
 // the whole screen, `index` the side (0 left, 1 right).
 
 import QtQuick

@@ -1,4 +1,4 @@
-//! The interfaces depend on ports, not on adapters (ADR 0061).
+//! The interfaces depend on ports, not on adapters.
 //!
 //! The front-end crates (`pnxr-frontend`, `pnxr-tui`) may not list a crate that
 //! talks to the outside world (SSH, SFTP, S3, WebDAV, SMB, the agent, TLS,

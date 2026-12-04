@@ -1,7 +1,7 @@
 //! How the panels of each side are laid out, kept for the next start: the
 //! way the side shows them (tabs or stacked), which one is active and the
 //! places of the panels after the first. The first panel of a side starts
-//! where the startup settings say (ADR 0071), so a place given on the
+//! where the startup settings say, so a place given on the
 //! command line still wins.
 
 use pnxr_panel::{SideMode, Workspace};

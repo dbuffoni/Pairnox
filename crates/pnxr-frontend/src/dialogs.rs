@@ -13,7 +13,7 @@ use crate::input::TextField;
 use crate::settings::{Field, SettingsScreen};
 use crate::viewer::Viewer;
 
-/// Where the answer of a dialog a plugin asked for goes (ADR 0068). The
+/// Where the answer of a dialog a plugin asked for goes. The
 /// plugin waits for it on a thread of its own. Letting the dialog go without
 /// answering (Esc, or any other window taking its place) answers `null`:
 /// the user cancelled.
@@ -94,7 +94,7 @@ pub enum Overlay {
     Jobs(JobsView),
     /// Ctrl+,: options and shortcuts.
     Settings(SettingsScreen),
-    /// Several controls at once (SC-252).
+    /// Several controls at once.
     Form(FormDialog),
 }
 
@@ -121,26 +121,26 @@ pub struct FormDialog {
 pub enum FormPurpose {
     /// A form a plugin asked for (`form(...)`): the reply and its fields.
     Plugin(PluginReply, Vec<PluginField>),
-    /// Select, Unselect and Keep only by mask (SC-255).
+    /// Select, Unselect and Keep only by mask.
     Mask,
-    /// Multi-rename of these items (SC-257).
+    /// Multi-rename of these items.
     Rename(Vec<VfsPath>),
-    /// Advanced Pack of these items (SC-256).
+    /// Advanced Pack of these items.
     Pack(Vec<VfsPath>),
-    /// Export the listing (SC-256).
+    /// Export the listing.
     Export,
-    /// Import settings (SC-256).
+    /// Import settings.
     Import,
-    /// Add or edit a connection (SC-256).
+    /// Add or edit a connection.
     Connection(Box<ConnectionState>),
-    /// Search below the folder of the active panel (SC-254).
+    /// Search below the folder of the active panel.
     Search,
     /// The text a replace, remove or regular expression of a rename template
     /// needs; the finished placeholder goes into the template.
     TemplateText(Box<TemplateText>),
-    /// The AI helper dialog (SC-253), for a target form.
+    /// The AI helper dialog, for a target form.
     AiHelper(Box<AiHelper>),
-    /// Edit a script: Code, Metadata and Sandbox test (SC-258).
+    /// Edit a script: Code, Metadata and Sandbox test.
     Script(Box<ScriptState>),
 }
 

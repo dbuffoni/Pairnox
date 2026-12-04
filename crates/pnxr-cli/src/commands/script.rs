@@ -1,4 +1,4 @@
-//! `pnxr run`: Rhai scripts with the API of `pnxr-host` (ADR 0068).
+//! `pnxr run`: Rhai scripts with the API of `pnxr-host`.
 
 #[cfg(feature = "scripting")]
 use std::process::ExitCode;

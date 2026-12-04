@@ -1,6 +1,6 @@
 //! Checks against the real operating system. They run on every system and
 //! assert what that system should give, so the nightly full tier (Linux,
-//! macOS, Windows) covers the OS-specific code (SC-164, docs/ci.md).
+//! macOS, Windows) covers the OS-specific code (see docs/ci.md).
 
 use pnxr_frontend::{disks, drives};
 use pnxr_vfs::VfsPath;

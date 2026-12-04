@@ -1,4 +1,4 @@
-//! One set of cases for every engine (ADR 0068): each case is written twice,
+//! One set of cases for every engine: each case is written twice,
 //! as a Rhai script and as the requests a WASM module sends, and both are run
 //! on the same fixture folder. They must end with the same files, the same
 //! printed lines, the same dialogs asked and the same error code.

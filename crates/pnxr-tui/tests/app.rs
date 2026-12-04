@@ -1803,7 +1803,7 @@ fn plugin_dialog_hint(h: &mut Harness, name: &str) {
 }
 
 /// The dialogs of a script are the program's own: each waits for its answer,
-/// and closing one cancels it (ADR 0068).
+/// and closing one cancels it.
 #[cfg(feature = "scripting")]
 #[tokio::test]
 async fn a_plugin_asks_for_dialogs_and_gets_the_answers() {
@@ -4066,7 +4066,7 @@ async fn the_new_connection_form_starts_empty_with_an_example() {
 }
 
 /// The login question saves through the `SecretStore` of the context, so a fake
-/// store is enough: no keyring, no `secret-tool` (ADR 0061).
+/// store is enough: no keyring, no `secret-tool`.
 #[tokio::test]
 async fn a_login_is_saved_in_the_secret_store_of_the_context() {
     use std::sync::Arc;
@@ -4294,7 +4294,6 @@ async fn install_asks_before_it_starts_and_shift_tab_goes_back() {
 
 /// The install runs through the `Remotes` of the context: with a fake, no SSH
 /// is started and the whole flow (question, yes, log, save) can be driven
-/// (ADR 0061).
 #[tokio::test]
 async fn the_install_runs_through_the_remotes_of_the_context() {
     use std::sync::Arc;
@@ -4321,7 +4320,7 @@ async fn the_install_runs_through_the_remotes_of_the_context() {
 }
 
 /// Terminals, Git and disks go through `HostTools`: with the fake, no process
-/// is started (ADR 0061).
+/// is started.
 #[tokio::test]
 async fn terminal_git_and_disks_go_through_the_host_port() {
     use pnxr_frontend::disks::DiskRow;
@@ -4396,7 +4395,7 @@ async fn the_transfer_queue_lists_the_newest_first() {
     assert!(ids.len() >= 2 && ids[0] > ids[1], "{ids:?}");
 }
 
-// ---- parallelism, help and generated files (ADR 0044)
+// ---- parallelism, help and generated files
 
 /// The characters of a test buffer as lines of text.
 fn text_of(buffer: &ratatui::buffer::Buffer) -> String {
@@ -5250,7 +5249,7 @@ async fn ctrl_a_in_multi_rename_asks_the_ai_for_the_template() {
     assert!(h.screen().contains("Refine"), "{}", h.screen());
 }
 
-/// The Scripts dialog (SC-258): a script is created on a form, found in the
+/// The Scripts dialog: a script is created on a form, found in the
 /// command list by its title, renamed without losing its keys, and removed
 /// to `.removed` with them.
 #[tokio::test]
@@ -5322,7 +5321,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
 }
 
 /// A plugin with an `events` handler starts by itself when a folder shown in
-/// a panel changes, once the user allowed it (ADR 0068).
+/// a panel changes, once the user allowed it.
 #[cfg(feature = "scripting")]
 #[tokio::test]
 async fn a_plugin_handler_runs_when_the_folder_changes() {
@@ -5503,4 +5502,21 @@ async fn the_layout_comes_back_at_the_next_start() {
     assert_eq!(left.mode(), pnxr_panel::SideMode::Stacked);
     assert_eq!(left.active_tab(), 1);
     assert_eq!(app.workspace().side(SideId::Right).mode(), pnxr_panel::SideMode::Tabs);
+}
+
+/// *Move panel up* and *Move panel down* move the active panel along its side.
+#[tokio::test]
+async fn panels_move_up_and_down_their_side() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::NewTab);
+    h.settle().await;
+    let active = |h: &Harness| h.app.workspace().side(SideId::Left).active_tab();
+    assert_eq!(active(&h), 1);
+    h.app.perform(Action::PanelDown);
+    assert_eq!(active(&h), 1, "the last panel stays");
+    assert!(h.status().contains("already the last"), "{}", h.status());
+    h.app.perform(Action::PanelUp);
+    assert_eq!(active(&h), 0);
+    h.app.perform(Action::PanelUp);
+    assert!(h.status().contains("already the first"), "{}", h.status());
 }

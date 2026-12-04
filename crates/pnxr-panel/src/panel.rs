@@ -145,7 +145,7 @@ pub struct Panel {
     branch: bool,
     /// The branch listing was cut at [`BRANCH_LIMIT`].
     truncated: bool,
-    /// How the outstanding listing recovers from a failure (ADR 0071).
+    /// How the outstanding listing recovers from a failure.
     pending_mode: Recovery,
     /// A listing that failed in a way that moves the panel, until the
     /// front end takes it with [`Panel::take_recovery`].

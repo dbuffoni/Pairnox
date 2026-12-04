@@ -1,4 +1,4 @@
-//! `pnxr ai`: scripts and plugins written by Claude (ADR 0022).
+//! `pnxr ai`: scripts and plugins written by Claude.
 //!
 //! `pnxr ai new "description"` asks the Claude API for the files, tries them
 //! with `pnxr test` (the same report a person or an AI assistant gets), and

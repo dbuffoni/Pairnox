@@ -1,4 +1,4 @@
-//! The manager list (SC-295): one list with a filter, per-row actions and a
+//! The manager list: one list with a filter, per-row actions and a
 //! footer that follows the focused row. Saved items (the saved masks of the
 //! mask form) use it first; Scripts and Plugins will.
 

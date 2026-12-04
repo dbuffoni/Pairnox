@@ -73,7 +73,7 @@ macro_rules! actions {
             }
 
             /// A name of at most 8 characters for a function-key button of
-            /// the bottom bar (ADR 0055).
+            /// the bottom bar.
             pub fn short(self) -> &'static str {
                 match self { $( Action::$variant => $short, )* }
             }
@@ -141,6 +141,8 @@ actions! {
     NextTab       = "nav.next-tab",         Navigate, false, "Next tab",              "NextTab", ["Ctrl+Tab", "Ctrl+PageDown"];
     PrevTab       = "nav.prev-tab",         Navigate, false, "Previous tab",          "PrevTab", ["Ctrl+Shift+Tab", "Ctrl+PageUp"];
     ToggleStacked = "nav.toggle-stacked",   Navigate, false, "Tabs or stacked panels", "Stacked", ["Ctrl+Shift+S"];
+    PanelUp       = "nav.move-panel-up",    Navigate, false, "Move panel up",         "PanUp", [];
+    PanelDown     = "nav.move-panel-down",  Navigate, false, "Move panel down",       "PanDown", [];
     Panel1        = "nav.panel-1",         Navigate, false, "Go to panel 1",        "Panel1", [];
     Panel2        = "nav.panel-2",         Navigate, false, "Go to panel 2",        "Panel2", [];
     Panel3        = "nav.panel-3",         Navigate, false, "Go to panel 3",        "Panel3", [];
@@ -316,6 +318,12 @@ impl Action {
             Action::ToggleStacked => {
                 "Shows the panels of this side one below the other, or as tabs again. Each side remembers its own way. Stacked panels get at least the number of rows set in Settings; the ones that do not fit disappear from the bottom until there is room."
             }
+            Action::PanelUp => {
+                "Moves the active panel one place up in its side (to the left among the tabs). It stays the active one. Has no key by default."
+            }
+            Action::PanelDown => {
+                "Moves the active panel one place down in its side (to the right among the tabs). It stays the active one. Has no key by default."
+            }
             Action::Panel1 => {
                 "Goes to panel 1 of this side: tab 1, or the stacked panel in that position."
             }
@@ -459,7 +467,7 @@ impl Action {
 impl Action {
     /// Finds an action by its [`id`](Self::id).
     pub fn from_id(id: &str) -> Option<Action> {
-        // Renamed when the connection list became the drive list (ADR 0019).
+        // Renamed when the connection list became the drive list.
         let id = match id {
             "tools.connect" => "nav.drives",
             "nav.jump" => "nav.bookmarks",
@@ -651,7 +659,7 @@ pub fn is_extra_command(id: &str) -> bool {
     EXTRA_PREFIXES.iter().any(|prefix| id.starts_with(prefix))
 }
 
-/// The shortcut model written by this version (ADR 0059): standard shortcuts
+/// The shortcut model written by this version: standard shortcuts
 /// in `keys`, one function key per command in `fkeys`, short names in `labels`.
 pub const SHORTCUT_MODEL: u32 = 2;
 
@@ -701,7 +709,7 @@ const RETIRED: &[&str] = &[
     "files.ai-rename",
     "tools.saved-searches",
     "tools.save-search",
-    // These two became plugins (ADR 0060). The app does not know any plugin,
+    // These two became plugins. The app does not know any plugin,
     // so a key given to the old command is dropped without a warning; the
     // plugin brings its own default keys in its manifest.
     "tools.similar-images",

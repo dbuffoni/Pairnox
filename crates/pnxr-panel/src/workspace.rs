@@ -205,6 +205,19 @@ impl Side {
         self.active = (self.active as isize + delta).rem_euclid(count) as usize;
     }
 
+    /// Moves the visible panel `delta` places along the list (-1 up or left,
+    /// 1 down or right); it stays the visible one. Returns whether it moved:
+    /// the first panel cannot go up nor the last one down.
+    pub fn move_panel(&mut self, delta: isize) -> bool {
+        let target = self.active as isize + delta;
+        if target < 0 || target >= self.tabs.len() as isize {
+            return false;
+        }
+        self.tabs.swap(self.active, target as usize);
+        self.active = target as usize;
+        true
+    }
+
     /// Selects a tab by index (ignored if out of range).
     pub fn select_tab(&mut self, index: usize) {
         if index < self.tabs.len() {
@@ -438,6 +451,19 @@ mod tests {
         assert_eq!(side.active_tab(), 0);
         side.select_tab(5);
         assert_eq!(side.active_tab(), 0);
+    }
+
+    #[test]
+    fn a_panel_moves_along_the_list_and_stops_at_the_ends() {
+        let (mut ws, _) = Workspace::new(p("/a"), p("/b"), SortSpec::default(), false);
+        let side = ws.side_mut(SideId::Left);
+        side.push_panel(Panel::new(p("/c"), SortSpec::default(), false));
+        side.select_tab(1);
+        assert!(!side.move_panel(1), "the last panel cannot go down");
+        assert!(side.move_panel(-1));
+        assert_eq!(side.active_tab(), 0);
+        assert_eq!(side.tabs()[0].location(), &p("/c"));
+        assert!(!side.move_panel(-1), "the first panel cannot go up");
     }
 
     #[test]

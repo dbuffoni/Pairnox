@@ -1,6 +1,6 @@
 //! # pnxr-wasm
 //!
-//! Compiled plugins for Pairnox (ADR 0068): a `.wasm` module run by
+//! Compiled plugins for Pairnox: a `.wasm` module run by
 //! [wasmi](https://github.com/wasmi-labs/wasmi), a WebAssembly interpreter
 //! that adds about 1 MB to the program. The module has no files, network,
 //! clock or processes of its own: it can only call the host through **one

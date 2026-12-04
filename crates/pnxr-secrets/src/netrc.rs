@@ -6,7 +6,7 @@
 //! default login anonymous password guest
 //! ```
 //!
-//! Pairnox keeps no password database of its own (ADR 0040): saved
+//! Pairnox keeps no password database of its own: saved
 //! logins live in the system keyring ([`crate::keyring`]), a login typed for
 //! one session only in memory ([`set_session`]), and this file is only read,
 //! for logins the user already keeps there for curl, git and the like.

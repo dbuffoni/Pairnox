@@ -11,7 +11,7 @@
 //! deletes every object under it, so it is not atomic.
 //!
 //! Requests are signed with Signature Version 4 ([`sigv4`]) and sent with
-//! reqwest; ADR 0011 explains why no S3 library is used.
+//! reqwest.
 
 pub mod settings;
 pub mod sigv4;

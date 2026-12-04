@@ -1,5 +1,5 @@
 //! Plugins: a folder with a `plugin.json` manifest and a script whose
-//! commands appear in the front ends (ADR 0016).
+//! commands appear in the front ends.
 //!
 //! ```json
 //! {
@@ -139,7 +139,7 @@ pub struct Manifest {
     #[serde(default = "default_main")]
     pub main: String,
     /// The SHA-256 (64 hexadecimal digits) of a compiled `main` (`.wasm`);
-    /// obligatory for it, and checked before every run (ADR 0068).
+    /// obligatory for it, and checked before every run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
     /// What starts a command of the plugin by itself (needs the `events`
@@ -178,7 +178,7 @@ pub const EVENTS: [&str; 1] = ["folder-changed"];
 /// The shortest wait after a change before the handler starts, in milliseconds.
 pub const MIN_DEBOUNCE_MS: u64 = 200;
 
-/// A handler: a command that starts when something happens (ADR 0068).
+/// A handler: a command that starts when something happens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventSpec {
@@ -541,7 +541,7 @@ impl Plugin {
     }
 
     /// Why this Pairnox is too old for the plugin, one line each; empty when it
-    /// can run (ADR 0072). The `api` number is not a gate: a compiled plugin
+    /// can run. The `api` number is not a gate: a compiled plugin
     /// runs when every operation it uses (the `pnxr-op/NAME` markers of its
     /// module) is here and unchanged, and `min_pnxr`, when given, is not
     /// newer than this program. Scripts (Rhai) call functions by name at run

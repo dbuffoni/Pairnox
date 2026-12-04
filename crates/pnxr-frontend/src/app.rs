@@ -943,7 +943,6 @@ impl App {
         }
         app.restore_layout();
         app.refresh_jobs();
-        app.note_old_scripts();
         Ok((app, receiver))
     }
 
@@ -1365,6 +1364,17 @@ impl App {
                     SideMode::Tabs => "Panels as tabs",
                 };
                 self.set_status(text);
+            }
+            Action::PanelUp | Action::PanelDown => {
+                let delta = if action == Action::PanelUp { -1 } else { 1 };
+                let side = self.workspace.active_side();
+                if !self.workspace.side_mut(side).move_panel(delta) {
+                    self.set_status(if delta < 0 {
+                        "This panel is already the first"
+                    } else {
+                        "This panel is already the last"
+                    });
+                }
             }
             Action::Panel1
             | Action::Panel2

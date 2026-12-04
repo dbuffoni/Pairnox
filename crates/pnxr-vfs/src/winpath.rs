@@ -1,5 +1,5 @@
 //! Windows local paths. The pure rules live here so they are tested on every
-//! system; only the Windows build uses them on real paths (ADR 0052).
+//! system; only the Windows build uses them on real paths.
 //!
 //! In a [`crate::VfsPath`] a drive path `C:\dir` is `/C:/dir` and a UNC path
 //! `\\server\share\dir` is `/UNC/server/share/dir`.

@@ -1,4 +1,4 @@
-//! The Multi-rename form (SC-257): the ready-made templates, the insert
+//! The Multi-rename form: the ready-made templates, the insert
 //! list, the help and the preview of the new names.
 
 use std::collections::HashSet;

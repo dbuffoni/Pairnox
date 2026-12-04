@@ -1,4 +1,4 @@
-//! The Scripts dialog (SC-258): the user's scripts as a manager list, one
+//! The Scripts dialog: the user's scripts as a manager list, one
 //! form to change a script (Code, Metadata, Sandbox test) and the AI helper
 //! to create or change one. Scripts are automations on the user's files,
 //! written by hand or by the AI with the built-in script library.

@@ -1,4 +1,4 @@
-//! Select, Unselect and Keep only (`+`, `-`): one form (SC-255).
+//! Select, Unselect and Keep only (`+`, `-`): one form.
 
 use pnxr_index::Mask;
 

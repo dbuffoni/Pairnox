@@ -1,5 +1,5 @@
 //! `pnxr test`: tries a script or a plugin on sample files in a throwaway
-//! folder and reports what it did (ADR 0021).
+//! folder and reports what it did.
 //!
 //! The report is meant for the author and for AI assistants that write
 //! scripts: they run `pnxr test --json`, read what broke or which files
@@ -114,7 +114,7 @@ mod engine {
     }
 
     /// `tests/cases.json` of a plugin: what each command, column and provided
-    /// function must do (ADR 0072).
+    /// function must do.
     #[derive(serde::Deserialize, Default)]
     struct Cases {
         /// A folder (relative to `tests/`) copied into the test panel by default.

@@ -1,6 +1,6 @@
 //! # pnxr-rhai
 //!
-//! Pairnox scripts are written in [Rhai](https://rhai.rs) (ADR 0068): a small
+//! Pairnox scripts are written in [Rhai](https://rhai.rs): a small
 //! scripting language that runs inside the program, with no runtime to
 //! install and about 2 MB in the binary. A script sees:
 //!

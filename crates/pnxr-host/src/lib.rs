@@ -1,6 +1,6 @@
 //! # pnxr-host
 //!
-//! The Pairnox scripting API, written once (ADR 0068). A [`Host`] holds what
+//! The Pairnox scripting API, written once. A [`Host`] holds what
 //! a running script or plugin may use: the providers, the folder relative
 //! paths start from, the [`Permissions`], the arguments, where output goes
 //! and how to talk to the user ([`Ui`]). Its methods are the operations of

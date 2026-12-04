@@ -8,7 +8,7 @@
 //! interface; their printed lines are shown when they end.
 //!
 //! Scripts and plugins run in this process, on the Rhai and WASM engines
-//! (ADR 0068): the window, the terminal and `pnxr` all use the same path.
+//!: the window, the terminal and `pnxr` all use the same path.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -269,74 +269,7 @@ impl App {
     }
 }
 
-/// What is left of the TypeScript era in the data folder: plugins whose
-/// `main` is `.ts` or `.js`, and scripts of those kinds.
-fn old_scripts(paths: &AppPaths) -> Vec<String> {
-    let mut found = Vec::new();
-    if let Ok(read) = std::fs::read_dir(paths.plugins_dir()) {
-        for entry in read.flatten() {
-            let manifest = entry.path().join("plugin.json");
-            let Ok(text) = std::fs::read_to_string(&manifest) else { continue };
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-            let main = value.get("main").and_then(|v| v.as_str()).unwrap_or("main.rhai");
-            if main.ends_with(".ts") || main.ends_with(".js") {
-                found.push(format!("plugin {}", entry.file_name().to_string_lossy()));
-            }
-        }
-    }
-    if let Ok(read) = std::fs::read_dir(paths.scripts_dir()) {
-        for entry in read.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".ts") || name.ends_with(".js") {
-                found.push(format!("script {name}"));
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
 impl App {
-    /// Says once that TypeScript scripts and plugins are not run any more
-    /// (API 1 ended with the move to Rhai and WASM, ADR 0068).
-    pub(super) fn note_old_scripts(&mut self) {
-        let marker = self.context.paths.data_dir.join("old-scripts-noted");
-        if marker.exists() {
-            return;
-        }
-        let found = old_scripts(&self.context.paths);
-        if found.is_empty() {
-            return;
-        }
-        let _ = std::fs::write(&marker, found.join("\n"));
-        let mut lines = vec![
-            "Scripts and plugins in TypeScript or JavaScript do not run any more:".to_owned(),
-            "Pairnox now runs Rhai scripts and WASM plugins (API 2).".to_owned(),
-            String::new(),
-        ];
-        lines.extend(found.iter().take(8).map(|f| format!("  {f}")));
-        if found.len() > 8 {
-            lines.push(format!("  and {} more", found.len() - 8));
-        }
-        lines.push(String::new());
-        lines.push(
-            "They were left in place. docs/scripting.md says how to rewrite them.".to_owned(),
-        );
-        self.overlay = Some(Overlay::Message(crate::MessageDialog {
-            title: "Old scripts".to_owned(),
-            lines,
-            then: None,
-            then_choose: None,
-            back: false,
-            back_to_settings: None,
-            back_stash: false,
-            logo: false,
-            busy: false,
-            fixed: false,
-            reply: None,
-        }));
-    }
-
     /// Shows what a plugin command found as a list to sort and mark.
     pub(super) fn show_results(
         &mut self,
@@ -751,27 +684,5 @@ mod default_key_tests {
         let key: pnxr_config::KeyChord = "Shift+F9".parse().unwrap();
         assert_eq!(keymap.extra_for(&key), Some("plugin.lens.find"));
         assert_eq!(keymap.bar_label(&key).as_deref(), Some("Lens"));
-    }
-}
-
-#[cfg(test)]
-mod old_script_tests {
-    use super::*;
-
-    #[test]
-    fn typescript_plugins_and_scripts_are_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = AppPaths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
-        let plugin = paths.plugins_dir().join("old");
-        let fresh = paths.plugins_dir().join("fresh");
-        std::fs::create_dir_all(&plugin).unwrap();
-        std::fs::create_dir_all(&fresh).unwrap();
-        std::fs::create_dir_all(paths.scripts_dir()).unwrap();
-        std::fs::write(plugin.join("plugin.json"), r#"{"name":"old","main":"main.ts"}"#).unwrap();
-        std::fs::write(fresh.join("plugin.json"), r#"{"name":"fresh","main":"main.rhai"}"#)
-            .unwrap();
-        std::fs::write(paths.scripts_dir().join("tidy.ts"), "").unwrap();
-        std::fs::write(paths.scripts_dir().join("keep.rhai"), "").unwrap();
-        assert_eq!(old_scripts(&paths), ["plugin old", "script tidy.ts"]);
     }
 }

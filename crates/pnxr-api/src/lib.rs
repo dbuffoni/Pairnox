@@ -1,7 +1,7 @@
 //! # pnxr-api
 //!
 //! The API of scripts and plugins as data. `api/pnxr-api.toml` declares it
-//! once (ADR 0067): its version, the error codes, the permissions, the kinds
+//! once: its version, the error codes, the permissions, the kinds
 //! of plugin and every operation with its arguments, result and the
 //! permission it needs. This crate reads that file and offers the checks
 //! everything else uses:
@@ -376,7 +376,7 @@ pub fn check_manifest(spec: &Spec, api: Option<u32>, main: &str) -> Result<(), S
     if api == 0 {
         return Err("\"api\" must be 1 or more".into());
     }
-    // The number is not a gate (ADR 0072): a plugin written for a later API
+    // The number is not a gate: a plugin written for a later API
     // runs when every operation it uses is here, unchanged ([`unavailable_ops`]).
     let extension = main.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if matches!(extension, "ts" | "js" | "mts")
@@ -557,7 +557,7 @@ pub fn check_ops(
 /// an operation this program does not have (the plugin is for a later
 /// Pairnox), or one whose arguments, result or permission changed since the
 /// API version the plugin says it is written for. The API number itself is not
-/// a gate: a plugin whose operations are all here, unchanged, runs (ADR 0072).
+/// a gate: a plugin whose operations are all here, unchanged, runs.
 pub fn unavailable_ops(api: Option<u32>, ops: impl IntoIterator<Item = String>) -> Vec<String> {
     let current = spec();
     let written_for = api.and_then(spec_for);

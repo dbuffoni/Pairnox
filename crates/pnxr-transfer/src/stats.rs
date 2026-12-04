@@ -1,6 +1,6 @@
 //! A small file that remembers, for each server, what worked: the number of
 //! files at once a copy ended with and the limit learned from errors, so a
-//! known server is used well from the first file (ADR 0044).
+//! known server is used well from the first file.
 //!
 //! It stays small and tidy on its own:
 //! - entries of a saved connection are dropped when the connection is deleted,

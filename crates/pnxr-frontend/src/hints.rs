@@ -1,7 +1,7 @@
 //! The key rows under every dialog, in one place so the terminal and the
 //! window show the same text, in the same order.
 //!
-//! The convention (ADR 0047, amended by ADR 0065): one row, parts apart by
+//! The convention: one row, parts apart by
 //! four spaces, each `Key: verb` (verbs in lower case; `OK` is the
 //! exception), in this priority order, highest first:
 //!
@@ -20,7 +20,7 @@
 //! A part may lead with a status (`11 found`, `Working…`), without a key.
 //!
 //! `Ctrl+O` means saved / ready-made only; the Pack question's `Ctrl+O: more
-//! options` goes away with the Pack form (SC-256).
+//! options` goes away with the Pack form.
 //!
 //! Every row is built here, by the builder of its family: [`prompt`] /
 //! [`question`], [`form`], [`confirm`] (decision), [`pick`], [`browse`],

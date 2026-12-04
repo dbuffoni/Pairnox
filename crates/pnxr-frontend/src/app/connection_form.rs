@@ -1,4 +1,4 @@
-//! Add or edit a connection: one form (SC-256). The address, the name, where
+//! Add or edit a connection: one form. The address, the name, where
 //! the login is kept, the user and the password (or the keys of S3), and
 //! Ctrl+T to test the connection with what is typed.
 

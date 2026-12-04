@@ -82,7 +82,7 @@ impl GitSettings {
     }
 }
 
-/// A plugin repository added by the user (ADR 0054).
+/// A plugin repository added by the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginRepository {
@@ -272,7 +272,7 @@ impl<'de> Deserialize<'de> for StartupPlace {
 }
 
 /// What the panels show at startup, and where they go when a place cannot
-/// be reached (ADR 0071).
+/// be reached.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartupSettings {
@@ -557,7 +557,7 @@ impl Connection {
 pub struct Config {
     /// Which shortcut model the file was written for: absent is the first one
     /// (every chord of a command in `keys`, function keys too), 2 splits
-    /// them into `keys` (shortcuts), `fkeys` and `labels` (ADR 0059).
+    /// them into `keys` (shortcuts), `fkeys` and `labels`.
     /// Written whenever one of the three is not empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortcut_model: Option<u32>,

@@ -1,5 +1,5 @@
 //! What the panels show when the program starts, and where a panel goes when
-//! its place cannot be reached (ADR 0071). Both interfaces use it, so they
+//! its place cannot be reached. Both interfaces use it, so they
 //! start the same way.
 
 use pnxr_config::{Config, StartupPlace};

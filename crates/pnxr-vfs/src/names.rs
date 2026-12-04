@@ -1,4 +1,4 @@
-//! Comparing names across systems (ADR 0053). macOS file systems treat
+//! Comparing names across systems. macOS file systems treat
 //! `é` written as one character (NFC) and as `e` plus an accent (NFD) as the
 //! same name, and macOS and Windows volumes usually ignore case; Linux and
 //! most servers do neither. These pure functions say when two names would

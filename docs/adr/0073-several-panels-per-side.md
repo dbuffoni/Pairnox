@@ -56,4 +56,5 @@ without a second set of keys and without limiting the number to two.
   equal Ctrl+1..9 (sort keys). The commands *Go to panel N* have no key.
 - Stacked panels other than the one in front show no git marks, folder text or
   plugin columns: those belong to the panel a side keeps in front.
-- Moving a panel up or down the list is not there yet.
+- Moving a panel along its side is the pair of commands *Move panel up* and
+  *Move panel down*, with no default key.

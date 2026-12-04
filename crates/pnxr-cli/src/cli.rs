@@ -83,7 +83,7 @@ pub enum Command {
     /// Certificates for `pnxr serve`: create the authority, issue server
     /// bundles.
     Tls(TlsArgs),
-    /// Run a TypeScript (or JavaScript) script with the `pnxr` API.
+    /// Run a Rhai script with the `pnxr` API.
     Run(RunArgs),
     /// Install, list, allow and run plugins.
     Plugin(PluginArgs),

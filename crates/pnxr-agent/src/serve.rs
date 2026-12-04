@@ -1,5 +1,5 @@
 //! `pnxr serve`: the agent as a permanent server, on its own port, over
-//! mutual TLS (ADR 0014).
+//! mutual TLS.
 //!
 //! Every connection must present a certificate of the controller's
 //! authority. The controller's own certificate gets the same rights as

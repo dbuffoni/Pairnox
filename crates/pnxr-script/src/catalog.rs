@@ -1,4 +1,4 @@
-//! Plugin repositories (ADR 0054, replaced in part by ADR 0072).
+//! Plugin repositories.
 //!
 //! A repository is a Git repository with a `catalog/` folder holding one
 //! `NAME.json` per plugin: its releases, each with the address of its zip and
@@ -6,7 +6,7 @@
 //! from its own CI at every release. The catalogue is read with `git` (so the
 //! user's credentials and proxies apply) and installing downloads the release
 //! zip. A repository without `catalog/` but with a `plugins/` folder (the
-//! older layout, ADR 0054) still works for third parties: its plugins are
+//! older layout) still works for third parties: its plugins are
 //! installed from Git as before. A repository can also list plugins that live
 //! in other repositories in `plugins/index.json`.
 //!
@@ -775,7 +775,7 @@ pub struct Missing {
 }
 
 /// The functions `requires` that no plugin installed in `plugins_dir`
-/// provides, with the catalogue plugins that do (ADR 0070, 0072). The
+/// provides, with the catalogue plugins that do. The
 /// installer proposes them; it does not install them by itself.
 pub fn missing_providers(
     requires: &[String],
@@ -1024,7 +1024,7 @@ mod tests {
         assert!(problems[0].contains("saved list"), "{problems:?}");
     }
 
-    // ---- the catalogue of release zips (ADR 0072) ----
+    // ---- the catalogue of release zips ----
 
     fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
         use std::io::Write;
