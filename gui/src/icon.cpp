@@ -6,6 +6,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QColor>
 #include <QtGui/QPalette>
+#include <QtGui/QFontDatabase>
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
 
@@ -56,4 +57,14 @@ extern "C" void pnxr_use_consistent_style()
     if (!qEnvironmentVariableIsSet("QT_D3D_NO_VBLANK_THREAD"))
         qputenv("QT_D3D_NO_VBLANK_THREAD", "1");
 #endif
+}
+
+// The font the window starts with (JetBrainsMono Nerd Font Mono, OFL 1.1) is
+// part of the program, so the default looks the same on every system. A font
+// of the same name installed on the computer does not matter: the settings
+// still pick any installed font.
+extern "C" void pnxr_load_bundled_fonts()
+{
+    QFontDatabase::addApplicationFont(QStringLiteral(":/pnxr-fonts/JetBrainsMonoNerdFontMono-Regular.ttf"));
+    QFontDatabase::addApplicationFont(QStringLiteral(":/pnxr-fonts/JetBrainsMonoNerdFontMono-Bold.ttf"));
 }

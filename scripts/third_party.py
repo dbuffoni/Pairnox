@@ -131,6 +131,24 @@ other BSD-style licences, see its COPYING):
 
 """
 
+FONT = """\
+## JetBrainsMono Nerd Font Mono (the window's default font)
+
+The window carries the Regular and Bold files of "JetBrainsMono Nerd Font Mono"
+(Nerd Fonts v3.5.1, https://github.com/ryanoasis/nerd-fonts) in `gui/fonts`,
+unmodified. It is JetBrains Mono (Copyright 2020 The JetBrains Mono Project
+Authors, https://github.com/JetBrains/JetBrainsMono), under the SIL Open Font
+License 1.1 (below), patched by Nerd Fonts with the icon sets of the table. The
+font is only the default: the settings can choose any installed font.
+
+Some icon sets need an attribution: Codicons (c) Microsoft Corporation and Font
+Awesome (c) Fonticons, Inc. are under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/), and the Nerd Fonts patcher added
+them to the font (no other change was made to the files). The MIT and Apache 2.0
+sets keep their copyright notices in the font files' own license field.
+
+"""
+
 ASSETS = """\
 ## Logo, icons and documentation
 
@@ -145,7 +163,13 @@ def notices(packages):
            "It includes or links the software below. Each is under its own licence.", "",
            QT, LIBARCHIVE]
     with open(os.path.join(ROOT, "crates/pnxr-libarchive/vendor/COPYING"), encoding="utf-8") as f:
-        out += ["```", f.read().strip(), "```", "", ASSETS]
+        out += ["```", f.read().strip(), "```", "", FONT]
+    with open(os.path.join(ROOT, "gui/fonts/NERD-FONTS-README.md"), encoding="utf-8") as f:
+        readme = f.read()
+    table = readme[readme.index("## Icon sets"):readme.index("## Which font?")].strip()
+    with open(os.path.join(ROOT, "gui/fonts/OFL.txt"), encoding="utf-8") as f:
+        out += [table.replace("## Icon sets", "### Icon sets of the font"), "",
+                "### SIL Open Font License 1.1 (JetBrains Mono)", "", "```", f.read().strip(), "```", "", ASSETS]
     out += ["## Rust libraries", "",
             f"{len(packages)} crates from crates.io, built into the programs. "
             "A crate under several licences (`A OR B`) is used under the first allowed one.", ""]

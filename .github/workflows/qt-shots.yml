@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/project-thread-pm3blh"]
-    paths: [".github/workflows/qt-shots.yml", "scripts/qt-screenshots.sh"]
+    paths: [".github/workflows/qt-shots.yml", "scripts/qt-screenshots.sh", "gui/**"]
 
 permissions:
   contents: write
