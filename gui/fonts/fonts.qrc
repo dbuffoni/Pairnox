@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/pnxr-fonts">
+        <file>JetBrainsMonoNerdFontMono-Regular.ttf</file>
+        <file>JetBrainsMonoNerdFontMono-Bold.ttf</file>
+    </qresource>
+</RCC>

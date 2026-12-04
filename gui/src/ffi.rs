@@ -118,6 +118,15 @@ pub mod qobject {
 unsafe extern "C" {
     fn pnxr_set_window_icon(data: *const u8, length: u64);
     fn pnxr_use_consistent_style();
+    fn pnxr_load_bundled_fonts();
+}
+
+/// Loads the fonts that are part of the program; call after the application
+/// exists and before the fonts of the settings are listed or used.
+pub fn load_bundled_fonts() {
+    // SAFETY: the C++ function takes no arguments and only adds fonts to
+    // Qt's font database from the resources of the program.
+    unsafe { pnxr_load_bundled_fonts() }
 }
 
 /// Picks the Quick Controls style that has one palette (on Windows only);

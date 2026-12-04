@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.11 (in progress)
+
+- **The window carries its default font.** JetBrainsMono Nerd Font Mono (Regular and
+  Bold, SIL OFL 1.1) is part of the program, so the default looks the same on Linux,
+  Windows and macOS without installing it. Only the default changes: the font
+  settings still take any installed font. The font, its icon sets (some need an
+  attribution: Codicons and Font Awesome, CC BY 4.0) and the OFL text are in the
+  `THIRD-PARTY-NOTICES.md` of every release, and About names the font.
+- **Pictures of the window on three systems.** The *Qt pictures on every system* workflow
+  makes the same screenshots on Linux, Windows and macOS (pushed to the branches
+  `qt-shots-linux`, `qt-shots-windows`, `qt-shots-macos`) to compare before a release.
+
 ## 0.8.10 (in progress)
 
 - **Release with the startup places** below. The program, About and the artifacts say 0.8.10.
