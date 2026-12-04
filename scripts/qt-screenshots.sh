@@ -27,7 +27,7 @@ failed=0
 cfgdir="$home/cfg"   # a shot may use another settings folder (see below)
 shot() { # NAME THEME SIZE KEYS
   local env=(HOME="$home" PNXR_CONFIG_DIR="$cfgdir" PNXR_DATA_DIR="$home/data"
-             XDG_RUNTIME_DIR="$home" QT_QPA_PLATFORM=offscreen PNXR_TEST_PALETTE="$2")
+             XDG_RUNTIME_DIR="$home" QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}" PNXR_TEST_PALETTE="$2")
   [ "$2" = dark ] && env+=(QT_QUICK_CONTROLS_STYLE=Material QT_QUICK_CONTROLS_MATERIAL_THEME=Dark)
   env "${env[@]}" "$gui" --self-test --size="$3" --keys="$4" \
     --screenshot="$out/$1-$2-$3.png" "$home/left" "$home/right" >/dev/null 2>"$out/$1-$2-$3.log" \
