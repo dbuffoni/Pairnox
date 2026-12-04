@@ -1,6 +1,6 @@
 # 0054. Plugin repositories
 
-Status: accepted (0.4.0, SC-160)
+Status: accepted (0.4.0, SC-160); the official repository and the catalogue format are replaced by ADR 0072
 
 ## Context
 

@@ -104,10 +104,6 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
         "exists" => Ok(json!(host.exists(&text(args, 0, "path")?)?)),
         "read_text" => Ok(json!(host.read_text(&text(args, 0, "path")?)?)),
         "read_bytes" => Ok(json!(base64_encode(&host.read_bytes(&text(args, 0, "path")?)?))),
-        "image_hash" => match host.image_hash(&text(args, 0, "path")?)? {
-            Some(info) => to_value(&info),
-            None => Ok(Value::Null),
-        },
         "write_text" => {
             host.write_text(&text(args, 0, "path")?, &text(args, 1, "text")?)?;
             Ok(Value::Null)

@@ -117,80 +117,6 @@ fn plugins_are_installed_allowed_and_run() {
         .stderr(contains("no plugin"));
 }
 
-/// The examples in the repository keep working.
-#[test]
-fn the_examples_work() {
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let examples = repository.join("examples");
-    let dir = TempDir::new().unwrap();
-    fs::create_dir_all(dir.path().join("work/deep")).unwrap();
-    fs::write(dir.path().join("work/big.bin"), vec![0u8; 3 * 1024 * 1024]).unwrap();
-    fs::write(dir.path().join("work/deep/small.txt"), "s").unwrap();
-    fs::write(dir.path().join("work/photo.JPG"), "j").unwrap();
-    let largest = examples.join("scripts/largest-files.rhai");
-    pnxr(&dir)
-        .arg("run")
-        .arg(&largest)
-        .args(["--allow-read", "work", "--", "work", "1"])
-        .assert()
-        .success()
-        .stdout(contains("3.0 MiB").and(contains("big.bin")).and(contains("small").not()));
-
-    pnxr(&dir)
-        .args(["plugin", "install"])
-        .arg(repository.join("plugins/sort-by-type"))
-        .assert()
-        .success();
-    pnxr(&dir).args(["plugin", "allow", "sort-by-type"]).assert().success();
-    pnxr(&dir)
-        .args(["plugin", "run", "sort-by-type", "sort", "--panel", "work"])
-        .args(["work/photo.JPG", "work/big.bin", "work/deep"])
-        .assert()
-        .success()
-        .stdout("moved 2 files\n");
-    assert!(dir.path().join("work/jpg/photo.JPG").exists());
-    assert!(dir.path().join("work/bin/big.bin").exists());
-    assert!(dir.path().join("work/deep/small.txt").exists());
-
-    // The template plugin creates one file of a known format, several times.
-    pnxr(&dir)
-        .args(["plugin", "install"])
-        .arg(repository.join("plugins/random-file"))
-        .assert()
-        .success();
-    pnxr(&dir).args(["plugin", "allow", "random-file"]).assert().success();
-    for _ in 0..12 {
-        pnxr(&dir)
-            .args(["plugin", "run", "random-file", "create", "--panel", "work"])
-            .assert()
-            .success()
-            .stdout(contains("created random-"));
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    for entry in fs::read_dir(dir.path().join("work")).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let Some(extension) = name.strip_prefix("random-").and_then(|n| n.split('.').nth(1)) else {
-            continue;
-        };
-        let bytes = fs::read(&path).unwrap();
-        match extension {
-            "json" => {
-                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap();
-            }
-            "xml" => assert!(bytes.starts_with(b"<?xml")),
-            "txt" => assert!(!bytes.is_empty()),
-            "png" => {
-                assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
-                assert!(bytes.ends_with(b"IEND\xaeB`\x82"));
-            }
-            other => panic!("unexpected {name} ({other})"),
-        }
-        seen.insert(extension.to_owned());
-    }
-    assert!(!seen.is_empty());
-}
-
 /// `pnxr test` runs a script in a throwaway folder and reports what changed,
 /// without touching the files next to it.
 #[test]
@@ -237,11 +163,30 @@ fn test_reports_what_a_script_did() {
 /// in with the test folders.
 #[test]
 fn test_runs_plugin_commands() {
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let dir = TempDir::new().unwrap();
+    let sorter = dir.path().join("sorter");
+    fs::create_dir_all(&sorter).unwrap();
+    fs::write(
+        sorter.join("plugin.json"),
+        r#"{ "name": "sorter", "version": "1.0.0", "api": 2,
+             "commands": [{ "id": "sort", "title": "Sort by type" }],
+             "permissions": { "write": ["$PANEL"] } }"#,
+    )
+    .unwrap();
+    fs::write(
+        sorter.join("main.rhai"),
+        r#"let moved = 0;
+for item in selection {
+    if item.is_dir() || item.ext == "" { continue; }
+    item.move_to(panel.dir(item.ext.to_lower()).make());
+    moved += 1;
+}
+log(`moved ${moved} file${if moved == 1 { "" } else { "s" }}`);"#,
+    )
+    .unwrap();
     pnxr(&dir)
         .arg("test")
-        .arg(repository.join("plugins/sort-by-type"))
+        .arg(&sorter)
         .args(["--select", "photo.JPG", "--select", "notes.txt"])
         .assert()
         .success()
@@ -357,7 +302,7 @@ fn a_plugin_installs_from_git_and_updates() {
         .args(["plugin", "update", "fromgit"])
         .assert()
         .failure()
-        .stderr(contains("not installed from Git"));
+        .stderr(contains("not installed from a repository"));
     // A missing repository is reported, not hung on.
     pnxr()
         .args(["plugin", "install", &format!("file://{}/nope", dir.path().display())])
@@ -416,89 +361,59 @@ fn plugin_repositories_are_added_listed_and_installed_by_name() {
     pnxr(&dir).args(["plugin", "list"]).assert().success().stdout(contains("hello 1.0.0"));
 }
 
-/// A picture with a diagonal gradient and a bright blob at `cx` (0 to 1).
-fn scene(width: u32, height: u32, cx: f32) -> image::DynamicImage {
-    image::DynamicImage::ImageRgb8(image::ImageBuffer::from_fn(width, height, |x, y| {
-        let (u, v) = (x as f32 / width as f32, y as f32 / height as f32);
-        let blob = (-(((u - cx).powi(2) + (v - 0.4).powi(2)) * 40.0)).exp();
-        let value = (u * 120.0 + v * 60.0 + blob * 120.0).min(255.0) as u8;
-        image::Rgb([value, value / 2, 255 - value])
-    }))
-}
-
 #[test]
-fn the_image_duplicates_plugin_groups_pictures_shows_columns_and_moves_the_extras() {
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+fn test_checks_the_cases_file_and_demands_coverage() {
     let dir = TempDir::new().unwrap();
-    let work = dir.path().join("work");
-    fs::create_dir_all(work.join("sub")).unwrap();
-    let big = scene(300, 200, 0.3);
-    big.save(work.join("photo.png")).unwrap();
-    big.resize_exact(60, 40, image::imageops::FilterType::Lanczos3)
-        .save(work.join("sub/thumb.png"))
-        .unwrap();
-    scene(300, 200, 0.85).save(work.join("other.png")).unwrap();
-    fs::write(work.join("notes.txt"), "not a picture").unwrap();
-
+    let plugin = dir.path().join("sorter");
+    fs::create_dir_all(plugin.join("tests")).unwrap();
+    fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "name": "sorter", "version": "1.0.0", "api": 2,
+             "commands": [{ "id": "sort", "title": "Sort" }, { "id": "other", "title": "Other" }],
+             "permissions": { "write": ["$PANEL"] } }"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        r#"for item in selection { item.move_to(panel.dir("all").make()); }
+log("done");"#,
+    )
+    .unwrap();
+    // Without a cases file, `--require-cases` fails.
     pnxr(&dir)
-        .args(["plugin", "install"])
-        .arg(repository.join("plugins/image-duplicates"))
+        .arg("test")
+        .arg(&plugin)
+        .args(["--select", "notes.txt", "--require-cases"])
         .assert()
-        .success();
-    pnxr(&dir).args(["plugin", "allow", "image-duplicates"]).assert().success();
-
-    // The report: one group, the big picture is kept.
+        .failure();
+    // A cases file that covers `sort` only: the other command is reported.
+    fs::write(
+        plugin.join("tests/cases.json"),
+        r#"{ "commands": [ { "command": "sort", "select": ["notes.txt"],
+             "created": ["panel/all/notes.txt"], "output_contains": ["done"] } ] }"#,
+    )
+    .unwrap();
     pnxr(&dir)
-        .args(["plugin", "run", "image-duplicates", "find", "--panel", "work"])
+        .arg("test")
+        .arg(&plugin)
+        .arg("--require-cases")
         .assert()
-        .success()
-        .stdout(
-            contains("1 group of similar pictures among 3")
-                .and(contains("keep"))
-                .and(contains("300x200"))
-                .and(contains("60x40"))
-                .and(contains("thumb.png"))
-                .and(contains("other.png").not())
-                // Paths are shown from the panel's folder.
-                .and(contains(work.to_str().unwrap()).not()),
-        );
-
-    // The looser threshold finds at least the same group.
-    pnxr(&dir)
-        .args(["plugin", "run", "image-duplicates", "find-loose", "--panel", "work"])
-        .assert()
-        .success()
-        .stdout(contains("1 group of similar pictures among 3").and(contains("thumb.png")));
-    // The strict one runs too (the number of groups depends on the pictures).
-    pnxr(&dir)
-        .args(["plugin", "run", "image-duplicates", "find-strict", "--panel", "work"])
-        .assert()
-        .success();
-
-    // The columns: one line per file, in order.
-    let column = |name: &str| {
-        let out = pnxr(&dir)
-            .args(["plugin", "run", "image-duplicates", name, "--panel", "work"])
-            .args(["work/other.png", "work/photo.png", "work/sub/thumb.png"])
-            .output()
-            .unwrap();
-        String::from_utf8(out.stdout).unwrap()
-    };
-    let similar = column("column:similar");
-    let lines: Vec<&str> = similar.lines().collect();
-    assert_eq!(lines.len(), 3, "{similar:?}");
-    assert_eq!(lines[0], "", "the other scene is alone");
-    assert_eq!(lines[1], "#1 best");
-    assert!(lines[2].starts_with("#1 ") && lines[2].ends_with('%'), "{similar:?}");
-    assert_eq!(column("column:picture"), "300x200\n300x200\n60x40\n");
-
-    // The extra copy is moved aside, never deleted.
-    pnxr(&dir)
-        .args(["plugin", "run", "image-duplicates", "move-extras", "--panel", "work"])
-        .assert()
-        .success()
-        .stdout(contains("moved 1 extra copy"));
-    assert!(work.join("_similar-extras/thumb.png").exists());
-    assert!(!work.join("sub/thumb.png").exists());
-    assert!(work.join("photo.png").exists() && work.join("other.png").exists());
+        .failure()
+        .stdout(contains("other"));
+    // Covering both passes.
+    fs::write(
+        plugin.join("tests/cases.json"),
+        r#"{ "commands": [
+             { "command": "sort", "select": ["notes.txt"], "created": ["panel/all/notes.txt"], "output_contains": ["done"] },
+             { "command": "other", "select": ["photo.JPG"], "created": ["panel/all/photo.JPG"] } ] }"#,
+    )
+    .unwrap();
+    pnxr(&dir).arg("test").arg(&plugin).arg("--require-cases").assert().success();
+    // A wrong expectation fails and says what was expected.
+    fs::write(
+        plugin.join("tests/cases.json"),
+        r#"{ "commands": [ { "command": "sort", "select": ["notes.txt"], "created": ["panel/nope"] } ] }"#,
+    )
+    .unwrap();
+    pnxr(&dir).arg("test").arg(&plugin).assert().failure().stdout(contains("expected"));
 }

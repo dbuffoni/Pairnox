@@ -1595,6 +1595,7 @@ impl App {
             }
             InputPurpose::GitCommit(dir) => self.git_commit(dir, text),
             InputPurpose::AddPluginRepo => self.plugin_repo_typed(&text),
+            InputPurpose::OfficialCatalogUrl => self.official_catalog_typed(&text),
             InputPurpose::FunctionKeyName(id) => self.function_key_name_typed(&id, &text),
             InputPurpose::NameConnection { uri } => {
                 let name = text.trim().to_owned();

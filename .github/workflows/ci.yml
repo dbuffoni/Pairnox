@@ -103,14 +103,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      # The spec, the plugins of plugins/ and the engines must agree (ADR
-      # 0067, 0070): the functions plugins provide follow the standard
-      # namespaces of the spec, the calls plugins make are declared, and
-      # every operation runs the same on Rhai and on WASM.
-      - name: The spec, the bundled plugins and the engines agree
+      # The spec and the engines must agree (ADR 0067, 0070): the functions
+      # plugins provide follow the standard namespaces of the spec, the calls
+      # plugins make are declared, and every operation runs the same on Rhai
+      # and on WASM. No real plugin is needed: the plugins live in
+      # pairnox-plugins and the tests build a tiny module from WAT text.
+      - name: The spec and the engines agree
         run: |
           cargo test -p pnxr-api
-          cargo test -p pnxr-script --test bundled --test apis --test engines
+          cargo test -p pnxr-script --test apis --test engines
       # The changelog of the API is made from the spec files (ADR 0067); a
       # breaking change without a new version fails here.
       - name: Compare the API with the last release tag
@@ -165,15 +166,6 @@ jobs:
       - run: cargo test --workspace --exclude pnxr-gui
       # RAR is read with the bundled libarchive (feature `rar`, on in releases).
       - run: cargo test -p pnxr-archive --features rar
-      # Every plugin of the repository is built (compiled ones for WASM) and
-      # checked against the API of this version (ADR 0068).
-      - name: Plugins build and pass the API check
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo build -p pnxr-cli --features scripting
-          for dir in plugins/*/; do target/debug/pnxr plugin build "$dir"; done
       # No unRAR code in the release (ADR 0050).
       - name: No unrar crate
         shell: bash

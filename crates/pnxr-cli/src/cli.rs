@@ -85,7 +85,7 @@ pub enum Command {
     Tls(TlsArgs),
     /// Run a TypeScript (or JavaScript) script with the `pnxr` API.
     Run(RunArgs),
-    /// Install, list, allow and run TypeScript plugins.
+    /// Install, list, allow and run plugins.
     Plugin(PluginArgs),
     /// The launcher and icon of the window on a Linux desktop.
     Desktop(DesktopArgs),
@@ -639,6 +639,15 @@ pub struct TestArgs {
     /// (see `pnxr run --help`). The report lists the dialogs it asked.
     #[arg(long, value_name = "FILE")]
     pub answers: Option<String>,
+    /// For a plugin: the test cases file (default: `tests/cases.json` of the
+    /// plugin). With it, `pnxr test` runs each case against what it expects
+    /// and fails when a command, column or provided function has no case.
+    #[arg(long, value_name = "FILE")]
+    pub cases: Option<String>,
+    /// For a plugin: fail when it has no test cases (what CI of a plugin
+    /// repository asks for).
+    #[arg(long)]
+    pub require_cases: bool,
 }
 
 #[derive(Debug, Args)]
@@ -828,10 +837,10 @@ pub enum RepoAction {
         /// The repository, as `pnxr plugin repo list` shows it.
         repository: String,
     },
-    /// Show or hide the official repository.
+    /// Show or hide the official catalogue, or read it from another address.
     Official {
-        /// `on` or `off`.
-        #[arg(value_parser = ["on", "off"])]
+        /// `on`, `off`, `reset` (the built-in address) or a Git address
+        /// (github:owner/repo, a URL; #branch-or-tag at the end).
         state: String,
     },
 }
@@ -856,18 +865,26 @@ pub enum PluginAction {
     },
     /// Install (or replace) a plugin by name, or from a folder or a Git repository.
     #[command(after_help = "The source is a plugin's name from `pnxr plugin available` (NAME, or \
-NAME@REPOSITORY when several repositories have it), a folder with a plugin.json, or a Git \
-repository (cloned with the system's git): a URL, git@host:owner/repo or github:owner/repo. Add \
-#branch-or-tag to pick a version. Repository installs are remembered in plugin-lock.json \
+NAME@REPOSITORY when several repositories have it), a release zip (NAME-VERSION.zip, for use \
+without a network), a folder with a plugin.json, or a Git repository (cloned with the system's \
+git): a URL, git@host:owner/repo or github:owner/repo. Add #branch-or-tag to pick a version. \
+A plugin from the catalogue is its release zip, downloaded over https and checked against the \
+sha256 of the catalogue before it is unpacked. Installs are remembered in plugin-lock.json \
 (see `pnxr plugin update`).")]
     Install {
-        /// A plugin's name, a folder with a plugin.json, or a Git repository.
+        /// A plugin's name, a release zip, a folder with a plugin.json, or a Git repository.
         source: String,
         /// The folder of the repository that holds the plugin (default: its top).
         #[arg(long, value_name = "FOLDER")]
         subdir: Option<String>,
+        /// Do not ask before replacing a plugin that came from somewhere else.
+        #[arg(long)]
+        yes: bool,
+        /// Allow installing an older version over a newer one.
+        #[arg(long)]
+        downgrade: bool,
     },
-    /// Fetch newer versions of plugins installed from Git.
+    /// Fetch newer versions of plugins installed from a catalogue or from Git.
     Update {
         /// The plugins to update (default: all installed from Git).
         names: Vec<String>,
@@ -905,14 +922,22 @@ repository (cloned with the system's git): a URL, git@host:owner/repo or github:
     Build {
         /// The plugin's folder (default: the current one).
         dir: Option<String>,
+        /// Build with the Cargo.lock as it is (what CI does).
+        #[arg(long)]
+        locked: bool,
     },
-    /// Build a plugin and pack it as NAME-VERSION.zip with its sha256.
+    /// Build a plugin and pack it as NAME-VERSION.zip with its sha256, and a
+    /// release.json (name, version, api, min_pnxr, zip sha256, commit, Rust).
     Pack {
         /// The plugin's folder (default: the current one).
         dir: Option<String>,
-        /// Where to write the files (default: `dist` in the plugin's folder).
+        /// Where to write the files (default: `dist/NAME` of the workspace, or
+        /// `dist` in the folder of a script).
         #[arg(long, value_name = "FOLDER")]
         out: Option<String>,
+        /// Build with the Cargo.lock as it is (what CI does).
+        #[arg(long)]
+        locked: bool,
     },
     /// Run a plugin command as if started from the panels.
     Run {

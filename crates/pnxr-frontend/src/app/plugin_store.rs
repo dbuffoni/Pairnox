@@ -192,9 +192,9 @@ mod live {
         let extra: Vec<_> = config
             .repositories
             .iter()
-            .map(|r| catalog::RepositorySpec { url: r.url.clone(), reference: r.reference.clone() })
+            .map(|r| catalog::RepositorySpec::new(r.url.clone(), r.reference.clone()))
             .collect();
-        catalog::repositories(config.official, &extra)
+        catalog::repositories(config.official, Some(&config.catalog_url), &extra)
     }
 
     fn to_row(row: &Row) -> StoreRow {
@@ -238,10 +238,29 @@ mod live {
         let (entries, _) = catalog::available(&paths.plugin_catalog_dir(), &specs(config), false);
         let entry = catalog::find(&entries, selector).map_err(|e| e.to_string())?;
         let mut lock = Lock::load(&paths.plugin_lock_file()).map_err(|e| e.to_string())?;
-        let plugin =
-            catalog::install(entry, &paths.plugins_dir(), &mut lock).map_err(|e| e.to_string())?;
+        let plugin = catalog::install(
+            entry,
+            &paths.plugins_dir(),
+            &mut lock,
+            catalog::InstallOptions::default(),
+        )
+        .map_err(|e| e.to_string())?;
+        // The functions of other plugins it calls: proposed, not installed.
+        let needs: Vec<String> =
+            catalog::missing_providers(&entry.requires, &entries, &paths.plugins_dir())
+                .iter()
+                .map(|m| match m.providers.first() {
+                    Some(provider) => format!("{} (install {provider})", m.required),
+                    None => format!("{} (no plugin in the catalogue provides it)", m.required),
+                })
+                .collect();
+        let needs = if needs.is_empty() {
+            String::new()
+        } else {
+            format!(". It also calls {}", needs.join(", "))
+        };
         Ok(format!(
-            "Installed {} {}. It asks to {}; you are asked at its first use",
+            "Installed {} {}. It asks to {}; you are asked at its first use{needs}",
             plugin.name(),
             plugin.manifest.version,
             plugin.manifest.permissions.describe().join(", ")
@@ -261,18 +280,13 @@ mod live {
 
     /// How many plugins the repository lists (it must have some).
     pub(super) fn check(paths: &AppPaths, repository: &PluginRepository) -> Result<usize, String> {
-        let spec = catalog::RepositorySpec {
-            url: repository.url.clone(),
-            reference: repository.reference.clone(),
-        };
-        if spec.is_official() {
-            return Err("the official repository is built in".into());
-        }
+        let spec =
+            catalog::RepositorySpec::new(repository.url.clone(), repository.reference.clone());
         let (entries, problems) =
             catalog::refresh(&paths.plugin_catalog_dir(), &spec).map_err(|e| e.to_string())?;
         if entries.is_empty() {
             return Err(format!(
-                "{} has no plugins in a plugins/ folder{}",
+                "{} has no catalog/ or plugins/ folder with plugins{}",
                 spec.url,
                 problems.first().map(|p| format!(" ({p})")).unwrap_or_default()
             ));
@@ -598,6 +612,16 @@ impl App {
                     );
                     Some(false)
                 }
+                Some(Key::F(4)) if rows.get(dialog.cursor).is_some_and(|r| r.official) => {
+                    self.ask(
+                        "Address of the official catalogue",
+                        "Git address (github:owner/repo, a URL; #branch-or-tag at the end); \
+                         empty brings back the built-in one:",
+                        &self.context.config.plugins.catalog_url.clone(),
+                        InputPurpose::OfficialCatalogUrl,
+                    );
+                    Some(false)
+                }
                 Some(Key::Delete) => {
                     match rows.get(dialog.cursor).cloned() {
                         Some(row) if row.official => {
@@ -637,9 +661,13 @@ impl App {
 
     fn repo_lines(&self) -> (Vec<String>, Vec<RepoRow>) {
         let settings = &self.context.config.plugins;
+        let address = match settings.catalog_url.trim() {
+            "" => "(built in)".to_owned(),
+            url => url.to_owned(),
+        };
         let mut items = vec![format!(
-            "Official (built in) {}",
-            if settings.official { "[on]" } else { "[off]" }
+            "Official {} {address}",
+            if settings.official { "[on]" } else { "[off]" },
         )];
         let mut rows = vec![RepoRow { label: "official".into(), official: true }];
         for repository in &settings.repositories {
@@ -661,9 +689,29 @@ impl App {
         let (items, rows) = self.repo_lines();
         let mut dialog =
             ChooseDialog::new("Plugin repositories", items, ChoosePurpose::PluginRepos(rows));
-        dialog.footer =
-            crate::hints::manager("switch the official one", &["F7: add", "Delete: remove"]);
+        dialog.footer = crate::hints::manager(
+            "switch the official one",
+            &["F4: official address", "F7: add", "Delete: remove"],
+        );
         self.overlay = Some(Overlay::Choose(dialog));
+    }
+
+    /// The typed address of the official catalogue: empty brings back the
+    /// built-in one.
+    pub(super) fn official_catalog_typed(&mut self, text: &str) {
+        let text = text.trim();
+        if !text.is_empty() && live::parse(text).is_none() {
+            self.set_error(format!("{text:?} is not a Git repository address"));
+            return;
+        }
+        self.context.config.plugins.catalog_url = text.to_owned();
+        self.save_settings();
+        self.set_status(if text.is_empty() {
+            "The official catalogue is the built-in one".to_owned()
+        } else {
+            format!("The official catalogue is read from {text}")
+        });
+        self.open_plugin_repos();
     }
 
     /// The typed address of a repository to add: ask first.

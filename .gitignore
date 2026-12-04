@@ -15,5 +15,4 @@ scripts/heavy/apache/htpasswd
 !/scripts/output/.gitkeep
 
 # Build output of compiled plugins.
-/plugins/*/target
 __pycache__/

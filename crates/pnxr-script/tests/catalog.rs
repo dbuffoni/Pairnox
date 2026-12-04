@@ -56,9 +56,20 @@ fn two_plugins_install_separately_and_update_from_their_repository() {
 
     let plugins = work.path().join("installed");
     let mut lock = Lock::load(&work.path().join("lock.json")).unwrap();
-    let alpha =
-        catalog::install(catalog::find(&entries, "alpha").unwrap(), &plugins, &mut lock).unwrap();
-    catalog::install(catalog::find(&entries, "beta").unwrap(), &plugins, &mut lock).unwrap();
+    let alpha = catalog::install(
+        catalog::find(&entries, "alpha").unwrap(),
+        &plugins,
+        &mut lock,
+        Default::default(),
+    )
+    .unwrap();
+    catalog::install(
+        catalog::find(&entries, "beta").unwrap(),
+        &plugins,
+        &mut lock,
+        Default::default(),
+    )
+    .unwrap();
     assert_eq!(alpha.manifest.permissions.describe(), ["may run: bsdtar"]);
     assert_eq!(lock.get("alpha").unwrap().subdir.as_deref(), Some("plugins/alpha"));
     assert_eq!(lock.get("beta").unwrap().url, spec.url);

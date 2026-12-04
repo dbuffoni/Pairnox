@@ -4082,12 +4082,10 @@ dependencies = [
 name = "pnxr-host"
 version = "0.8.10"
 dependencies = [
- "image",
  "pnxr-api",
  "pnxr-archive",
  "pnxr-config",
  "pnxr-ops",
- "pnxr-picture",
  "pnxr-providers",
  "pnxr-transfer",
  "pnxr-vfs",
@@ -4236,7 +4234,6 @@ dependencies = [
 name = "pnxr-rhai"
 version = "0.8.10"
 dependencies = [
- "image",
  "jiff",
  "pnxr-api",
  "pnxr-host",
@@ -4290,12 +4287,15 @@ dependencies = [
  "pnxr-rhai",
  "pnxr-vfs",
  "pnxr-wasm",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "wat",
+ "zip",
 ]
 
 [[package]]

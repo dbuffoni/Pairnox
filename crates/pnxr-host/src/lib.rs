@@ -13,18 +13,16 @@
 //! here knows Rhai or WASM, so both behave the same.
 
 pub mod dispatch;
-mod hashcache;
 mod host;
-mod imagehash;
 pub mod permissions;
 pub mod ui;
 
 use std::time::Duration;
 
 pub use host::{
-    ApiCall, Apis, CopyReport, EntryInfo, Host, HostError, HostOptions, ImageInfo, Invocation,
-    JobKind, JobReport, JobRequest, Jobs, Output, READ_TEXT_LIMIT, ReplySlot, RunReport,
-    StopSignal, basename, conflict_policy, dirname, display, error_code, join,
+    ApiCall, Apis, CopyReport, EntryInfo, Host, HostError, HostOptions, Invocation, JobKind,
+    JobReport, JobRequest, Jobs, Output, READ_TEXT_LIMIT, ReplySlot, RunReport, StopSignal,
+    basename, conflict_policy, dirname, display, error_code, join,
 };
 pub use permissions::{Access, Permissions};
 pub use ui::{Scripted, Ui, UiRequest};

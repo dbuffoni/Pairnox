@@ -191,12 +191,6 @@ fn register_files(engine: &mut Engine, host: &Arc<Host>) {
     op!("exists", |h, path: &str| -> R<bool> { h.exists(path).map_err(error) });
     op!("read_text", |h, path: &str| -> R<String> { h.read_text(path).map_err(error) });
     op!("read_bytes", |h, path: &str| -> R<Blob> { h.read_bytes(path).map_err(error) });
-    op!("image_hash", |h, path: &str| -> R<Dynamic> {
-        match h.image_hash(path).map_err(error)? {
-            Some(info) => dynamic(&info),
-            None => Ok(Dynamic::UNIT),
-        }
-    });
     op!("write_text", |h, path: &str, text: &str| -> R<()> {
         h.write_text(path, text).map_err(error)
     });
@@ -379,12 +373,6 @@ fn register_objects(engine: &mut Engine, host: &Arc<Host>) {
         content.push_str(text);
         f.host.write_text(&f.path, &content).map_err(error)?;
         Ok(File { info: None, ..f.clone() })
-    });
-    engine.register_fn("image", |f: &mut File| -> R<Dynamic> {
-        match f.host.image_hash(&f.path).map_err(error)? {
-            Some(info) => dynamic(&info),
-            None => Ok(Dynamic::UNIT),
-        }
     });
     engine.register_fn("remove", |f: &mut File| -> R<()> { f.host.remove(&f.path).map_err(error) });
     engine.register_fn("rename_to", |f: &mut File, name: &str| -> R<File> {

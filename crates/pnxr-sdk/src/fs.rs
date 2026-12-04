@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Result, call};
+use crate::{Error, Result, call};
 
 /// An entry of a folder.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -30,19 +30,6 @@ impl Entry {
     pub fn is_file(&self) -> bool {
         self.kind == "file"
     }
-}
-
-/// What `image_hash` says about a picture.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ImageInfo {
-    /// A perceptual hash: 16 hexadecimal digits.
-    pub hash: String,
-    /// Width in pixels.
-    pub width: u32,
-    /// Height in pixels.
-    pub height: u32,
-    /// Size of the file in bytes.
-    pub bytes: u64,
 }
 
 /// What `copy` reports.
@@ -76,17 +63,21 @@ pub fn read_text(path: &str) -> Result<String> {
     Ok(call("pnxr-op/read_text", json!([path]))?.as_str().unwrap_or_default().to_owned())
 }
 
-/// The perceptual hash of a picture, or `None` when the file is not one.
-pub fn image_hash(path: &str) -> Result<Option<ImageInfo>> {
-    match call("pnxr-op/image_hash", json!([path]))? {
-        Value::Null => Ok(None),
-        info => Ok(Some(serde_json::from_value(info)?)),
-    }
+/// A whole file as bytes (the host limits the size: use `copy` for big files).
+pub fn read_bytes(path: &str) -> Result<Vec<u8>> {
+    let answer = call("pnxr-op/read_bytes", json!([path]))?;
+    let text = answer.as_str().ok_or_else(|| Error::failed("read_bytes: no data"))?;
+    base64_decode(text).ok_or_else(|| Error::failed(format!("{path}: the host sent bad data")))
 }
 
 /// Writes (replaces) a file with text.
 pub fn write_text(path: &str, text: &str) -> Result<()> {
     call("pnxr-op/write_text", json!([path, text])).map(drop)
+}
+
+/// Writes (replaces) a file with bytes.
+pub fn write_bytes(path: &str, bytes: &[u8]) -> Result<()> {
+    call("pnxr-op/write_bytes", json!([path, base64_encode(bytes)])).map(drop)
 }
 
 /// Creates a folder.
@@ -187,4 +178,55 @@ pub fn navigate(path: &str) -> Result<()> {
 /// Selects entries of the active panel.
 pub fn select(names: &[&str]) -> Result<()> {
     call("pnxr-op/select", json!([names])).map(drop)
+}
+
+const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard base64 with padding (the way bytes travel to and from the host).
+fn base64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n =
+            chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Decodes standard base64 (padding optional); `None` when it is not.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut count) = (0u32, 0u32);
+    for byte in text.trim_end_matches('=').bytes() {
+        let value = ALPHABET.iter().position(|c| *c == byte)? as u32;
+        bits = bits << 6 | value;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+            bits &= (1 << count) - 1;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes_survive_the_trip_through_base64() {
+        for data in [&b""[..], b"a", b"ab", b"abc", b"abcd", &[0, 255, 1, 254, 2]] {
+            assert_eq!(base64_decode(&base64_encode(data)).unwrap(), data);
+        }
+        assert_eq!(base64_encode(b"Man"), "TWFu");
+        assert_eq!(base64_encode(b"Ma"), "TWE=");
+        assert!(base64_decode("not base64!").is_none());
+    }
 }

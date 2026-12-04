@@ -105,6 +105,109 @@ mod engine {
         created: Vec<String>,
         removed: Vec<String>,
         changed: Vec<String>,
+        /// What a function the plugin provides answered.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reply: Option<serde_json::Value>,
+        /// What the test case expected and did not get (`tests/cases.json`).
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unmet: Vec<String>,
+    }
+
+    /// `tests/cases.json` of a plugin: what each command, column and provided
+    /// function must do (ADR 0072).
+    #[derive(serde::Deserialize, Default)]
+    struct Cases {
+        /// A folder (relative to `tests/`) copied into the test panel by default.
+        #[serde(default)]
+        fixture: Option<String>,
+        #[serde(default)]
+        commands: Vec<CommandCase>,
+        #[serde(default)]
+        columns: Vec<ColumnCase>,
+        #[serde(default)]
+        functions: Vec<FunctionCase>,
+    }
+
+    /// What a case expects of the files and the output, shared by the kinds.
+    #[derive(serde::Deserialize, Default, Clone)]
+    struct Expect {
+        /// The run must fail, with this text in its error (an error case).
+        #[serde(default)]
+        error_contains: Option<String>,
+        #[serde(default)]
+        output_contains: Vec<String>,
+        #[serde(default)]
+        output_not_contains: Vec<String>,
+        /// Paths relative to the run's folder (`panel/x`, `other/y`).
+        #[serde(default)]
+        created: Vec<String>,
+        #[serde(default)]
+        removed: Vec<String>,
+        #[serde(default)]
+        changed: Vec<String>,
+    }
+
+    #[derive(serde::Deserialize, Clone)]
+    struct CommandCase {
+        command: String,
+        #[serde(default)]
+        select: Vec<String>,
+        #[serde(default)]
+        fixture: Option<String>,
+        /// The answers to the dialogs, in order.
+        #[serde(default)]
+        answers: Vec<serde_json::Value>,
+        #[serde(flatten)]
+        expect: Expect,
+    }
+
+    #[derive(serde::Deserialize, Clone)]
+    struct ColumnCase {
+        column: String,
+        #[serde(default)]
+        select: Vec<String>,
+        #[serde(default)]
+        fixture: Option<String>,
+        /// One value per selected file, in order.
+        values: Vec<String>,
+    }
+
+    #[derive(serde::Deserialize, Clone)]
+    struct FunctionCase {
+        name: String,
+        #[serde(default)]
+        args: Vec<serde_json::Value>,
+        #[serde(default)]
+        fixture: Option<String>,
+        #[serde(default)]
+        returns: Option<serde_json::Value>,
+        #[serde(flatten)]
+        expect: Expect,
+    }
+
+    /// One thing to run: a command, a column or a provided function.
+    struct Case {
+        /// The command id passed to the plugin (`sort`, `column:similar`, `api:text.stats`).
+        command: Option<String>,
+        select: Vec<String>,
+        fixture: Option<PathBuf>,
+        answers: Option<Vec<serde_json::Value>>,
+        api: Option<(String, Vec<serde_json::Value>)>,
+        expect: Option<Expect>,
+        /// For a column: the values expected.
+        values: Option<Vec<String>>,
+        /// For a function: the reply expected.
+        returns: Option<serde_json::Value>,
+    }
+
+    /// The cases file of a plugin: `--cases`, else `tests/cases.json`.
+    fn cases_file(args: &TestArgs, target: &Target) -> Option<PathBuf> {
+        if let Some(file) = &args.cases {
+            return Some(PathBuf::from(file));
+        }
+        let plugin = target.plugin.as_ref()?;
+        let file = plugin.dir.join("tests").join("cases.json");
+        file.is_file().then_some(file)
     }
 
     /// One script to try: its file and how to run it.
@@ -221,7 +324,182 @@ mod engine {
         }
     }
 
-    /// Runs the script once, or each plugin command, each in fresh folders.
+    /// The cases to run: from `tests/cases.json` when the plugin has one,
+    /// otherwise one default run per command (or per `--command`).
+    fn plan(
+        args: &TestArgs,
+        target: &Target,
+        report: &mut Report,
+    ) -> Result<Vec<Case>, Box<dyn std::error::Error>> {
+        let default_case = |command: Option<String>| Case {
+            command,
+            select: args.select.clone(),
+            fixture: args.fixture.as_ref().map(PathBuf::from),
+            answers: None,
+            api: None,
+            expect: None,
+            values: None,
+            returns: None,
+        };
+        let Some(plugin) = &target.plugin else { return Ok(vec![default_case(None)]) };
+        let file = cases_file(args, target);
+        let Some(file) = file else {
+            if args.require_cases {
+                report.checks.push(failed(
+                    "coverage",
+                    "the plugin has no tests/cases.json (a test per command, column and function is required)".into(),
+                ));
+            }
+            let commands: Vec<String> = if args.command.is_empty() {
+                plugin.manifest.commands.iter().map(|c| c.id.clone()).collect()
+            } else {
+                args.command.clone()
+            };
+            return Ok(commands.into_iter().map(|c| default_case(Some(c))).collect());
+        };
+        let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let cases: Cases = serde_json::from_str(&text)
+            .map_err(|e| format!("{}: not a test case file: {e}", file.display()))?;
+        let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let fixture_of = |own: &Option<String>| -> Option<PathBuf> {
+            own.as_ref()
+                .or(cases.fixture.as_ref())
+                .map(|f| base.join(f))
+                .or_else(|| args.fixture.as_ref().map(PathBuf::from))
+        };
+        // Coverage: every command, column and provided function has a case.
+        let manifest = &plugin.manifest;
+        let mut missing = Vec::new();
+        for command in &manifest.commands {
+            if !cases.commands.iter().any(|c| c.command == command.id) {
+                missing.push(format!("the command {:?} has no case", command.id));
+            }
+        }
+        for column in &manifest.columns {
+            if !cases.columns.iter().any(|c| c.column == column.id) {
+                missing.push(format!("the column {:?} has no case", column.id));
+            }
+        }
+        for function in &manifest.apis {
+            if !cases.functions.iter().any(|c| c.name == function.name) {
+                missing.push(format!("the function {:?} has no case", function.name));
+            }
+        }
+        for case in &cases.commands {
+            if plugin.command(&case.command).is_none() {
+                missing.push(format!(
+                    "a case names the command {:?}, which the plugin lacks",
+                    case.command
+                ));
+            }
+        }
+        report.checks.push(if missing.is_empty() {
+            passed("coverage")
+        } else {
+            failed("coverage", missing.join("; "))
+        });
+        let wanted = |id: &str| args.command.is_empty() || args.command.iter().any(|c| c == id);
+        let mut plan = Vec::new();
+        for case in &cases.commands {
+            if wanted(&case.command) {
+                plan.push(Case {
+                    command: Some(case.command.clone()),
+                    select: if case.select.is_empty() {
+                        args.select.clone()
+                    } else {
+                        case.select.clone()
+                    },
+                    fixture: fixture_of(&case.fixture),
+                    answers: Some(case.answers.clone()),
+                    api: None,
+                    expect: Some(case.expect.clone()),
+                    values: None,
+                    returns: None,
+                });
+            }
+        }
+        if args.command.is_empty() {
+            for case in &cases.columns {
+                plan.push(Case {
+                    command: Some(format!("column:{}", case.column)),
+                    select: case.select.clone(),
+                    fixture: fixture_of(&case.fixture),
+                    answers: None,
+                    api: None,
+                    expect: Some(Expect::default()),
+                    values: Some(case.values.clone()),
+                    returns: None,
+                });
+            }
+            for case in &cases.functions {
+                plan.push(Case {
+                    command: Some(format!("api:{}", case.name)),
+                    select: Vec::new(),
+                    fixture: fixture_of(&case.fixture),
+                    answers: None,
+                    api: Some((case.name.clone(), case.args.clone())),
+                    expect: Some(case.expect.clone()),
+                    values: None,
+                    returns: case.returns.clone(),
+                });
+            }
+        }
+        Ok(plan)
+    }
+
+    /// What a run did, against what its case expected: the lines that were not met.
+    fn unmet(case: &Case, run: &Run) -> Vec<String> {
+        let mut unmet = Vec::new();
+        let Some(expect) = &case.expect else { return unmet };
+        match (&expect.error_contains, &run.error) {
+            (Some(want), Some(error)) if !error.contains(want.as_str()) => {
+                unmet.push(format!("the error should contain {want:?}: {error}"));
+            }
+            (Some(want), None) => unmet.push(format!("it should have failed with {want:?}")),
+            (None, Some(_)) => {} // reported as the run's own failure
+            _ => {}
+        }
+        let text = run.output.join("\n");
+        for want in &expect.output_contains {
+            if !text.contains(want.as_str()) {
+                unmet.push(format!("the output has no {want:?}"));
+            }
+        }
+        for unwanted in &expect.output_not_contains {
+            if text.contains(unwanted.as_str()) {
+                unmet.push(format!("the output should not have {unwanted:?}"));
+            }
+        }
+        for (title, wanted, got) in [
+            ("created", &expect.created, &run.created),
+            ("removed", &expect.removed, &run.removed),
+            ("changed", &expect.changed, &run.changed),
+        ] {
+            for path in wanted {
+                if !got.contains(path) {
+                    unmet.push(format!("{path:?} was not {title}"));
+                }
+            }
+        }
+        if let Some(values) = &case.values {
+            let got: Vec<&str> = run.output.iter().map(String::as_str).collect();
+            let want: Vec<&str> = values.iter().map(String::as_str).collect();
+            if got != want {
+                unmet.push(format!("the column gave {got:?}, expected {want:?}"));
+            }
+        }
+        if let Some(returns) = &case.returns
+            && run.reply.as_ref() != Some(returns)
+        {
+            unmet.push(format!(
+                "the function answered {}, expected {returns}",
+                run.reply.as_ref().map_or("nothing".to_owned(), ToString::to_string)
+            ));
+        }
+        unmet
+    }
+
+    /// Runs the script once, or each case of a plugin, each in fresh folders.
     async fn run_all(
         context: &AppContext,
         args: &TestArgs,
@@ -229,26 +507,21 @@ mod engine {
         root: &Path,
         report: &mut Report,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let commands: Vec<Option<String>> = match &target.plugin {
-            None => vec![None],
-            Some(plugin) if args.command.is_empty() => {
-                plugin.manifest.commands.iter().map(|c| Some(c.id.clone())).collect()
-            }
-            Some(_) => args.command.iter().cloned().map(Some).collect(),
-        };
+        let cases = plan(args, target, report)?;
         if let Some(plugin) = &target.plugin {
             report.notes.extend(ungranted(&plugin.manifest.permissions));
         }
-        for (index, command) in commands.into_iter().enumerate() {
+        for (index, case) in cases.into_iter().enumerate() {
+            let command = case.command.clone();
             let folder = root.join(format!("run-{}", index + 1));
             let (panel, other) = (folder.join("panel"), folder.join("other"));
             fs::create_dir_all(&other)?;
-            match &args.fixture {
-                Some(fixture) => copy_tree(Path::new(fixture), &panel)?,
+            match &case.fixture {
+                Some(fixture) => copy_tree(fixture, &panel)?,
                 None => write_samples(&panel)?,
             }
             let (panel, other) = (fs::canonicalize(panel)?, fs::canonicalize(other)?);
-            let selection: Vec<VfsPath> = if args.select.is_empty() {
+            let selection: Vec<VfsPath> = if case.select.is_empty() {
                 let mut names: Vec<_> =
                     fs::read_dir(&panel)?.flatten().map(|entry| entry.file_name()).collect();
                 names.sort();
@@ -257,7 +530,7 @@ mod engine {
                     .map(|n| VfsPath::from_local(panel.join(n)))
                     .collect::<Result<_, _>>()?
             } else {
-                args.select
+                case.select
                     .iter()
                     .map(|n| VfsPath::from_local(panel.join(n)))
                     .collect::<Result<_, _>>()?
@@ -297,7 +570,10 @@ mod engine {
             };
             let printed: Arc<Mutex<Vec<String>>> = Arc::default();
             let sink = printed.clone();
-            let scripted = scripted_ui(args.answers.as_deref())?;
+            let scripted = match &case.answers {
+                Some(answers) => Arc::new(pnxr_script::Scripted::new(answers.clone())),
+                None => scripted_ui(args.answers.as_deref())?,
+            };
             let mut options = ScriptOptions::new(
                 context.registry.clone(),
                 panel.clone(),
@@ -308,21 +584,32 @@ mod engine {
             options.heap_limit = heap_limit;
             options.time_limit = Some(time_limit);
             options.ui = Some(scripted.clone());
-            options.invocation = Some(Invocation::new(
+            let mut invocation = Invocation::new(
                 command.as_deref().unwrap_or("run"),
                 Some(&panel_path),
                 Some(&other_path),
                 &selection,
-            ));
+            );
+            if let Some((name, call_args)) = &case.api {
+                invocation.api = Some(pnxr_script::ApiCall {
+                    name: name.clone(),
+                    args: call_args.clone(),
+                    depth: 0,
+                });
+            }
+            options.invocation = Some(invocation);
+            let reply = options.reply.clone();
             let before = snapshot(&folder);
             let started = Instant::now();
             let outcome = pnxr_script::run_main(&target.main, options).await;
             let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
             let after = snapshot(&folder);
             let output = printed.lock().expect("output").clone();
+            let answer = reply.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let expects_error = case.expect.as_ref().is_some_and(|e| e.error_contains.is_some());
             let mut run = Run {
                 command,
-                passed: outcome.is_ok(),
+                passed: outcome.is_ok() || expects_error,
                 error: outcome.err().map(|e| e.to_string()),
                 output,
                 ui: scripted.asked(),
@@ -330,8 +617,14 @@ mod engine {
                 created: Vec::new(),
                 removed: Vec::new(),
                 changed: Vec::new(),
+                reply: answer,
+                unmet: Vec::new(),
             };
             compare(&before, &after, &mut run);
+            run.unmet = unmet(&case, &run);
+            if !run.unmet.is_empty() {
+                run.passed = false;
+            }
             report.runs.push(run);
         }
         Ok(())
@@ -499,6 +792,9 @@ mod engine {
             }
             for line in &run.output {
                 lines.push(format!("    | {line}"));
+            }
+            for line in &run.unmet {
+                lines.push(format!("    expected: {line}"));
             }
             for (title, paths) in
                 [("created", &run.created), ("removed", &run.removed), ("changed", &run.changed)]

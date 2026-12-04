@@ -97,15 +97,18 @@ pub struct PluginRepository {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PluginSettings {
-    /// List the official repository (built in; it cannot be removed).
+    /// List the official repository (it cannot be removed, only switched off).
     pub official: bool,
+    /// Where the official catalogue is read from instead of the built-in
+    /// address (a Git address, `#ref` allowed); empty means the built-in one.
+    pub catalog_url: String,
     /// Repositories added by the user, in list order.
     pub repositories: Vec<PluginRepository>,
 }
 
 impl Default for PluginSettings {
     fn default() -> Self {
-        PluginSettings { official: true, repositories: Vec::new() }
+        PluginSettings { official: true, catalog_url: String::new(), repositories: Vec::new() }
     }
 }
 

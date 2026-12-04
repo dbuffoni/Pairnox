@@ -3,6 +3,7 @@
 # * the AppImage of the main application (x86_64): the window, with Qt
 #   bundled, and the `pnxr` program, and
 # * the Windows zip and the macOS disk image (installers.yml), and
+# * the `pnxr` command line program (Linux, Windows, macOS) with scripting, and
 # * the agent: a static Linux `pnxr` per architecture, built without the
 #   terminal UI and desktop features, that controllers copy to servers.
 #
@@ -169,6 +170,45 @@ jobs:
           path: pnxr-agent-linux-${{ matrix.arch }}
           if-no-files-found: error
 
+  # The `pnxr` command line program alone, with scripting (so `pnxr test`,
+  # `pnxr plugin build` and `pnxr plugin pack` work) for the plugin
+  # repositories' own CI and for people without the window (ADR 0072).
+  cli:
+    name: pnxr command line (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-22.04, file: pnxr }
+          - { name: windows-x86_64, os: windows-2022, file: pnxr.exe }
+          - { name: macos-arm64, os: macos-14, file: pnxr }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cli-${{ matrix.name }}
+      - name: Build pnxr
+        run: cargo build --release --locked -p pnxr-cli
+      - name: Check it starts and can test a plugin
+        shell: bash
+        run: |
+          bin="target/release/${{ matrix.file }}"
+          "$bin" --version
+          "$bin" plugin --help | grep -q pack
+      - name: Name the file
+        shell: bash
+        run: |
+          ext=""; [ "${{ matrix.file }}" = pnxr.exe ] && ext=".exe"
+          cp "target/release/${{ matrix.file }}" "pnxr-cli-${{ matrix.name }}$ext"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.name }}
+          path: pnxr-cli-${{ matrix.name }}*
+          if-no-files-found: error
+
   # Windows zip and macOS disk image (see installers.yml).
   installers:
     name: Installers
@@ -178,7 +218,7 @@ jobs:
   publish:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [appimage, agent, installers]
+    needs: [appimage, agent, cli, installers]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -1,7 +1,6 @@
 //! A list of results a plugin hands over (`pnxr.showResults`): rows of files
 //! with columns, marks, a sort and the actions of the plugin on the marked
-//! files. The image-duplicates plugin shows its groups of similar pictures
-//! this way.
+//! files. A plugin that finds groups of similar pictures shows them this way.
 //!
 //! The plugin prints one line, [`MARKER`] followed by JSON, which the front
 //! end turns into a list it can sort and mark. Shown as a list, it works the

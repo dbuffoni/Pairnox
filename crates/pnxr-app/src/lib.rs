@@ -43,6 +43,30 @@ pub struct AppContext {
     pub remotes: Arc<dyn Remotes>,
 }
 
+/// The plugins that came with the program up to 0.8.10 (ADR 0072). They are
+/// in the catalogue now: whoever has one installed is told once.
+const FORMER_BUNDLED: &[&str] = &["image-duplicates", "random-file", "sort-by-type", "text-tools"];
+
+/// One note, once, for a person who has a former bundled plugin installed: it
+/// keeps working, but updates and the grants come from the catalogue.
+fn plugins_moved_note(paths: &AppPaths) -> Option<String> {
+    let marker = paths.plugins_dir().with_file_name("plugins-moved-0.8.11");
+    if marker.exists() {
+        return None;
+    }
+    let found: Vec<&str> =
+        FORMER_BUNDLED.iter().copied().filter(|n| paths.plugins_dir().join(n).is_dir()).collect();
+    if found.is_empty() {
+        return None;
+    }
+    let _ = std::fs::write(&marker, "");
+    Some(format!(
+        "Plugins no longer come with Pairnox ({}): install them again from the catalogue \
+         (`pnxr plugin available`), and allow them again",
+        found.join(", ")
+    ))
+}
+
 impl AppContext {
     /// Loads settings from the default locations.
     pub fn load() -> Result<Self, ConfigError> {
@@ -66,6 +90,9 @@ impl AppContext {
                         .to_owned(),
                 );
             }
+        }
+        if let Some(note) = plugins_moved_note(&paths) {
+            notes.push(note);
         }
         let (keymap, warnings) = Keymap::from_config(&config);
         let registry = Arc::new(build_registry_for(&paths));
@@ -372,5 +399,21 @@ mod tests {
         let manager = context.transfer_manager().unwrap();
         assert!(manager.jobs().unwrap().is_empty());
         assert!(context.paths.journal_file().exists());
+    }
+}
+
+#[cfg(test)]
+mod moved_tests {
+    use super::*;
+
+    #[test]
+    fn a_former_bundled_plugin_is_noted_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::in_dir(dir.path());
+        assert!(plugins_moved_note(&paths).is_none());
+        std::fs::create_dir_all(paths.plugins_dir().join("text-tools")).unwrap();
+        let note = plugins_moved_note(&paths).unwrap();
+        assert!(note.contains("text-tools"), "{note}");
+        assert!(plugins_moved_note(&paths).is_none());
     }
 }

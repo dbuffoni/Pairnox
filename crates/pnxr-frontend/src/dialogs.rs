@@ -229,6 +229,8 @@ pub enum InputPurpose {
     RenameMask(usize, Box<crate::form::Form>, Box<FormPurpose>),
     /// The address of a plugin repository to add.
     AddPluginRepo,
+    /// The address of the official catalogue (empty: the built-in one).
+    OfficialCatalogUrl,
     /// The short name of the bottom bar button of the command with this id.
     FunctionKeyName(String),
     /// Copy these items to the typed location.

@@ -57,32 +57,18 @@ async fn files_are_read_written_listed_and_moved() {
 }
 
 #[tokio::test]
-async fn write_bytes_and_read_bytes_round_trip_and_images_are_hashed() {
+async fn write_bytes_and_read_bytes_round_trip() {
     let s = Sandbox::new();
-    let mut png = Vec::new();
-    let picture = image::RgbImage::from_fn(32, 24, |x, y| {
-        image::Rgb([
-            ((x * 37 + y * 11) % 251) as u8,
-            ((x * x + y * 7) % 241) as u8,
-            if (x / 4 + y / 4) % 2 == 0 { 20 } else { 230 },
-        ])
-    });
-    picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    write(&s.path("seed.png"), "");
-    fs::write(s.path("seed.png"), &png).unwrap();
+    let data: Vec<u8> = (0..=255u8).collect();
+    fs::write(s.path("seed.bin"), &data).unwrap();
     let source = r#"
-        let bytes = read_bytes("seed.png");
-        write_bytes("copy.png", bytes);
-        write_text("note.txt", "not a picture");
-        let a = image_hash("seed.png");
-        let b = image_hash("copy.png");
-        log(a.hash.len(), a.width, a.height, a.hash == b.hash);
-        log(image_hash("note.txt"));
-        log(file("copy.png").image().hash == a.hash);
+        let bytes = read_bytes("seed.bin");
+        write_bytes("copy.bin", bytes);
+        log(bytes.len());
     "#;
     s.run(source, s.own_folder()).await.unwrap();
-    assert_eq!(s.printed(), ["16 32 24 true", "()", "true"]);
-    assert_eq!(fs::read(s.path("copy.png")).unwrap(), png);
+    assert_eq!(s.printed(), ["256"]);
+    assert_eq!(fs::read(s.path("copy.bin")).unwrap(), data);
 }
 
 #[tokio::test]

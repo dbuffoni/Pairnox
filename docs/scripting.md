@@ -69,15 +69,15 @@ catch (e) { if e.code != "NotFound" { throw e; } }
 A plugin is a folder with a `plugin.json` and a main file: a Rhai script
 (`main.rhai`) or a WebAssembly module (`plugin.wasm`, built from Rust with
 the SDK `pnxr-sdk`). See [plugins.md](plugins.md) for the manifest, the
-permissions, events, `pnxr plugin new/build/pack` and the catalogue. Two
-examples: [`plugins/sort-by-type`](../plugins/sort-by-type) (Rhai) and
-[`plugins/image-duplicates`](../plugins/image-duplicates) (Rust, WASM).
+permissions, events, `pnxr plugin new/build/pack` and the catalogue. For
+examples see the plugins of
+[pairnox-plugins](https://github.com/dbuffoni/pairnox-plugins) (Rhai and Rust/WASM).
 
 ```sh
-pnxr plugin install plugins/sort-by-type
+pnxr plugin install ./my-plugin
 pnxr plugin list
-pnxr plugin allow sort-by-type      # or answer the question at first use
-pnxr plugin run sort-by-type sort --panel ~/Downloads ~/Downloads/*.jpg
+pnxr plugin allow my-plugin      # or answer the question at first use
+pnxr plugin run my-plugin sort --panel ~/Downloads ~/Downloads/*.jpg
 ```
 
 Each command is in the command list (F9) as `Category/Title`. `category`
@@ -133,7 +133,7 @@ plugin command, and reports:
 ```sh
 pnxr test tidy.rhai                                  # pnxr.args = [the test panel]
 pnxr test tidy.rhai --fixture ./samples -- '$PANEL' --dry-run
-pnxr test plugins/sort-by-type --select photo.JPG --json
+pnxr test ./my-plugin --select photo.JPG --json
 ```
 
 A script may change anything in the test folder. A plugin gets what its

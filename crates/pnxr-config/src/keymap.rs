@@ -655,6 +655,11 @@ const RETIRED: &[&str] = &[
     "files.ai-rename",
     "tools.saved-searches",
     "tools.save-search",
+    // These two became plugins (ADR 0060). The app does not know any plugin,
+    // so a key given to the old command is dropped without a warning; the
+    // plugin brings its own default keys in its manifest.
+    "tools.similar-images",
+    "tools.generate-files",
 ];
 
 /// Commands that became part of another one: a key given to the old id is
@@ -665,18 +670,6 @@ pub const MERGED_INTO: &[(&str, &str)] = &[
     ("tools.saved-searches", "tools.search"),
     ("tools.save-search", "tools.search"),
 ];
-
-/// Commands that moved to a plugin: a key given to the old id is given to the
-/// plugin's command, and works once the plugin is installed (ADR 0060).
-pub const MOVED_TO_PLUGIN: &[(&str, &str)] = &[
-    ("tools.similar-images", "plugin.image-duplicates.find"),
-    ("tools.generate-files", "plugin.random-file.create"),
-];
-
-/// The id a command has now (`id` itself unless it moved to a plugin).
-pub fn current_id(id: &str) -> &str {
-    MOVED_TO_PLUGIN.iter().find(|(old, _)| *old == id).map_or(id, |(_, new)| new)
-}
 
 /// What a plugin declares for one of its commands in `plugin.json`: the
 /// defaults of the shortcut, the function key and the button name. They sit
@@ -820,15 +813,6 @@ impl Keymap {
         if let Some(list) = keys.remove("files.attributes") {
             keys.entry("files.properties".to_owned()).or_insert(list);
         }
-        // Keys of a command that moved to a plugin follow it.
-        let rename = |map: &mut BTreeMap<String, Vec<String>>| {
-            for (old, new) in MOVED_TO_PLUGIN {
-                if let Some(list) = map.remove(*old) {
-                    map.entry((*new).to_owned()).or_insert(list);
-                }
-            }
-        };
-        rename(&mut keys);
         // The keys of a merged command are added to the one it became part of.
         for (old, new) in MERGED_INTO {
             if let Some(list) = keys.remove(*old) {
@@ -844,18 +828,10 @@ impl Keymap {
                 }
             }
         }
-        let mut fkeys = fkeys.clone();
+        let fkeys = fkeys.clone();
         let mut labels = labels.clone();
         for (id, label) in default_labels {
             labels.entry(id).or_insert(label);
-        }
-        for (old, new) in MOVED_TO_PLUGIN {
-            if let Some(v) = fkeys.remove(*old) {
-                fkeys.entry((*new).to_owned()).or_insert(v);
-            }
-            if let Some(v) = labels.remove(*old) {
-                labels.entry((*new).to_owned()).or_insert(v);
-            }
         }
         let (fkeys, labels) = (&fkeys, &labels);
         let known = |id: &str, warnings: &mut Vec<String>| {
@@ -1457,20 +1433,16 @@ mod tests {
     }
 
     #[test]
-    fn keys_of_a_command_that_moved_to_a_plugin_follow_it() {
+    fn keys_of_a_command_that_became_a_plugin_are_dropped_without_a_warning() {
         let (keymap, warnings) = built(
             &[("tools.similar-images", &["Ctrl+Alt+S"])],
-            &[("tools.similar-images", "Ctrl+F10")],
-            &[("tools.similar-images", "Pics")],
+            &[("tools.generate-files", "Ctrl+F10")],
+            &[],
         );
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(keymap.extra_for(&chord("Ctrl+Alt+S")), Some("plugin.image-duplicates.find"));
-        assert_eq!(keymap.extra_for(&chord("Ctrl+F10")), Some("plugin.image-duplicates.find"));
-        assert_eq!(keymap.bar_label(&chord("Ctrl+F10")).as_deref(), Some("Pics"));
-        assert_eq!(current_id("tools.similar-images"), "plugin.image-duplicates.find");
-        assert_eq!(current_id("files.copy"), "files.copy");
+        assert_eq!(keymap.extra_for(&chord("Ctrl+Alt+S")), None);
+        assert_eq!(keymap.extra_for(&chord("Ctrl+F10")), None);
         assert!(Action::from_id("tools.similar-images").is_none());
-        assert_eq!(current_id("tools.generate-files"), "plugin.random-file.create");
         assert!(Action::from_id("tools.generate-files").is_none());
         assert!(Action::from_id("app.ai-providers").is_none());
     }

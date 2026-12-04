@@ -82,6 +82,33 @@ pub enum PluginError {
     },
 }
 
+/// The version of this program (the one `min_pnxr` is compared with).
+pub const PNXR_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Whether version `wanted` (`0.8.10`, with or without a leading `v`) is
+/// newer than `have`. Numbers are compared one by one; a text that is not
+/// a version is never newer.
+pub fn version_newer(wanted: &str, have: &str) -> bool {
+    let parts = |text: &str| -> Option<Vec<u64>> {
+        text.trim()
+            .trim_start_matches('v')
+            .split(['-', '+'])
+            .next()?
+            .split('.')
+            .map(|n| n.parse().ok())
+            .collect()
+    };
+    match (parts(wanted), parts(have)) {
+        (Some(mut a), Some(mut b)) => {
+            let len = a.len().max(b.len());
+            a.resize(len, 0);
+            b.resize(len, 0);
+            a > b
+        }
+        _ => false,
+    }
+}
+
 /// The contents of `plugin.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -447,9 +474,8 @@ impl Plugin {
         let manifest = &self.manifest;
         let mut problems = Vec::new();
         let api = manifest.api.unwrap_or(crate::API_VERSION);
-        let Some(spec) = pnxr_api::spec_for(api) else {
-            return Ok(vec![format!("API {api} is not a version of the API")]);
-        };
+        // A plugin for a later API is checked against the API this program has.
+        let spec = pnxr_api::spec_for(api).unwrap_or_else(|| pnxr_api::spec().clone());
         let spec = &spec;
         if let Err(message) = pnxr_api::check_manifest(spec, manifest.api, &manifest.main) {
             problems.push(message);
@@ -484,6 +510,7 @@ impl Plugin {
                         ));
                     }
                     problems.extend(pnxr_api::check_ops(spec, manifest.api, asked, info.ops));
+                    problems.extend(self.needs_newer()?);
                 }
                 Err(message) => problems.push(message),
             }
@@ -498,6 +525,50 @@ impl Plugin {
             ));
         }
         Ok(problems)
+    }
+
+    /// The operations a compiled plugin uses (the `pnxr-op/NAME` markers of
+    /// its module), sorted, without repeats. Empty for a script.
+    pub fn used_operations(&self) -> Vec<String> {
+        if !self.manifest.main.ends_with(".wasm") {
+            return Vec::new();
+        }
+        let Ok(bytes) = fs::read(self.dir.join(&self.manifest.main)) else { return Vec::new() };
+        let mut ops = pnxr_wasm::used_ops(&bytes);
+        ops.sort();
+        ops.dedup();
+        ops
+    }
+
+    /// Why this Pairnox is too old for the plugin, one line each; empty when it
+    /// can run (ADR 0072). The `api` number is not a gate: a compiled plugin
+    /// runs when every operation it uses (the `pnxr-op/NAME` markers of its
+    /// module) is here and unchanged, and `min_pnxr`, when given, is not
+    /// newer than this program. Scripts (Rhai) call functions by name at run
+    /// time; only `min_pnxr` applies to them.
+    pub fn needs_newer(&self) -> Result<Vec<String>, PluginError> {
+        let mut reasons = Vec::new();
+        if let Some(wanted) = &self.manifest.min_pnxr
+            && version_newer(wanted, PNXR_VERSION)
+        {
+            reasons.push(format!("it needs Pairnox {wanted} or later (this is {PNXR_VERSION})"));
+        }
+        if self.manifest.main.ends_with(".wasm") {
+            let path = self.dir.join(&self.manifest.main);
+            let bytes = fs::read(&path).map_err(|e| PluginError::Manifest {
+                path: path.clone(),
+                message: e.to_string(),
+            })?;
+            // A module that cannot be read is reported by `check_api`.
+            if let Ok(info) = pnxr_wasm::validate(&bytes) {
+                reasons.extend(
+                    pnxr_api::unavailable_ops(self.manifest.api, info.ops)
+                        .into_iter()
+                        .map(|why| format!("it uses {why}")),
+                );
+            }
+        }
+        Ok(reasons)
     }
 
     /// For a compiled plugin: whether its main file is the one the manifest
@@ -637,6 +708,13 @@ impl Plugin {
             )));
         }
         self.verify()?;
+        let newer = self.needs_newer()?;
+        if !newer.is_empty() {
+            return Err(PluginError::Manifest {
+                path: self.dir.join(MANIFEST),
+                message: format!("requires a newer Pairnox: {}", newer.join("; ")),
+            });
+        }
         let main = self.dir.join(&self.manifest.main);
         let base = context
             .panel
@@ -733,12 +811,8 @@ fn validate(manifest: &Manifest) -> Result<(), String> {
                     .into(),
             );
         }
-        Some(api) if api > crate::API_VERSION => {
-            return Err(format!(
-                "needs scripting API {api}; this Pairnox has API {} (update Pairnox)",
-                crate::API_VERSION
-            ));
-        }
+        // A later API number is not refused here: what counts is whether the
+        // operations the plugin uses are in this Pairnox (`Plugin::needs_newer`).
         _ => {}
     }
     if !name_ok {
@@ -852,7 +926,8 @@ pub fn discover(dir: &Path) -> (Vec<Plugin>, Vec<String>) {
         return (plugins, problems);
     };
     for entry in entries.flatten() {
-        if !entry.path().is_dir() {
+        // A folder starting with a dot is an installation in progress.
+        if !entry.path().is_dir() || entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
         match Plugin::load(&entry.path()) {
@@ -1012,8 +1087,7 @@ mod tests {
             ))
         };
         assert_eq!(with("2").unwrap().api, Some(2));
-        let newer = with("3").unwrap_err();
-        assert!(newer.contains("API 3") && newer.contains("update Pairnox"), "{newer}");
+        assert_eq!(with("3").unwrap().api, Some(3), "the number is not a gate");
         let old = with("1").unwrap_err();
         assert!(old.contains("TypeScript"), "{old}");
         assert!(with("0").is_err());
