@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0 (in progress)
+
+- **Several panels per side, as tabs or stacked** (ADR 0073). A side can show its
+  panels one below the other (**Ctrl+Shift+S**) with the same keys as tabs. No
+  panel gets fewer rows than `panels.min_rows` (6); the ones that do not fit
+  disappear from the bottom and come back as the window grows, and the one you
+  are on is always shown. Copy still goes to the other side's active panel,
+  marked with `→`; **Ctrl+N** in the question picks another panel. **Ctrl+U**
+  swaps the two active panels. The layout comes back at the next start. In the
+  terminal interface and in the window. **Ctrl+Shift+1..9** cannot be a default key
+  (Shift is ignored on digits, so it would clash with Ctrl+1..9 sorting); the
+  commands *Go to panel N* exist and can be given a key.
+
 ## 0.8.11 (in progress)
 
 - **Release with the plugins repository** below. The program, About and the artifacts say 0.8.11.

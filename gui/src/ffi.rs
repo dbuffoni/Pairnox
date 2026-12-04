@@ -81,6 +81,14 @@ pub mod qobject {
         #[qinvokable]
         fn click_row(self: Pin<&mut Commander>, side: i32, row: i32);
 
+        /// A click on a stacked panel that is not the one in front.
+        #[qinvokable]
+        fn focus_pane(self: Pin<&mut Commander>, side: i32, index: i32);
+
+        /// How many stacked panels of a side fit and how many rows each shows.
+        #[qinvokable]
+        fn stack_size(self: Pin<&mut Commander>, side: i32, fit: i32, rows: i32);
+
         /// How far down the text of a dialog is, in rows: after the wheel,
         /// or when the keys asked for more than there is.
         #[qinvokable]

@@ -22,4 +22,4 @@ pub use panel::{
     BRANCH_LIMIT, Listing, LoadRequest, PARENT, Panel, Recovered, STORED_TIMEOUT, SelectionSummary,
     load, set_hide_ds_store,
 };
-pub use workspace::{Side, SideId, Workspace};
+pub use workspace::{MIN_STACK_ROWS, Side, SideId, SideMode, StackLayout, Workspace, stack_layout};

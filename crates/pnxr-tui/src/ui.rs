@@ -23,8 +23,8 @@ use pnxr_frontend::view::{
     scroll_offset, size_text, tab_title,
 };
 use pnxr_frontend::{
-    Accent, App, ChooseDialog, ChoosePurpose, Hit, InputDialog, Overlay, Target, TextField, Viewer,
-    display_location, side_index,
+    Accent, App, ChooseDialog, ChoosePurpose, Hit, InputDialog, Overlay, PaneArea, Target,
+    TextField, Viewer, display_location, side_index,
 };
 
 const SIZE_WIDTH: usize = 9;
@@ -74,11 +74,43 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(panels);
 
     let active = app.workspace.active_side();
+    let min_rows = app.context().config.panels.min_rows.max(4);
+    // What each side shows: its panels stacked (as many as fit) or its
+    // one visible panel. The quick view takes the place of the whole side.
+    let mut stacks = [None, None];
+    for (side, area) in [(SideId::Left, left), (SideId::Right, right)] {
+        let quick = side != active && app.quick_view.is_some();
+        let state = app.workspace.side_mut(side);
+        if !quick && state.mode() == pnxr_panel::SideMode::Stacked && state.tabs().len() > 1 {
+            stacks[side_index(side)] = Some(state.stack(area.height, min_rows));
+        }
+    }
+    // With more than one panel shown anywhere, the panel a copy goes to
+    // by default is marked.
+    let crowded = stacks.iter().flatten().any(|layout| layout.shown() > 1);
+    let target = crowded.then(|| (active.other(), app.workspace.side(active.other()).active_tab()));
     for (side, area) in [(SideId::Left, left), (SideId::Right, right)] {
         if side != active && app.quick_view.is_some() {
             draw_quick_view(frame, app, area);
+        } else if let Some(layout) = &stacks[side_index(side)] {
+            let mut top = area.y;
+            for (offset, height) in layout.heights.iter().enumerate() {
+                let index = layout.first + offset;
+                let part = Rect::new(area.x, top, area.width, *height);
+                let places = StackPlace {
+                    index,
+                    total: layout.total,
+                    above: if offset == 0 { layout.hidden_above() } else { 0 },
+                    below: if offset + 1 == layout.shown() { layout.hidden_below() } else { 0 },
+                };
+                let marked = target == Some((side, index));
+                draw_panel(frame, app, side, index, Some(places), marked, part);
+                top += height;
+            }
         } else {
-            draw_panel(frame, app, side, area);
+            let index = app.workspace.side(side).active_tab();
+            let marked = target == Some((side, index));
+            draw_panel(frame, app, side, index, None, marked, area);
         }
     }
     if let Some(progress) = progress {
@@ -168,16 +200,55 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
 // ---------------------------------------------------------------- panels
 
-fn draw_panel(frame: &mut Frame, app: &mut App, side: SideId, area: Rect) {
-    let is_active = app.workspace.active_side() == side;
-    let git = git_of(app, side);
+/// Where a stacked panel stands in its side.
+#[derive(Debug, Clone, Copy)]
+struct StackPlace {
+    /// Its place in the list, from 0.
+    index: usize,
+    /// How many panels the side has.
+    total: usize,
+    /// Panels hidden above (only on the first one shown).
+    above: usize,
+    /// Panels hidden below (only on the last one shown).
+    below: usize,
+}
+
+/// One panel. `index` is its place in the list of its side; `stack` says so
+/// when the side shows several panels at once; `marked` is the panel a copy
+/// goes to by default.
+fn draw_panel(
+    frame: &mut Frame,
+    app: &mut App,
+    side: SideId,
+    index: usize,
+    stack: Option<StackPlace>,
+    marked: bool,
+    area: Rect,
+) {
+    app.add_pane_area(PaneArea {
+        side,
+        index,
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height,
+    });
     let side_state = app.workspace.side(side);
-    let panel = side_state.panel();
+    // The panel in focus, and the one a side keeps in front. The state the
+    // window keeps per side (git, scroll, the folder text, the columns of
+    // plugins) belongs to the second one; the other stacked panels show
+    // their listing without it.
+    let in_front = index == side_state.active_tab();
+    let is_active = app.workspace.active_side() == side && in_front;
+    let git = if in_front { git_of(app, side) } else { None };
+    let side_state = app.workspace.side(side);
+    let panel = &side_state.tabs()[index];
     let border = if is_active { Style::new().fg(Color::Cyan) } else { dim() };
 
     let mut block = Block::bordered().border_style(border).title(Line::styled(
         format!(
-            " [{}] {}{}{} ",
+            " {}[{}] {}{}{} ",
+            if marked { "→ " } else { "" },
             drive_label(&app.context().config, panel.location()),
             git.as_ref().map(|g| format!("⎇ {}  ", g.summary())).unwrap_or_default(),
             pnxr_frontend::drives::panel_location(&app.context().config, panel.location()),
@@ -185,7 +256,14 @@ fn draw_panel(frame: &mut Frame, app: &mut App, side: SideId, area: Rect) {
         ),
         bold(),
     ));
-    if side_state.tabs().len() > 1 {
+    if let Some(place) = stack {
+        let up = if place.above > 0 { format!("▲{} ", place.above) } else { String::new() };
+        let down = if place.below > 0 { format!(" ▼{}", place.below) } else { String::new() };
+        let text = format!(" {up}{}/{}{down} ", place.index + 1, place.total);
+        block = block.title_top(
+            Line::styled(text, if is_active { highlight() } else { dim() }).right_aligned(),
+        );
+    } else if side_state.tabs().len() > 1 {
         let spans: Vec<Span> = side_state
             .tabs()
             .iter()
@@ -222,7 +300,8 @@ fn draw_panel(frame: &mut Frame, app: &mut App, side: SideId, area: Rect) {
     // Columns of plugins come out of the name column, which keeps
     // at least 16 characters; the ones that do not fit are left out.
     let mut plugin_heads: Vec<pnxr_frontend::ColumnHead> = Vec::new();
-    for head in app.plugin_columns(side) {
+    let heads: &[pnxr_frontend::ColumnHead] = if in_front { app.plugin_columns(side) } else { &[] };
+    for head in heads {
         let used: usize = plugin_heads.iter().map(|h| h.width + 1).sum();
         if name_width >= used + head.width + 1 + 16 {
             plugin_heads.push(head.clone());
@@ -243,19 +322,23 @@ fn draw_panel(frame: &mut Frame, app: &mut App, side: SideId, area: Rect) {
         if show_date { format!(" {:<DATE_WIDTH$}", date_title) } else { String::new() }
     );
     // The text of pnxr_folder.md, at most a third of the panel.
-    let note = pnxr_frontend::view::folder_text_lines(
-        app,
-        side,
-        width,
-        (inner.height as usize / 3).max(2),
-    );
+    let note = if in_front {
+        pnxr_frontend::view::folder_text_lines(app, side, width, (inner.height as usize / 3).max(2))
+    } else {
+        Vec::new()
+    };
     let note_rows = if note.is_empty() { 0 } else { note.len() + 1 };
-    app.note_rows[side_index(side)] = note_rows;
     let rows = (inner.height as usize - 1).saturating_sub(note_rows).max(1);
-    let index = side_index(side);
+    let slot = side_index(side);
     let cursor = panel.cursor();
-    let offset = scroll_offset(app.scroll[index], cursor, rows, panel.entries().len());
-    app.scroll[index] = offset;
+    let offset = if in_front {
+        app.note_rows[slot] = note_rows;
+        let offset = scroll_offset(app.scroll[slot], cursor, rows, panel.entries().len());
+        app.scroll[slot] = offset;
+        offset
+    } else {
+        scroll_offset(0, cursor, rows, panel.entries().len())
+    };
     if is_active {
         app.page = rows;
     }

@@ -941,7 +941,23 @@ starts. `pnxr desktop remove` takes it away. From the AppImage:
   targets = ["sftp://me@web01/var/www", "sftp://me@web02/var/www"]
   ```
 - **Ctrl+T** opens a tab, **Ctrl+W** closes it, **Ctrl+Tab** and
-  **Ctrl+Shift+Tab** move between tabs. Each panel has its own tabs.
+  **Ctrl+Shift+Tab** move between tabs. Each side has its own tabs.
+- **Ctrl+Shift+S** shows the panels of this side **stacked**, one below the
+  other, instead of as tabs, and back. They are the same panels with the same
+  keys: Ctrl+T opens one below the current, Ctrl+W closes it, Ctrl+Tab and
+  Ctrl+Shift+Tab move the focus down and up. Each side remembers its own way
+  (*Settings > Panels > Stacked panels instead of tabs* sets the way a side
+  starts). No panel gets fewer rows than *Fewest rows of a stacked panel*
+  (6): the ones that do not fit disappear from the bottom, also while you
+  resize the window, and come back when there is room; the one you are on is
+  always shown. The title of a side that hides panels says so (`▲1 2/5 ▼2`).
+  A click on a panel that is not in focus gives it the focus.
+  Copy and move still go to the active panel of the other side, which is marked
+  with `→` while panels are stacked; **Ctrl+N** in the question picks another
+  panel as the destination. **Ctrl+U** swaps the two active panels only. The
+  commands *Go to panel 1…9* are in the command list (F9) and can be given a key.
+  The way each side shows its panels, which one is active and the places of the
+  other panels come back at the next start.
 - **Ctrl+O** and **Ctrl+Y** go back and forward in the folders visited.
 
 ![Bookmarks](images/bookmarks.png)
@@ -952,7 +968,8 @@ By default both panels open on the folder Pairnox was started from. In the
 settings (**Ctrl+,**, section *Startup*) each panel can start on its **last
 location** (the folder it showed when you closed Pairnox, kept in the data
 folder) or on one of your **bookmarks**; a place given on the command line
-always wins. Only the visible tab of each side is remembered.
+always wins. The first panel of a side starts here; the other tabs or stacked panels and the
+way each side shows them are kept apart (`layout.json`) and come back too.
 
 When a place cannot be reached, the panel does not stay empty:
 
@@ -1268,10 +1285,11 @@ on the settings screen (Ctrl+,).
 | Ctrl+Shift+D | Bookmark this folder |
 | Ctrl+Shift+B | Bookmark this folder with the other panel's |
 | Ctrl+T, Ctrl+W | New tab, close tab |
-| Ctrl+Tab, Ctrl+PageDown | Next tab |
-| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
+| Ctrl+Tab, Ctrl+PageDown | Next tab (or the panel below, when stacked) |
+| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab (or the panel above) |
+| Ctrl+Shift+S | Panels of this side as tabs or stacked |
 | Ctrl+↑ | Open this folder in the other panel |
-| Ctrl+↓, Ctrl+U | Swap panels |
+| Ctrl+↓, Ctrl+U | Swap the two active panels |
 | Ctrl+B | Basket |
 | Ctrl+←, Ctrl+→ | Open the folder under the cursor in the left / right panel |
 

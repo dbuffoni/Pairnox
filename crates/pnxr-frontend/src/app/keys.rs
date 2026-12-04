@@ -281,6 +281,14 @@ impl App {
                     self.ask_pack_form(paths.clone(), dialog.field.text());
                     return self.overlay.take();
                 }
+                if matches!(dialog.purpose, InputPurpose::CopyTo(_) | InputPurpose::MoveTo(_))
+                    && press.chord.ctrl
+                    && press.chord.key == Key::Char('n')
+                    && dialog.destinations.0 > 1
+                {
+                    self.next_destination(&mut dialog);
+                    return Some(Overlay::Input(dialog));
+                }
                 if key == Some(Key::F(1))
                     && let Some((title, text)) = crate::help::input_help(&dialog.purpose)
                 {

@@ -21,7 +21,7 @@ use pnxr_ops::{
     Conflict, ConflictAction, ConflictResolver, Resolution, apply_renames, rename_conflicts,
     renamed,
 };
-use pnxr_panel::{Listing, LoadRequest, Panel, SideId, Workspace};
+use pnxr_panel::{Listing, LoadRequest, Panel, SideId, SideMode, Workspace};
 use pnxr_transfer::{JobEvent, JobId, JobInfo, JobKind, JobSpec, JobState, TransferManager};
 use pnxr_vfs::{Capabilities, EntryKind, HashAlgorithm, VfsPath, collect_listing};
 use tokio::sync::{mpsc, oneshot};
@@ -57,7 +57,7 @@ mod plugin_store;
 mod plugin_views;
 mod plugins;
 mod pointer;
-pub use pointer::{Hit, Target};
+pub use pointer::{Hit, PaneArea, Target};
 mod properties;
 mod rename_form;
 mod saved_masks;
@@ -513,6 +513,8 @@ pub struct App {
     saved_last: [Option<String>; 2],
     /// What the file of the last locations holds.
     written_last: [Option<String>; 2],
+    /// The layout of the panels as last written.
+    written_layout: Option<crate::layout::Layout>,
     /// The last search, to save it.
     last_search: crate::searches::SearchSpec,
     /// The mask of the last Select / Unselect, offered again.
@@ -549,6 +551,12 @@ pub struct App {
     /// Where the mouse can click in the window on screen, noted by the
     /// terminal while it draws.
     pub hits: Vec<pointer::Hit>,
+    /// Where each panel is on screen, noted by the terminal while it draws
+    /// (the stacked panels of a side are several).
+    pub pane_areas: Vec<pointer::PaneArea>,
+    /// For the window: per side, how many stacked panels fit and how many
+    /// rows of entries each shows, as the window measured them.
+    pub stack_geometry: [Option<(usize, usize)>; 2],
     /// Per panel: its last listing failed with a lost connection, and no
     /// listing has worked since (the next one opens the connection again).
     pub connection_lost: [bool; 2],
@@ -873,6 +881,7 @@ impl App {
             visited: [None, None],
             saved_last: [None, None],
             written_last: [None, None],
+            written_layout: None,
             last_search: crate::searches::SearchSpec::default(),
             last_mask: crate::masks::MaskMemory::default(),
             ai_history: Vec::new(),
@@ -906,6 +915,8 @@ impl App {
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
             hits: Vec::new(),
+            pane_areas: Vec::new(),
+            stack_geometry: [None, None],
             connection_lost: [false, false],
             undo: Vec::new(),
             undo_jobs: HashSet::new(),
@@ -930,6 +941,7 @@ impl App {
         for (_, request) in requests {
             app.load(request);
         }
+        app.restore_layout();
         app.refresh_jobs();
         app.note_old_scripts();
         Ok((app, receiver))
@@ -1230,11 +1242,13 @@ impl App {
                 let prompt = format!("Copy {} to:", Self::count_text(&targets));
                 let other = self.other_location();
                 self.ask("Copy", &prompt, &other, InputPurpose::CopyTo(targets));
+                self.offer_destinations();
             }
             Action::Move => {
                 let prompt = format!("Move {} to:", Self::count_text(&targets));
                 let other = self.other_location();
                 self.ask("Move", &prompt, &other, InputPurpose::MoveTo(targets));
+                self.offer_destinations();
             }
             Action::Rename => {
                 let Some(path) = self.workspace.active().current_path() else { return };
@@ -1341,7 +1355,32 @@ impl App {
             Action::CloseTab => {
                 let side = self.workspace.active_side();
                 if !self.workspace.side_mut(side).close_tab() {
-                    self.set_status("The last tab stays open");
+                    self.set_status("The last panel of a side stays open");
+                }
+            }
+            Action::ToggleStacked => {
+                let side = self.workspace.active_side();
+                let text = match self.workspace.side_mut(side).toggle_mode() {
+                    SideMode::Stacked => "Panels stacked: they are shown one below the other",
+                    SideMode::Tabs => "Panels as tabs",
+                };
+                self.set_status(text);
+            }
+            Action::Panel1
+            | Action::Panel2
+            | Action::Panel3
+            | Action::Panel4
+            | Action::Panel5
+            | Action::Panel6
+            | Action::Panel7
+            | Action::Panel8
+            | Action::Panel9 => {
+                let number = action as usize - Action::Panel1 as usize;
+                let side = self.workspace.active_side();
+                if number < self.workspace.side(side).tabs().len() {
+                    self.workspace.side_mut(side).select_tab(number);
+                } else {
+                    self.set_status(format!("This side has no panel {}", number + 1));
                 }
             }
             Action::NextTab => self.cycle_tab(1),
@@ -1356,7 +1395,7 @@ impl App {
                 self.load(request);
             }
             Action::SwapPanels => {
-                self.workspace.swap_sides();
+                self.workspace.swap_active();
                 // The quick view stays beside the panel it shows: the focus
                 // moves with that panel, so the two trade places.
                 if self.quick_view.is_some() {

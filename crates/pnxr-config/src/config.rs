@@ -191,6 +191,12 @@ pub struct PanelSettings {
     pub icons: bool,
     /// Never list macOS `.DS_Store` files, even with hidden files shown.
     pub hide_ds_store: bool,
+    /// Show the panels of a side stacked (one below the other) instead of as
+    /// tabs, for sides that have no remembered way of their own.
+    pub stacked: bool,
+    /// The fewest rows a stacked panel gets; a panel that would get fewer
+    /// disappears from the bottom until there is room again.
+    pub min_rows: u16,
 }
 
 impl Default for PanelSettings {
@@ -204,6 +210,8 @@ impl Default for PanelSettings {
             git_status: true,
             icons: true,
             hide_ds_store: false,
+            stacked: false,
+            min_rows: 6,
         }
     }
 }

@@ -79,7 +79,31 @@ impl Pointer {
             self.in_window(app, event);
             return;
         }
-        let Some((side, row)) = hit(screen, event.column, event.row) else {
+        let found = match app.pane_at(event.column, event.row) {
+            Some(area) => {
+                // A click or the wheel on a stacked panel that is not the
+                // one in front gives it the focus first.
+                if area.index != app.workspace.side(area.side).active_tab() {
+                    self.pressed = None;
+                    if matches!(
+                        event.kind,
+                        MouseEventKind::Down(MouseButton::Left)
+                            | MouseEventKind::ScrollUp
+                            | MouseEventKind::ScrollDown
+                    ) {
+                        app.focus_panel(area.side, area.index);
+                    }
+                    return;
+                }
+                let first = area.y + 2;
+                let last = (area.y + area.height).saturating_sub(1);
+                let row = (event.row >= first && event.row < last)
+                    .then(|| usize::from(event.row - first));
+                Some((area.side, row))
+            }
+            None => hit(screen, event.column, event.row),
+        };
+        let Some((side, row)) = found else {
             self.pressed = None;
             return;
         };

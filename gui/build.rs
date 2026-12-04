@@ -12,6 +12,7 @@ fn main() {
     let module = QmlModule::new("Pairnox").qml_files([
         "qml/Main.qml",
         "qml/PanelView.qml",
+        "qml/SideView.qml",
         "qml/ViewerView.qml",
         "qml/DialogView.qml",
         "qml/Box.qml",

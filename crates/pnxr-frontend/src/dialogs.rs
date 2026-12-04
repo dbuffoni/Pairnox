@@ -382,6 +382,12 @@ pub struct InputDialog {
     pub preview: Vec<String>,
     /// A password: shown as dots.
     pub secret: bool,
+    /// For copy and move: how many panels could be the destination (0 when
+    /// there is only one, so there is nothing to pick) and which one the
+    /// field shows now, counted in [`Workspace::other_panels`] order.
+    ///
+    /// [`Workspace::other_panels`]: pnxr_panel::Workspace::other_panels
+    pub destinations: (usize, usize),
 }
 
 impl InputDialog {
@@ -394,6 +400,7 @@ impl InputDialog {
             purpose,
             preview: Vec::new(),
             secret: false,
+            destinations: (0, 0),
         }
     }
 
@@ -421,6 +428,9 @@ impl InputDialog {
         match &self.purpose {
             InputPurpose::PackInto(_) => extra.push("Ctrl+O: more options"),
             InputPurpose::InstallServe => extra.push("Ctrl+T: test"),
+            InputPurpose::CopyTo(_) | InputPurpose::MoveTo(_) if self.destinations.0 > 1 => {
+                extra.push("Ctrl+N: next panel")
+            }
             _ => {}
         }
         if self.purpose == InputPurpose::InstallServe

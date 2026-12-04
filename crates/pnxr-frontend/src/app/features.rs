@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use futures::StreamExt;
 use pnxr_config::{Action, Key};
 use pnxr_ops::{DeleteOptions, LinkKind, SyncAction, SyncMode, delete_paths};
-use pnxr_panel::SideId;
+use pnxr_panel::{SideId, SideMode};
 use pnxr_transfer::{JobKind, JobSpec};
 use pnxr_vfs::{Capabilities, HashAlgorithm, ProviderRegistry, VfsPath};
 
@@ -259,10 +259,95 @@ impl App {
         }
     }
 
+    /// The panels a copy or move could go to, apart from the focused one:
+    /// the other side first (its active panel is the default), then the
+    /// rest of this side.
+    fn destination_panels(&self) -> Vec<(SideId, usize)> {
+        self.workspace.other_panels()
+    }
+
+    /// A copy or move question was just opened: when the panels offer more
+    /// than one destination, Ctrl+N goes through them.
+    pub(super) fn offer_destinations(&mut self) {
+        let list = self.destination_panels();
+        let default = (self.workspace.active_side().other(), self.workspace.inactive_tab());
+        let here = list.iter().position(|place| *place == default).unwrap_or(0);
+        if let Some(Overlay::Input(dialog)) = &mut self.overlay
+            && list.len() > 1
+        {
+            dialog.destinations = (list.len(), here);
+        }
+    }
+
+    /// Ctrl+N in a copy or move question: the next panel as destination.
+    pub(super) fn next_destination(&mut self, dialog: &mut crate::dialogs::InputDialog) {
+        let list = self.destination_panels();
+        if list.len() < 2 {
+            return;
+        }
+        let next = (dialog.destinations.1 + 1) % list.len();
+        let (side, index) = list[next];
+        let Some(panel) = self.workspace.panel_at(side, index) else { return };
+        let text = display_location(panel.location());
+        dialog.field = crate::input::TextField::new(&text);
+        dialog.destinations.1 = next;
+        let side_name = if side == SideId::Left { "left" } else { "right" };
+        let count = self.workspace.side(side).tabs().len();
+        dialog.preview = vec![format!("To the {side_name} side, panel {} of {count}", index + 1)];
+    }
+
+    /// The file that keeps the layout of the panels.
+    fn layout_file(&self) -> std::path::PathBuf {
+        self.context.paths.data_dir.join("layout.json")
+    }
+
+    /// Gives the sides the way of showing their panels (stacked or tabs)
+    /// the settings and the last run say, and opens the panels the last run
+    /// had after the first one of each side.
+    pub(super) fn restore_layout(&mut self) {
+        let stacked = self.context.config.panels.stacked;
+        let saved = crate::layout::Layout::load(&self.layout_file());
+        let sort = self.workspace.active().sort();
+        let hidden = self.context.config.panels.show_hidden;
+        for (side, saved) in [SideId::Left, SideId::Right].into_iter().zip(
+            saved.iter().flat_map(|l| [l.left.clone(), l.right.clone()]).chain(std::iter::repeat(
+                crate::layout::SideLayout { stacked, ..Default::default() },
+            )),
+        ) {
+            let mode = if saved.stacked { SideMode::Stacked } else { SideMode::Tabs };
+            self.workspace.side_mut(side).set_mode(mode);
+            let mut requests = Vec::new();
+            for place in saved.places.iter().skip(1).take(crate::layout::MAX_RESTORED - 1) {
+                let Ok(path) = VfsPath::parse(place) else { continue };
+                let mut panel = pnxr_panel::Panel::new(path, sort, hidden);
+                requests.push(panel.first_listing());
+                self.workspace.side_mut(side).push_panel(panel);
+            }
+            if saved.active > 0 {
+                self.workspace.side_mut(side).select_tab(saved.active);
+            }
+            for request in requests {
+                self.load(request);
+            }
+        }
+        self.written_layout = Some(crate::layout::Layout::of(&self.workspace));
+    }
+
+    /// Writes the layout of the panels for the next start, when it changed.
+    fn remember_layout(&mut self) {
+        let now = crate::layout::Layout::of(&self.workspace);
+        if self.written_layout.as_ref() == Some(&now) {
+            return;
+        }
+        let _ = now.save(&self.layout_file());
+        self.written_layout = Some(now);
+    }
+
     /// Writes the folders of the two panels for the next start, when they
     /// changed (the visible tab of each side; a folder that could not be
     /// listed is not kept).
     pub(super) fn remember_locations(&mut self) {
+        self.remember_layout();
         let now = [SideId::Left, SideId::Right].map(|side| {
             let panel = self.workspace.side(side).panel();
             (panel.error().is_none() && !panel.is_loading()).then(|| panel.location().to_string())

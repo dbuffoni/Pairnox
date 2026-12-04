@@ -305,10 +305,62 @@ impl Hit {
     }
 }
 
+/// Where one panel was drawn: its cells, borders included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaneArea {
+    /// The side.
+    pub side: SideId,
+    /// The place of the panel in the list of its side.
+    pub index: usize,
+    /// Column of the left border.
+    pub x: u16,
+    /// Row of the top border.
+    pub y: u16,
+    /// Width in cells.
+    pub width: u16,
+    /// Height in cells.
+    pub height: u16,
+}
+
+impl PaneArea {
+    /// Whether the cell is inside.
+    pub fn contains(&self, x: u16, y: u16) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+}
+
 impl App {
     /// Forgets the hit areas (the terminal draws them again).
     pub fn clear_hits(&mut self) {
         self.hits.clear();
+        self.pane_areas.clear();
+    }
+
+    /// Notes where a panel is on screen.
+    pub fn add_pane_area(&mut self, area: PaneArea) {
+        self.pane_areas.push(area);
+    }
+
+    /// The panel drawn at the cell, if any.
+    pub fn pane_at(&self, x: u16, y: u16) -> Option<PaneArea> {
+        self.pane_areas.iter().copied().find(|area| area.contains(x, y))
+    }
+
+    /// The window measured the stacked panels of `side`: `fit` of them fit
+    /// and each shows `rows` rows of entries.
+    pub fn set_stack_geometry(&mut self, side: SideId, fit: usize, rows: usize) {
+        self.stack_geometry[side_index(side)] = Some((fit.max(1), rows.max(1)));
+    }
+
+    /// Gives the focus to the panel `index` of `side` (a click on a stacked
+    /// panel that was not the one in focus).
+    pub fn focus_panel(&mut self, side: SideId, index: usize) {
+        if self.overlay.is_some() {
+            return;
+        }
+        self.workspace.set_active(side);
+        self.workspace.side_mut(side).select_tab(index);
+        self.update_quick_view();
     }
 
     /// Notes a place the mouse can click in the window being drawn.
