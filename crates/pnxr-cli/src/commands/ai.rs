@@ -275,6 +275,8 @@ mod engine {
                 json: true,
                 keep: false,
                 answers: None,
+                cases: None,
+                require_cases: false,
             };
             let report = script_test::report(context, &test).await?;
             if request.draft {

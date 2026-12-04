@@ -20,8 +20,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::permissions::{Access, Permissions};
 use crate::ui::{Ui, UiRequest};
 
-pub use crate::imagehash::ImageInfo;
-
 /// Largest file `read_text` reads: scripts that need more should copy.
 pub const READ_TEXT_LIMIT: u64 = 256 * 1024 * 1024;
 
@@ -676,43 +674,6 @@ impl Host {
                 .await
                 .map_err(|e| vfs_error(VfsError::from_io(&path, e)))?;
             Ok((data.len() as u64 <= limit).then_some(data))
-        })
-    }
-
-    /// `image_hash`: the perceptual hash of a picture, or `None`.
-    pub fn image_hash(&self, path: &str) -> Result<Option<ImageInfo>, HostError> {
-        let (registry, path) = self.locate(path, Access::Read)?;
-        block(async move {
-            let provider = provider_of(&registry, &path).await?;
-            let entry = provider.stat(&path).await.map_err(vfs_error)?;
-            let size = entry.size;
-            if size > crate::imagehash::PICTURE_LIMIT {
-                return Ok(None);
-            }
-            // A picture that has not changed since an earlier run keeps its hash.
-            let key = crate::hashcache::key(&display(&path), size, entry.modified);
-            if let Some(info) = key.as_deref().and_then(crate::hashcache::get) {
-                return Ok(Some(info));
-            }
-            let reader = provider.read(&path, 0).await.map_err(vfs_error)?;
-            let mut data = Vec::new();
-            let mut limited = reader.take(crate::imagehash::PICTURE_LIMIT + 1);
-            limited
-                .read_to_end(&mut data)
-                .await
-                .map_err(|e| vfs_error(VfsError::from_io(&path, e)))?;
-            if data.len() as u64 > crate::imagehash::PICTURE_LIMIT {
-                return Ok(None);
-            }
-            let name = display(&path).rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
-            let info =
-                tokio::task::spawn_blocking(move || crate::imagehash::describe(&data, &name))
-                    .await
-                    .map_err(|e| HostError::new("Failed", e.to_string()))?;
-            if let (Some(key), Some(info)) = (key, &info) {
-                crate::hashcache::put(&key, info);
-            }
-            Ok(info)
         })
     }
 

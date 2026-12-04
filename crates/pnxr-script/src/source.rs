@@ -28,10 +28,24 @@ pub struct Source {
     /// The folder of the repository holding the plugin (its root when absent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subdir: Option<String>,
-    /// The commit that is installed.
+    /// The commit that is installed (empty for a plugin installed from a release zip).
+    #[serde(default)]
     pub commit: String,
     /// The plugin's version at that commit.
     pub version: String,
+    /// For a plugin installed from a release zip: which zip. `url` is then
+    /// the repository whose catalogue listed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zip: Option<ZipOrigin>,
+}
+
+/// The release zip a plugin was installed from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZipOrigin {
+    /// Where it was downloaded from.
+    pub url: String,
+    /// Its sha256.
+    pub sha256: String,
 }
 
 /// What `install` was given, when it names a repository.
@@ -176,6 +190,7 @@ fn install_checkout(
             subdir: subdir.map(str::to_owned),
             commit: checkout.commit.clone(),
             version: plugin.manifest.version.clone(),
+            zip: None,
         },
     )?;
     Ok(plugin)
@@ -201,7 +216,7 @@ pub enum Updated {
 /// Fetches the latest commit of the source of plugin `name` and installs it
 /// when it is not the one installed.
 pub fn update(name: &str, plugins_dir: &Path, lock: &mut Lock) -> Result<Updated, PluginError> {
-    let source = lock.get(name).cloned().ok_or_else(|| {
+    let source = lock.get(name).cloned().filter(|s| s.zip.is_none()).ok_or_else(|| {
         PluginError::Source(format!(
             "{name} was not installed from Git (nothing to update from): see `pnxr plugin list`"
         ))

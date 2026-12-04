@@ -7,6 +7,9 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 authors.workspace = true
+readme = "README.md"
+keywords = ["pairnox", "plugin", "wasm", "file-manager"]
+categories = ["wasm", "api-bindings"]
 
 [dependencies]
 serde = { workspace = true, features = ["derive"] }

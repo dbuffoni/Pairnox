@@ -604,8 +604,9 @@ and empty files are ignored.
 ### Similar pictures (a plugin)
 
 Finding pictures that are resized or re-saved copies of each other is the
-plugin **image-duplicates**, not a built-in command (it keeps the program
-light). Install it from the plugin list (Ctrl+X, "Browse and install plugins…",
+plugin **image-duplicates** of the official catalogue (pairnox-plugins), not a
+built-in command (it keeps the program light, and the program does not depend
+on it). Install it from the plugin list (Ctrl+X, "Browse and install plugins…",
 or `pnxr plugin install image-duplicates`). It adds, under Tools:
 
 - **Find similar pictures** (HEIC photos and RAW files count too: RAW through the JPEG preview they contain; and *Find similar pictures: nearly identical only* / *looser match*, with a stricter or looser threshold) groups the pictures of the folder and below it (or of
@@ -616,9 +617,8 @@ or `pnxr plugin install image-duplicates`). It adds, under Tools:
   all but the best of each group (again: takes the marks away) and **u** clears
   them. **Delete** moves the marked pictures to the trash after a question that
   lists them; **m** moves them to `_similar-extras` instead; **Enter** shows the
-  picture in the panel. Pictures are hashed once: a second look at a big folder
-  only decodes new or changed ones (`image-hashes-2.tsv` in the data folder holds
-  what is remembered; deleting it is safe).
+  picture in the panel. The plugin does its own picture reading and hashing
+  and keeps what it remembers in its own store.
   Its default keys are Shift+F9 (function key, button "Similar") and
   Ctrl+Shift+I; the plugin declares them in `plugin.json` and your own settings
   win (see [Plugins](#plugins-and-scripts) for `fkey`, `shortcut` and `short`).
@@ -858,8 +858,8 @@ with the name of an old one, drop the old numbers; entries unused for months go.
 (the file is deleted); *Forget what is remembered about servers* at the end of
 the settings screen empties it.
 
-To make test files, install the `random-file` plugin (`pnxr plugin install
-random-file`): its command **Create a file with random content** replaces the
+To make test files, install the `random-file` plugin from the catalogue
+(`pnxr plugin install random-file`): its command **Create a file with random content** replaces the
 old built-in *Generate random text files*; a key given to the old command moves
 to the plugin's.
 
@@ -1074,8 +1074,8 @@ Pairnox says so once at the first start. See [scripting.md](../scripting.md).
   that do not fit when a panel is narrow or the font is large) and the
   viewers.
 
-See [docs/scripting.md](../scripting.md) for the API and the examples in
-`examples/`.
+See [docs/scripting.md](../scripting.md) for the API, and the plugins of
+[pairnox-plugins](https://github.com/dbuffoni/pairnox-plugins) for examples.
 
 ## Assistants: `pnxr mcp`
 

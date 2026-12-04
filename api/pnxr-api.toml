@@ -2,9 +2,10 @@
 # (ADR 0067). Engines, SDKs, documentation and plugin checks are validated
 # against this file; `cargo test -p pnxr-api` fails when they disagree.
 #
-# API 2 is the open version (Rhai and WASM engines, ADR 0067); API 1 is the
-# TypeScript API of today, frozen in api/released/1.toml and implemented by
-# the V8 engine until it is removed.
+# API 2 is the Rhai and WASM API (ADR 0067). It was released with Pairnox
+# 0.8.11 and is frozen in api/released/2.toml: from then on it may only be
+# added to. API 1 was the TypeScript API, frozen in api/released/1.toml; its
+# engine was removed (ADR 0068).
 #
 # Changing it: see docs/api-lifecycle.md. Short version: adding an operation
 # (with `since` set to the current version) or an optional field does not
@@ -113,14 +114,6 @@ summary = "A whole file as UTF-8 text."
 access = "read"
 args = [{ name = "path", type = "string" }]
 returns = "string"
-since = 1
-
-[[operation]]
-name = "imageHash"
-summary = "The perceptual hash of a picture, or null when the file is not one."
-access = "read"
-args = [{ name = "path", type = "string" }]
-returns = "ImageHash?"
 since = 1
 
 [[operation]]

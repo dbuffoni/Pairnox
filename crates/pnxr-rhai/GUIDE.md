@@ -100,8 +100,7 @@ for photo in panel.files().filter(|f| ["jpg", "png"].contains(f.ext.to_lower()))
 - **Objects**: `file(path)`, `dir(path)`. A file has `.name`, `.stem`, `.ext`,
   `.size`, `.modified` (milliseconds, or `()`), `.dir`, `.path`, and `text()`,
   `lines()`, `json()`, `write(text)`, `write_json(value)`, `append(text)`,
-  `copy_to(folder)`, `move_to(folder)`, `rename_to(name)`, `remove()`,
-  `image()`. A folder has `list()`, `files()`, `dirs()`, `all()`, `file(name)`,
+  `copy_to(folder)`, `move_to(folder)`, `rename_to(name)`, `remove()`. A folder has `list()`, `files()`, `dirs()`, `all()`, `file(name)`,
   `dir(name)`, `make()`, `copy_to(folder)`, `move_to(folder)`, `rename_to(name)`,
   `remove()` and the same
   `.name`, `.path`, `.dir`, `.size`.
@@ -110,7 +109,7 @@ for photo in panel.files().filter(|f| ["jpg", "png"].contains(f.ext.to_lower()))
   `mkdir`, `rename`, `remove`, `copy(sources, folder[, #{conflict: "skip"}])`,
   `job(kind, #{sources, destination, conflict, trash, format, level, password})`
   (kind: copy, move, delete, pack or unpack; returns `#{done, skipped, failed, bytes}`),
-  `image_hash`, `run(program, args)`, `show_results(map)`, `join`,
+  `run(program, args)`, `show_results(map)`, `join`,
   `basename`, `dirname`, `call_api("namespace.name", [args])` (a function another
   plugin provides; needs its name in `permissions.apis`), `reply(value)` (the
   answer of a function this plugin provides, run as the command
@@ -156,7 +155,7 @@ if confirm(`Remove ${names.len()} files?`, #{ destructive: true }) {
   instead of failing.
 - Limits: strings, lists and maps have a size limit, recursion is limited, a
   script runs at most the time its manifest says, and the user can stop it.
-  Heavy work belongs to the native helpers (`sort_by`, `group_by`, `image_hash`,
+  Heavy work belongs to the native helpers (`sort_by`, `group_by`,
   `copy`), not to loops over thousands of entries.
 
 ## Scripts
@@ -187,7 +186,7 @@ Plugins that need more than a script can be compiled to WASM (`main`:
 
 ```json
 {
-  "name": "sort-by-type",
+  "name": "sort-by-extension",
   "version": "1.0.0",
   "api": 2,
   "description": "Moves the selected files into folders named after their extension",
@@ -201,8 +200,9 @@ Plugins that need more than a script can be compiled to WASM (`main`:
 ```
 
 - `name`: lowercase letters, digits and dashes. Command ids are unique.
-- `api`: the version of this API the plugin was written for (2). A Pairnox
-  with an older API lists the plugin as "requires newer Pairnox".
+- `api`: the version of this API the plugin was written for (2). It is not a
+  gate: the plugin runs when every operation it uses exists unchanged in the
+  Pairnox; otherwise the catalogue lists it as "requires newer Pairnox".
 - `short`: a name of 1 to 8 characters for the bottom bar's function-key
   button. Give every command one; without it the first word of the title is
   used and `pnxr test` warns.
@@ -225,7 +225,8 @@ is true (the window and the terminal; print a text report otherwise). The
 list is sorted and marked by the user (`a` marks all rows but those with
 `keep: true`); Delete moves the marked files to the trash after the usual
 question, and each action runs one of the plugin's own commands with the
-marked files as `selection`. `image-duplicates` is the example.
+marked files as `selection`. The plugins of
+https://github.com/dbuffoni/pairnox-plugins are living examples.
 
 Install and use: `pnxr plugin install FOLDER`, then Ctrl+X or F9 in the
 interface, or `pnxr plugin run NAME COMMAND --panel DIR FILES...`.

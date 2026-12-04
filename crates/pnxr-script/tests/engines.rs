@@ -75,13 +75,12 @@ fn cases() -> Vec<Case> {
                 ("exists", json!(["a.txt"])),
                 ("read_text", json!(["a.txt"])),
                 ("read_bytes", json!(["a.txt"])),
-                ("image_hash", json!(["pic.png"])),
                 ("join", json!([["a", "b"]])),
                 ("basename", json!(["a/b.txt"])),
                 ("dirname", json!(["a/b.txt"])),
             ],
             r#"list("d"); stat("a.txt"); exists("a.txt"); read_text("a.txt"); read_bytes("a.txt");
-               image_hash("pic.png"); join(["a", "b"]); basename("a/b.txt"); dirname("a/b.txt");"#,
+               join(["a", "b"]); basename("a/b.txt"); dirname("a/b.txt");"#,
         ),
         case(
             "write operations",

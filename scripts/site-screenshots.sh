@@ -48,9 +48,6 @@ uri = "smb://fileserver/projects"
 name = "site backup"
 uri = "zip://$home/Downloads/site-backup.zip!/"
 TOML
-for p in image-duplicates random-file sort-by-type; do
-  HOME="$home" PNXR_CONFIG_DIR="$demo/config" PNXR_DATA_DIR="$demo/data" "${PNXR_BIN:-$root/target/debug/pnxr}" plugin install "$root/plugins/$p" >/dev/null 2>&1
-done
 export HOME="$home" PNXR_CONFIG_DIR="$demo/config" PNXR_DATA_DIR="$demo/data" XDG_RUNTIME_DIR="$demo" \
   QT_QPA_PLATFORM=offscreen PNXR_AI_URL="http://127.0.0.1:$port" ANTHROPIC_API_KEY=demo
 left="$home/Projects"; right="$home/Pictures"

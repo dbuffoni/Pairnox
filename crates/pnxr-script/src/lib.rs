@@ -9,6 +9,7 @@
 pub mod apis;
 pub mod catalog;
 pub mod plugin;
+pub mod release;
 pub mod source;
 
 pub use pnxr_host::permissions;

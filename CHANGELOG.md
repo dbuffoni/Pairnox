@@ -2,6 +2,37 @@
 
 ## 0.8.11 (in progress)
 
+- **Release with the plugins repository** below. The program, About and the artifacts say 0.8.11.
+- **Plugins live in their own repository** (ADR 0072). `plugins/` and `examples/` are no
+  longer in the program, which does not depend on any plugin: the four plugins
+  (image-duplicates, random-file, sort-by-type, text-tools) are in
+  [pairnox-plugins](https://github.com/dbuffoni/pairnox-plugins), the official
+  catalogue. Nothing is migrated: if you had one installed, Pairnox says so once,
+  and you install it again from the catalogue and allow it again.
+  *Settings > Plugins…* (F7) and `pnxr plugin repo official ADDRESS` change the
+  address of the official catalogue (`catalog_url`), for a mirror.
+- **Install from a release.** A catalogue entry points at a zip made by
+  `pnxr plugin pack` with its sha256; the zip is checked, unpacked safely (no paths
+  outside the folder, links, encrypted or too many or too large files) and moved into
+  place in one step. `pnxr plugin install FILE.zip` installs a local one. An older
+  version is not installed over a newer one without `--downgrade`, and a plugin from
+  another origin replaces an installed one only after a question (`--yes`).
+  `pnxr plugin update` updates zip installs from the catalogue too.
+- **Compatibility is by what a plugin calls**, not by an api number: a plugin runs
+  when every operation it uses is in your Pairnox (else *requires newer Pairnox*).
+  A release can also ask for a minimum program. A withdrawn release shows its reason.
+- **Provides and requires** in the catalogue: installing a plugin that needs a function
+  nobody provides proposes the plugin that provides it.
+- **API 2 is frozen** (`api/released/2.toml`). `imageHash` and `File.image()` are
+  gone from it with the picture hash code, which belongs to the image-duplicates
+  plugin now. The SDK gets `fs::read_bytes` and `fs::write_bytes` and an `API` constant.
+- **`pnxr plugin build` and `pack`** write `dist/NAME` (never into the source),
+  work in a Cargo workspace, take `--locked`, and `pack` also writes `release.json`.
+- **Plugin tests.** `pnxr test` runs `tests/cases.json` (commands, panel columns and
+  provided functions, each in fresh folders, with expected files and output) and fails
+  when something has no case (`--require-cases`).
+- **`pnxr` for every system with each release.** The release has the command line
+  program for Linux, Windows and macOS with `SHA256SUMS`, for plugins' CI.
 - **The window carries its default font.** JetBrainsMono Nerd Font Mono (Regular and
   Bold, SIL OFL 1.1) is part of the program, so the default looks the same on Linux,
   Windows and macOS without installing it. Only the default changes: the font

@@ -721,26 +721,36 @@ pub(super) async fn run_choice(
 mod default_key_tests {
     use super::*;
 
-    /// The plugins that ship in the repository declare keys that fit with the
-    /// built-in ones.
+    /// The keys a plugin declares in its manifest become defaults that fit
+    /// with the built-in ones.
     #[test]
-    fn the_bundled_plugins_have_conflict_free_default_keys() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    fn the_default_keys_a_plugin_declares_are_conflict_free() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("lens");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("plugin.json"),
+            r#"{ "name": "lens", "version": "1.0.0", "api": 2,
+                 "commands": [{ "id": "find", "title": "Find", "short": "Lens",
+                                "fkey": "Shift+F9", "shortcut": "Ctrl+Shift+I" }] }"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("main.rhai"), "log(\"x\");").unwrap();
         let config = pnxr_config::Config {
-            plugin_defaults: plugin_key_defaults(&dir),
+            plugin_defaults: plugin_key_defaults(root.path()),
             ..Default::default()
         };
-        let image = config
+        let found = config
             .plugin_defaults
             .iter()
-            .find(|d| d.id == "plugin.image-duplicates.find")
-            .expect("image-duplicates declares its keys");
-        assert_eq!(image.fkey.as_deref(), Some("Shift+F9"));
+            .find(|d| d.id == "plugin.lens.find")
+            .expect("the plugin declares its keys");
+        assert_eq!(found.fkey.as_deref(), Some("Shift+F9"));
         let (keymap, warnings) = pnxr_config::Keymap::from_config(&config);
         assert!(warnings.is_empty(), "{warnings:?}");
-        let ctrl_f7: pnxr_config::KeyChord = "Shift+F9".parse().unwrap();
-        assert_eq!(keymap.extra_for(&ctrl_f7), Some("plugin.image-duplicates.find"));
-        assert_eq!(keymap.bar_label(&ctrl_f7).as_deref(), Some("Similar"));
+        let key: pnxr_config::KeyChord = "Shift+F9".parse().unwrap();
+        assert_eq!(keymap.extra_for(&key), Some("plugin.lens.find"));
+        assert_eq!(keymap.bar_label(&key).as_deref(), Some("Lens"));
     }
 }
 

@@ -3,7 +3,12 @@
 The API is declared in [`api/pnxr-api.toml`](../api/pnxr-api.toml) (ADR 0067).
 Plugins say which version they are written for with `"api"` in `plugin.json`
 (1 when missing). Api 1 is the TypeScript API; **api 2** is the Rhai and WASM
-API, the open version.
+API, released in 0.8.11 and frozen (`api/released/2.toml`). The next change
+that breaks it opens api 3.
+
+What decides whether a plugin runs is not this number but the operations it
+calls (ADR 0072): a plugin of any `api` runs when every operation it uses is in
+the program with the meaning it had.
 
 ## States of a version
 
@@ -37,7 +42,7 @@ version.
 - `cargo test -p pnxr-api`: the spec is valid, frozen versions are intact,
   nothing breaks the version before it.
 - `cargo test -p pnxr-script --test api_spec`: the engine's declarations match
-  the spec of the API it implements, and every plugin of `plugins/` passes
-  `Plugin::check_api` (its calls exist, in its version, with its permissions).
-- The plugin build step (`pnxr plugin build`, a later card) runs the same
+  the spec of the API it implements, and a plugin's calls are checked by
+  `Plugin::check_api` (they exist, with its permissions).
+- The plugin build step (`pnxr plugin build`) runs the same
   check for a plugin written by anyone.

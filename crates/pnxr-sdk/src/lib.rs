@@ -25,6 +25,9 @@
 //!
 //! The same code runs natively in tests: [`set_backend`] replaces the host.
 
+/// The scripting API this SDK is written for (`"api"` in `plugin.json`).
+pub const API: u32 = 2;
+
 mod abi;
 pub mod fs;
 pub mod ui;

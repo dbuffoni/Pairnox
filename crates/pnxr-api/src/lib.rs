@@ -22,7 +22,10 @@ pub const SPEC_TOML: &str = include_str!("../../../api/pnxr-api.toml");
 
 /// The specs of the versions that were released, frozen: `(version, text)`.
 /// A plugin written for one of them is checked against it.
-pub const RELEASED: &[(u32, &str)] = &[(1, include_str!("../../../api/released/1.toml"))];
+pub const RELEASED: &[(u32, &str)] = &[
+    (1, include_str!("../../../api/released/1.toml")),
+    (2, include_str!("../../../api/released/2.toml")),
+];
 
 /// The whole spec file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -373,12 +376,8 @@ pub fn check_manifest(spec: &Spec, api: Option<u32>, main: &str) -> Result<(), S
     if api == 0 {
         return Err("\"api\" must be 1 or more".into());
     }
-    if api > spec.api.version {
-        return Err(format!(
-            "the plugin is written for API {api}; this Pairnox has API {}",
-            spec.api.version
-        ));
-    }
+    // The number is not a gate (ADR 0072): a plugin written for a later API
+    // runs when every operation it uses is here, unchanged ([`unavailable_ops`]).
     let extension = main.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if matches!(extension, "ts" | "js" | "mts")
         && spec.api.version >= 2
@@ -551,6 +550,39 @@ pub fn check_ops(
         }
     }
     problems.into_iter().collect()
+}
+
+/// The operations of `ops` (snake case names, as a compiled plugin declares
+/// them) that this program does not offer as the plugin expects, one line each:
+/// an operation this program does not have (the plugin is for a later
+/// Pairnox), or one whose arguments, result or permission changed since the
+/// API version the plugin says it is written for. The API number itself is not
+/// a gate: a plugin whose operations are all here, unchanged, runs (ADR 0072).
+pub fn unavailable_ops(api: Option<u32>, ops: impl IntoIterator<Item = String>) -> Vec<String> {
+    let current = spec();
+    let written_for = api.and_then(spec_for);
+    let mut found = BTreeSet::new();
+    for name in ops {
+        let here = current.operations.iter().find(|op| snake_case(&op.name) == name);
+        let Some(here) = here else {
+            found.insert(format!("{name}() is not in this Pairnox"));
+            continue;
+        };
+        let before = written_for
+            .as_ref()
+            .and_then(|spec| spec.operations.iter().find(|op| snake_case(&op.name) == name));
+        if let Some(before) = before
+            && (before.access != here.access
+                || before.args != here.args
+                || before.returns != here.returns)
+        {
+            found.insert(format!(
+                "{name}() changed since API {}",
+                written_for.as_ref().map_or(0, |s| s.api.version)
+            ));
+        }
+    }
+    found.into_iter().collect()
 }
 
 /// The names a Rhai source passes to `call_api("name", ..)` as literals.
@@ -854,7 +886,8 @@ mod tests {
         let spec = spec();
         assert!(check_manifest(spec, Some(2), "main.rhai").is_ok());
         assert!(check_manifest(spec, Some(2), "plugin.wasm").is_ok());
-        assert!(check_manifest(spec, Some(99), "main.rhai").unwrap_err().contains("API 99"));
+        // A later api number is not refused: what matters is the operations used.
+        assert!(check_manifest(spec, Some(99), "main.rhai").is_ok());
         assert!(check_manifest(spec, Some(0), "main.rhai").is_err());
         assert!(check_manifest(spec, Some(2), "main.lua").unwrap_err().contains("not a kind"));
         let v1 = spec_for(1).unwrap();
