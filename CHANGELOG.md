@@ -2,6 +2,7 @@
 
 ## 0.8.11 (in progress)
 
+- **Release with the plugins repository** below. The program, About and the artifacts say 0.8.11.
 - **Plugins live in their own repository** (ADR 0072). `plugins/` and `examples/` are no
   longer in the program, which does not depend on any plugin: the four plugins
   (image-duplicates, random-file, sort-by-type, text-tools) are in
