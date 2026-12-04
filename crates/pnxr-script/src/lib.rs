@@ -1,6 +1,6 @@
 //! # pnxr-script
 //!
-//! Plugins for Pairnox (ADR 0068): the manifest (`plugin.json`), what a plugin
+//! Plugins for Pairnox: the manifest (`plugin.json`), what a plugin
 //! may touch ([`Permissions`], granted by the user), the catalogue and the
 //! sources they come from, and running a plugin command on its engine: Rhai
 //! for `main.rhai`, WASM for a compiled plugin. The engines themselves are

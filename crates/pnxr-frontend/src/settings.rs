@@ -102,6 +102,10 @@ pub enum Field {
     ShowHidden,
     /// Never list `.DS_Store`.
     HideDsStore,
+    /// Panels stacked instead of tabs.
+    StackedPanels,
+    /// Fewest rows of a stacked panel.
+    MinRows,
     /// Initial sort column.
     Sort,
     /// Initial sort direction.
@@ -216,7 +220,7 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 36] = [
+    pub const ALL: [Field; 38] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::Editor,
@@ -225,6 +229,8 @@ impl Field {
         Field::Terminal,
         Field::ShowHidden,
         Field::HideDsStore,
+        Field::StackedPanels,
+        Field::MinRows,
         Field::Sort,
         Field::Descending,
         Field::HumanSizes,
@@ -260,9 +266,8 @@ impl Field {
         use Field::*;
         match self {
             ConfirmDelete | UseTrash | Editor | GuiEditor | TerminalEditor | Terminal => "General",
-            ShowHidden | HideDsStore | Sort | Descending | HumanSizes | ArrowNavigation | Icons => {
-                "Panels"
-            }
+            ShowHidden | HideDsStore | StackedPanels | MinRows | Sort | Descending | HumanSizes
+            | ArrowNavigation | Icons => "Panels",
             StartupLeft | StartupRight | StartupFallback => "Startup",
             GitStatus | GitExecutable => "Git",
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
@@ -309,6 +314,14 @@ impl Field {
             HideDsStore => (
                 "Never list the .DS_Store files of macOS.",
                 "Even with hidden files shown. Default: no.",
+            ),
+            StackedPanels => (
+                "Show the panels of a side one below the other instead of as tabs.",
+                "The panels are the same either way, with the same keys (Ctrl+T, Ctrl+W, Ctrl+Tab). Ctrl+Shift+S switches the side you are on, and each side remembers its own way. Default: no (tabs).",
+            ),
+            MinRows => (
+                "The fewest rows a stacked panel gets.",
+                "Panels that would get fewer disappear from the bottom, as you resize, and come back when there is room. The panel you are on is always shown. Between 4 and 40. Default: 6.",
             ),
             Sort => (
                 "How new panels are sorted.",
@@ -427,6 +440,8 @@ impl Field {
             Terminal => "Terminal command, {dir} is the folder (empty: the system's)",
             ShowHidden => "Show hidden files",
             HideDsStore => "Always hide .DS_Store files",
+            StackedPanels => "Stacked panels instead of tabs",
+            MinRows => "Fewest rows of a stacked panel",
             Sort => "Sort by",
             Descending => "Largest, latest or last first",
             HumanSizes => "Sizes as KiB, MiB, GiB",
@@ -463,9 +478,9 @@ impl Field {
     pub fn kind(self) -> FieldKind {
         use Field::*;
         match self {
-            ConfirmDelete | UseTrash | ShowHidden | HideDsStore | Descending | HumanSizes
-            | ArrowNavigation | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast
-            | KeepStats => FieldKind::Toggle,
+            ConfirmDelete | UseTrash | ShowHidden | HideDsStore | StackedPanels | Descending
+            | HumanSizes | ArrowNavigation | GitStatus | Icons | Wrap | QuickActualSize
+            | VerifyRemoteFast | KeepStats => FieldKind::Toggle,
             Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages | StartupLeft
             | StartupRight => FieldKind::Choice,
             Terminal | GitExecutable | StartupFallback => FieldKind::Text,
@@ -477,6 +492,7 @@ impl Field {
             BandwidthLimit => FieldKind::Number(0, 10_000_000),
             Retries => FieldKind::Number(0, 100),
             TrashInstant => FieldKind::Number(0, 100_000),
+            MinRows => FieldKind::Number(4, 40),
             TabWidth => FieldKind::Number(1, 16),
             HexAbove => FieldKind::Number(1, 1_000_000),
         }
@@ -496,6 +512,8 @@ impl Field {
             Terminal => g.terminal.clone(),
             ShowHidden => on(p.show_hidden),
             HideDsStore => on(p.hide_ds_store),
+            StackedPanels => on(p.stacked),
+            MinRows => p.min_rows.to_string(),
             Sort => name_of(&SORTS, p.sort),
             Descending => on(p.descending),
             HumanSizes => on(p.human_sizes),
@@ -538,6 +556,7 @@ impl Field {
             UseTrash => g.use_trash ^= true,
             ShowHidden => p.show_hidden ^= true,
             HideDsStore => p.hide_ds_store ^= true,
+            StackedPanels => p.stacked ^= true,
             Descending => p.descending ^= true,
             HumanSizes => p.human_sizes ^= true,
             ArrowNavigation => p.arrow_navigation ^= true,
@@ -590,6 +609,7 @@ impl Field {
                 Field::Retries => t.retries = n as u32,
                 Field::TrashInstant => t.trash_instant_below = n as usize,
                 Field::TabWidth => config.viewer.tab_width = n as usize,
+                Field::MinRows => config.panels.min_rows = n as u16,
                 Field::HexAbove => config.viewer.hex_above_mib = n,
                 Field::FontSize => config.appearance.font_size = n as u32,
                 _ => {}

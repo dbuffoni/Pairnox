@@ -1,5 +1,5 @@
 //! Multi-rename (Shift+F2): one form with a readable template, the counter,
-//! and a preview of every new name (SC-257).
+//! and a preview of every new name.
 
 use std::collections::HashSet;
 

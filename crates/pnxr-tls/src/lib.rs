@@ -1,6 +1,6 @@
 //! # pnxr-tls
 //!
-//! The security pieces of `pnxr serve` (see ADR 0014):
+//! The security pieces of `pnxr serve`:
 //!
 //! * [`pki`]: a private certificate authority owned by the controller (the
 //!   desktop that drives the servers). `pnxr tls init` creates it with the

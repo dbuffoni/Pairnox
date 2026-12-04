@@ -269,6 +269,20 @@ impl qobject::Commander {
         self.refresh();
     }
 
+    pub(crate) fn focus_pane(mut self: Pin<&mut Self>, side: i32, index: i32) {
+        self.as_mut()
+            .rust_mut()
+            .with_app(|app| app.focus_panel(side_of(side), index.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn stack_size(mut self: Pin<&mut Self>, side: i32, fit: i32, rows: i32) {
+        self.as_mut().rust_mut().with_app(|app| {
+            app.set_stack_geometry(side_of(side), fit.max(1) as usize, rows.max(1) as usize)
+        });
+        self.refresh();
+    }
+
     pub(crate) fn scroll_rows(mut self: Pin<&mut Self>, side: i32, lines: i32) {
         self.as_mut().rust_mut().with_app(|app| app.scroll_rows(side_of(side), lines as isize));
         self.refresh();

@@ -154,7 +154,7 @@ ApplicationWindow {
     onSettingsScaleChanged: reportSize()
     function reportSize() {
         var unit = rowHeight * settingsScale
-        commander.resize(left.visibleRows, Math.max(1, Math.floor(body.height / unit) - 4),
+        commander.resize(left.stacked ? left.rowsEach : left.front.visibleRows, Math.max(1, Math.floor(body.height / unit) - 4),
                          Math.floor(body.width / fixedMetrics.averageCharacterWidth) - 4)
     }
 
@@ -228,17 +228,22 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 4
-                PanelView {
+                SideView {
                     id: left
-                    view: window.screen ? window.screen.panels[0] : null
+                    screen: window.screen
+                    index: 0
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
-                    onVisibleRowsChanged: window.reportSize()
+                    onHeightChanged: window.reportSize()
+                    Connections {
+                        target: left.front
+                        function onVisibleRowsChanged() { window.reportSize() }
+                    }
                 }
-                PanelView {
-                    side: 1
-                    view: window.screen ? window.screen.panels[1] : null
+                SideView {
+                    screen: window.screen
+                    index: 1
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1

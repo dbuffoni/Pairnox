@@ -185,7 +185,7 @@ fn plugins_are_installed_when_they_pass() {
 
 /// A plugin draft that uses more than it asked for is sent back with what the
 /// API check found, and the fixed one is installed (the same check every
-/// engine's plugin goes through, ADR 0067).
+/// engine's plugin goes through).
 #[test]
 fn a_plugin_that_asks_for_too_little_is_fixed_by_the_api_check() {
     let draft = |permissions: &str| {

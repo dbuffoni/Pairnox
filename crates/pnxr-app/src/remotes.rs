@@ -1,7 +1,6 @@
 //! The port to what the interfaces ask of remote systems: SSH targets, S3 keys
 //! and the install of `pnxr serve`. The interfaces hold a `dyn Remotes`;
-//! [`SystemRemotes`] is the real one and [`FakeRemotes`] runs nothing, for tests
-//! (ADR 0061).
+//! [`SystemRemotes`] is the real one and [`FakeRemotes`] runs nothing, for tests.
 
 use std::path::PathBuf;
 use std::sync::Mutex;

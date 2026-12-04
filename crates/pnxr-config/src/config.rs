@@ -82,7 +82,7 @@ impl GitSettings {
     }
 }
 
-/// A plugin repository added by the user (ADR 0054).
+/// A plugin repository added by the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginRepository {
@@ -191,6 +191,12 @@ pub struct PanelSettings {
     pub icons: bool,
     /// Never list macOS `.DS_Store` files, even with hidden files shown.
     pub hide_ds_store: bool,
+    /// Show the panels of a side stacked (one below the other) instead of as
+    /// tabs, for sides that have no remembered way of their own.
+    pub stacked: bool,
+    /// The fewest rows a stacked panel gets; a panel that would get fewer
+    /// disappears from the bottom until there is room again.
+    pub min_rows: u16,
 }
 
 impl Default for PanelSettings {
@@ -204,6 +210,8 @@ impl Default for PanelSettings {
             git_status: true,
             icons: true,
             hide_ds_store: false,
+            stacked: false,
+            min_rows: 6,
         }
     }
 }
@@ -264,7 +272,7 @@ impl<'de> Deserialize<'de> for StartupPlace {
 }
 
 /// What the panels show at startup, and where they go when a place cannot
-/// be reached (ADR 0071).
+/// be reached.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartupSettings {
@@ -549,7 +557,7 @@ impl Connection {
 pub struct Config {
     /// Which shortcut model the file was written for: absent is the first one
     /// (every chord of a command in `keys`, function keys too), 2 splits
-    /// them into `keys` (shortcuts), `fkeys` and `labels` (ADR 0059).
+    /// them into `keys` (shortcuts), `fkeys` and `labels`.
     /// Written whenever one of the three is not empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortcut_model: Option<u32>,

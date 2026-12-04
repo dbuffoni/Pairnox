@@ -9,7 +9,7 @@
 //! user, so the system's viewer (Seahorse, Keychain Access, Credential
 //! Manager) shows and removes it. The password never travels on a command
 //! line: `secret-tool` and `security -i` read it from their standard input,
-//! the Windows API takes it in memory. See ADR 0051.
+//! the Windows API takes it in memory.
 //!
 //! Without the store (no `secret-tool`, no Secret Service on the bus, a
 //! refused keychain) nothing is found and nothing can be saved; callers fall

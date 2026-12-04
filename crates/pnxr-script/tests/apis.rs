@@ -1,4 +1,4 @@
-//! Functions that plugins provide (ADR 0070), end to end: a plugin calls a
+//! Functions that plugins provide, end to end: a plugin calls a
 //! function of another plugin, on Rhai and on WASM, with the permissions,
 //! versions and limits the spec promises.
 

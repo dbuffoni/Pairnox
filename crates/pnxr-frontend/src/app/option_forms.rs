@@ -1,4 +1,4 @@
-//! Export listing and Import settings: one form each (SC-256).
+//! Export listing and Import settings: one form each.
 
 use pnxr_config::{ExportBundle, ImportMode};
 

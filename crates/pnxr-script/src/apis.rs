@@ -1,4 +1,4 @@
-//! Functions that plugins provide to scripts and to other plugins (ADR 0070).
+//! Functions that plugins provide to scripts and to other plugins.
 //!
 //! A plugin lists them in `apis` of its manifest. A script calls one with
 //! `call_api("namespace.name", [args])`; [`PluginApis`] finds the installed

@@ -258,7 +258,7 @@ pub enum AiAnswer {
     Script(AiScript),
 }
 
-/// What `pnxr ai new --draft` prints (SC-258).
+/// What `pnxr ai new --draft` prints.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct AiScript {
     /// The file name of the script.

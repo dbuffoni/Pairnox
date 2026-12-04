@@ -79,3 +79,4 @@ Template:
 | 0070 | [Functions that plugins provide](0070-functions-that-plugins-provide.md) | Accepted |
 | 0071 | [Startup places and fallback](0071-startup-places-and-fallback.md) | Accepted |
 | 0072 | [Plugins live in their own repository](0072-plugins-live-in-their-own-repository.md) | Accepted |
+| 0073 | [Several panels per side, as tabs or stacked](0073-several-panels-per-side.md) | Accepted |

@@ -2,7 +2,7 @@
 //! folder and listing the disks. The interface holds a `dyn HostTools`;
 //! [`SystemHost`] starts the real programs (the code of `terminal`, `git` and
 //! `disks`) and [`FakeHost`] starts nothing and answers from memory, so tests
-//! run without spawning a process (ADR 0061).
+//! run without spawning a process.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

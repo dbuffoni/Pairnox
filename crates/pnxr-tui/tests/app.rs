@@ -124,7 +124,11 @@ impl Harness {
     }
 
     fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(110, 32)).unwrap();
+        self.screen_sized(110, 32)
+    }
+
+    fn screen_sized(&mut self, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| draw(frame, &mut self.app)).unwrap();
         let buffer = terminal.backend().buffer();
         let mut text = String::new();
@@ -1799,7 +1803,7 @@ fn plugin_dialog_hint(h: &mut Harness, name: &str) {
 }
 
 /// The dialogs of a script are the program's own: each waits for its answer,
-/// and closing one cancels it (ADR 0068).
+/// and closing one cancels it.
 #[cfg(feature = "scripting")]
 #[tokio::test]
 async fn a_plugin_asks_for_dialogs_and_gets_the_answers() {
@@ -2237,9 +2241,9 @@ async fn the_command_list_explains_the_highlighted_command() {
     }
     h.key("F1");
     let screen = h.screen();
-    assert!(screen.contains("Swaps the two panels"), "{screen}");
+    assert!(screen.contains("Swaps the active panel of each side"), "{screen}");
     h.key("Esc");
-    assert!(!h.screen().contains("Swaps the two panels"));
+    assert!(!h.screen().contains("Swaps the active panel of each side"));
     assert!(matches!(h.app.overlay(), Some(Overlay::Commands(_))), "still the list");
 }
 
@@ -4062,7 +4066,7 @@ async fn the_new_connection_form_starts_empty_with_an_example() {
 }
 
 /// The login question saves through the `SecretStore` of the context, so a fake
-/// store is enough: no keyring, no `secret-tool` (ADR 0061).
+/// store is enough: no keyring, no `secret-tool`.
 #[tokio::test]
 async fn a_login_is_saved_in_the_secret_store_of_the_context() {
     use std::sync::Arc;
@@ -4290,7 +4294,6 @@ async fn install_asks_before_it_starts_and_shift_tab_goes_back() {
 
 /// The install runs through the `Remotes` of the context: with a fake, no SSH
 /// is started and the whole flow (question, yes, log, save) can be driven
-/// (ADR 0061).
 #[tokio::test]
 async fn the_install_runs_through_the_remotes_of_the_context() {
     use std::sync::Arc;
@@ -4317,7 +4320,7 @@ async fn the_install_runs_through_the_remotes_of_the_context() {
 }
 
 /// Terminals, Git and disks go through `HostTools`: with the fake, no process
-/// is started (ADR 0061).
+/// is started.
 #[tokio::test]
 async fn terminal_git_and_disks_go_through_the_host_port() {
     use pnxr_frontend::disks::DiskRow;
@@ -4392,7 +4395,7 @@ async fn the_transfer_queue_lists_the_newest_first() {
     assert!(ids.len() >= 2 && ids[0] > ids[1], "{ids:?}");
 }
 
-// ---- parallelism, help and generated files (ADR 0044)
+// ---- parallelism, help and generated files
 
 /// The characters of a test buffer as lines of text.
 fn text_of(buffer: &ratatui::buffer::Buffer) -> String {
@@ -5246,7 +5249,7 @@ async fn ctrl_a_in_multi_rename_asks_the_ai_for_the_template() {
     assert!(h.screen().contains("Refine"), "{}", h.screen());
 }
 
-/// The Scripts dialog (SC-258): a script is created on a form, found in the
+/// The Scripts dialog: a script is created on a form, found in the
 /// command list by its title, renamed without losing its keys, and removed
 /// to `.removed` with them.
 #[tokio::test]
@@ -5318,7 +5321,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
 }
 
 /// A plugin with an `events` handler starts by itself when a folder shown in
-/// a panel changes, once the user allowed it (ADR 0068).
+/// a panel changes, once the user allowed it.
 #[cfg(feature = "scripting")]
 #[tokio::test]
 async fn a_plugin_handler_runs_when_the_folder_changes() {
@@ -5360,4 +5363,160 @@ async fn a_plugin_handler_runs_when_the_folder_changes() {
     let written = || fs::read_to_string(&flag).is_ok_and(|t| !t.is_empty());
     h.settle_until(|_| written()).await;
     assert_eq!(fs::read_to_string(&flag).unwrap(), "folder-changed");
+}
+
+/// How many panels the screen shows: the titles of the form ` [Local] /path `.
+fn shown_panels(screen: &str) -> usize {
+    screen.matches("[Local]").count()
+}
+
+#[tokio::test]
+async fn stacked_panels_show_as_many_as_fit_and_the_rest_disappear_from_the_bottom() {
+    let mut h = Harness::new().await;
+    for _ in 0..3 {
+        h.key("Ctrl+T");
+    }
+    h.settle().await;
+    assert_eq!(h.app.workspace().side(SideId::Left).tabs().len(), 4);
+    // As tabs: one panel per side.
+    assert_eq!(shown_panels(&h.screen()), 2);
+    h.key("Ctrl+Shift+S");
+    assert!(h.status().contains("stacked"), "{}", h.status());
+    // 32 rows: 30 for the panels, 6 each, five would fit: all four of the
+    // left side and the right one are shown.
+    let tall = h.screen_sized(110, 32);
+    assert_eq!(shown_panels(&tall), 5, "{tall}");
+    assert!(tall.contains("4/4"), "the place of each panel: {tall}");
+    // Fewer rows: the panels of the bottom go, the one in front stays.
+    let short = h.screen_sized(110, 20);
+    assert_eq!(
+        shown_panels(&short),
+        4,
+        "three on the left (18 rows) and one on the right: {short}"
+    );
+    assert!(short.contains("▲1"), "one hidden above, the focus is on the last one: {short}");
+    // And they come back when there is room.
+    assert_eq!(shown_panels(&h.screen_sized(110, 32)), 5);
+    // Back to tabs.
+    h.key("Ctrl+Shift+S");
+    assert_eq!(shown_panels(&h.screen()), 2);
+}
+
+#[tokio::test]
+async fn the_keys_of_tabs_move_between_stacked_panels() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+T");
+    h.key("Ctrl+Shift+S");
+    assert_eq!(h.app.workspace().side(SideId::Left).active_tab(), 1);
+    h.key("Ctrl+Shift+Tab");
+    assert_eq!(h.app.workspace().side(SideId::Left).active_tab(), 0);
+    h.key("Ctrl+Tab");
+    assert_eq!(h.app.workspace().side(SideId::Left).active_tab(), 1);
+    h.key("Ctrl+W");
+    assert_eq!(h.app.workspace().side(SideId::Left).tabs().len(), 1);
+    h.key("Ctrl+W");
+    assert!(h.status().contains("last panel"), "{}", h.status());
+}
+
+#[tokio::test]
+async fn a_click_on_a_stacked_panel_gives_it_the_focus() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+T");
+    h.key("Ctrl+Shift+S");
+    h.key("Ctrl+Shift+Tab");
+    let _ = h.screen();
+    let areas: Vec<_> = h.app.pane_areas.clone();
+    let second = areas
+        .iter()
+        .find(|a| a.side == SideId::Left && a.index == 1)
+        .copied()
+        .expect("the second panel was drawn");
+    h.app.focus_panel(second.side, second.index);
+    assert_eq!(h.app.workspace().side(SideId::Left).active_tab(), 1);
+    assert!(h.app.pane_at(second.x + 2, second.y + 2).is_some_and(|a| a.index == 1));
+}
+
+#[tokio::test]
+async fn copy_can_go_to_any_other_panel_with_ctrl_n() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+T");
+    h.settle().await;
+    h.key("Ctrl+Shift+S");
+    h.focus("a.txt");
+    h.key("F5");
+    let hint = match h.app.overlay() {
+        Some(Overlay::Input(dialog)) => dialog.hint(),
+        _ => panic!("the copy question is open"),
+    };
+    assert!(hint.contains("Ctrl+N: next panel"), "{hint}");
+    let right = h.path("right").display().to_string();
+    let field = |h: &Harness| match h.app.overlay() {
+        Some(Overlay::Input(dialog)) => dialog.field.text().to_owned(),
+        _ => panic!("the copy question is open"),
+    };
+    assert!(field(&h).contains(&right), "the other side first: {}", field(&h));
+    h.key("Ctrl+N");
+    assert!(field(&h).ends_with("left"), "this side's other panel: {}", field(&h));
+    h.key("Ctrl+N");
+    assert!(field(&h).contains(&right), "and round again: {}", field(&h));
+}
+
+#[tokio::test]
+async fn swapping_moves_only_the_active_panels() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+T");
+    h.key("Ctrl+Shift+S");
+    h.key("Ctrl+U");
+    h.settle().await;
+    let left = h.app.workspace().side(SideId::Left);
+    assert_eq!(left.tabs().len(), 2, "the side keeps its panels");
+    assert!(left.panel().location().to_string().ends_with("right"));
+    assert!(left.tabs()[0].location().to_string().ends_with("left"));
+    assert_eq!(h.app.workspace().side(SideId::Right).tabs().len(), 1);
+}
+
+#[tokio::test]
+async fn the_layout_comes_back_at_the_next_start() {
+    let dir = TempDir::new().unwrap();
+    let data = dir.path().join("data");
+    let make = |dir: &std::path::Path| {
+        let paths = AppPaths::in_dir(data.clone());
+        let mut context = AppContext::load_from(paths).unwrap();
+        context.config.general.use_trash = false;
+        let left = VfsPath::from_local(dir.join("a")).unwrap();
+        let right = VfsPath::from_local(dir.join("b")).unwrap();
+        App::new(context, left, right).unwrap()
+    };
+    fs::create_dir_all(dir.path().join("a")).unwrap();
+    fs::create_dir_all(dir.path().join("b")).unwrap();
+    let (mut app, mut events) = make(dir.path());
+    app.perform(Action::NewTab);
+    app.perform(Action::ToggleStacked);
+    while let Ok(event) = events.try_recv() {
+        app.handle_event(event);
+    }
+    drop(app);
+    let (app, _events) = make(dir.path());
+    let left = app.workspace().side(SideId::Left);
+    assert_eq!(left.tabs().len(), 2);
+    assert_eq!(left.mode(), pnxr_panel::SideMode::Stacked);
+    assert_eq!(left.active_tab(), 1);
+    assert_eq!(app.workspace().side(SideId::Right).mode(), pnxr_panel::SideMode::Tabs);
+}
+
+/// *Move panel up* and *Move panel down* move the active panel along its side.
+#[tokio::test]
+async fn panels_move_up_and_down_their_side() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::NewTab);
+    h.settle().await;
+    let active = |h: &Harness| h.app.workspace().side(SideId::Left).active_tab();
+    assert_eq!(active(&h), 1);
+    h.app.perform(Action::PanelDown);
+    assert_eq!(active(&h), 1, "the last panel stays");
+    assert!(h.status().contains("already the last"), "{}", h.status());
+    h.app.perform(Action::PanelUp);
+    assert_eq!(active(&h), 0);
+    h.app.perform(Action::PanelUp);
+    assert!(h.status().contains("already the first"), "{}", h.status());
 }

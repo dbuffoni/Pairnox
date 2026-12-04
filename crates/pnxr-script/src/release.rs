@@ -1,4 +1,4 @@
-//! Installing a plugin from a release zip (ADR 0072): the zip is downloaded
+//! Installing a plugin from a release zip: the zip is downloaded
 //! over https (or read from a file), its sha256 is checked against the one the
 //! catalogue promises, and it is unpacked with care into a temporary folder
 //! of the plugins folder, checked as a plugin, and moved into place in one

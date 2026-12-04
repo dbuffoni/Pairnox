@@ -1,5 +1,5 @@
 //! Search (Ctrl+F2): one form, the AI fills it, saved searches, and the
-//! results list that fills while the search runs (SC-254).
+//! results list that fills while the search runs.
 
 use super::*;
 use crate::dialogs::{FormDialog, FormPurpose};

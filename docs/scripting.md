@@ -3,14 +3,13 @@
 Pairnox runs scripts written in [Rhai](https://rhai.rs) (a small language
 that looks like JavaScript or Rust) and compiled plugins built to WebAssembly
 (WASM): nothing else to install. Both use **one** API, written once in Rust
-(`pnxr-host`, declared in `api/pnxr-api.toml`, ADR 0068), so a script and a
+(`pnxr-host`, declared in `api/pnxr-api.toml`), so a script and a
 plugin see the same functions, locations, providers and copy engine as the
 panels. They work the same on local folders, SFTP, S3, WebDAV, SMB, agents
 and inside archives.
 
 The server build of `pnxr` (for `pnxr agent` and `pnxr serve`) does not include
-scripts. Old TypeScript scripts and plugins (API 1) are not run any more:
-Pairnox tells you once, at first start, which ones it found.
+scripts.
 
 ## Scripts: `pnxr run`
 
@@ -152,7 +151,7 @@ pnxr run --guide > AGENTS.md     # or CLAUDE.md
 ```
 
 ask for the script, and it writes it, runs `pnxr test --json`, reads what
-went wrong or what changed, and fixes it until it passes (ADR 0021).
+went wrong or what changed, and fixes it until it passes.
 
 ## `pnxr ai`: scripts written by Claude
 
@@ -191,11 +190,11 @@ prints the rule as an `pnxr rename` command line with the new names (names
 that already belong to other files are marked; `--json` lists them as
 `conflicts`). It renames nothing. `pnxr ai template "DESCRIPTION" NAMES...`
 writes the readable Multi-rename template (`photo-{counter:3}.{ext lower}`)
-the same way, and is what Ctrl+A in the Multi-rename form runs (ADR 0024).
+the same way, and is what Ctrl+A in the Multi-rename form runs.
 `pnxr ai search "DESCRIPTION" NAMES...` fills the Search form the same way
 (name, text, size, age and the boxes, each checked) and is what Ctrl+A in
 Search runs; with `--json` it prints the form.
 
 A passing test means the script ran without errors on sample files and the
 report shows what it changed; read the script before running it on files
-that matter. Server builds leave `pnxr ai` out (ADR 0022).
+that matter. Server builds leave `pnxr ai` out.

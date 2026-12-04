@@ -2,11 +2,12 @@
 
 A plugin adds commands, panel columns or viewers to Pairnox. It is a
 folder with a `plugin.json` and a main file: a Rhai script or a WebAssembly
-module. This page explains how to
-install plugins, how to write one, and how to publish your own repository of
+module. This page is for people who write plugins; using them is in the
+[plugin manual](manual/plugins.md). It explains how to
+install plugins from the command line, how to write one, and how to publish your own repository of
 plugins. The scripting API itself is in [scripting.md](scripting.md)
 (`pnxr run --types` prints it, `pnxr run --guide` prints a guide for AI
-assistants). The decisions behind it are in ADRs 0068 and 0072. The plugins
+assistants). The plugins
 themselves do not live in the Pairnox repository: they are in
 [pairnox-plugins](https://github.com/dbuffoni/pairnox-plugins), and Pairnox
 works without any of them.
@@ -215,10 +216,9 @@ is what was built from the source.
 - `name`: lowercase letters, digits and dashes; unique among installed plugins.
 - `version`, `description`: shown in the catalogue. `author`, `license`
   (an SPDX name), `homepage`, `min_pnxr` are optional.
-- `api`: the scripting API version the plugin is written for (2: API 1 was
-  TypeScript and is gone). A Pairnox with an older API lists the plugin
+- `api`: the scripting API version the plugin is written for (currently 2). A Pairnox with an older API lists the plugin
   as "requires newer Pairnox". It rises only when a change could break
-  plugins (ADR 0066).
+  plugins.
 - `main`: the script (`main.rhai`, the default) or the module (`plugin.wasm`),
   inside the plugin folder. `sha256` is required for a module.
 - `commands`: each has an `id` (given to the script as `context.command`),
@@ -425,7 +425,7 @@ Tips:
 ## Making a repository of plugins
 
 Any Git repository can be a plugin repository. The recommended shape (the one
-of pairnox-plugins, ADR 0072) is a Cargo workspace with one folder per plugin
+of pairnox-plugins) is a Cargo workspace with one folder per plugin
 and a catalogue:
 
 ```

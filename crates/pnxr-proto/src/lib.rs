@@ -7,8 +7,6 @@
 //! * [`convert`]: [`pnxr_vfs::Entry`], times and errors to and from the wire.
 //! * [`transport`]: running the protocol over any byte stream, such as the
 //!   standard input/output of `ssh host pnxr agent --stdio`.
-//!
-//! See ADR 0008 for why the agent speaks gRPC over a single stream.
 
 pub mod convert;
 pub mod transport;

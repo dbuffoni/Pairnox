@@ -1,4 +1,4 @@
-//! The readable multi-rename template (SC-257): the whole new name in one
+//! The readable multi-rename template: the whole new name in one
 //! line, with named placeholders in braces.
 //!
 //! | Placeholder        | Meaning                                         |

@@ -31,7 +31,7 @@ the real window on a demo folder.
 12. [Servers: the agent and `pnxr serve`](#servers-the-agent-and-pnxr-serve)
 13. [The transfer queue](#the-transfer-queue)
 14. [Bookmarks, tabs and history](#bookmarks-tabs-and-history)
-15. [Plugins and scripts](#plugins-and-scripts)
+15. [Plugins and scripts](#plugins-and-scripts) (and the [plugin manual](plugins.md))
 16. [Assistants: `pnxr mcp`](#assistants-pnxr-mcp)
 17. [The command line](#the-command-line)
 18. [Settings](#settings)
@@ -579,9 +579,7 @@ delete them together.
 ### Saved searches
 
 Saved searches live in the Search form (**Ctrl+O**) and are kept in your
-settings file (`[[searches]]`). They are no longer rows of the command list;
-the commands "Saved searches" and "Save the last search" are gone, and a key
-given to them now opens Search.
+settings file (`[[searches]]`). They are not rows of the command list: Search opens them.
 
 ### Comparing by content
 
@@ -785,8 +783,7 @@ There is nothing to set: SFTP and agent connections use the `ssh` of your
 system, which finds keys the way it does in a terminal (`~/.ssh/config`, the
 default key files, the SSH agent). For a `.pem` file, add it to
 `~/.ssh/config` (`IdentityFile ~/.ssh/aws-web.pem`) or load it with
-`ssh-add`. A connection no longer asks for a key file (older versions did);
-an `identity_file` left in an old settings file is read and ignored.
+`ssh-add`.
 
 ## Servers: the agent and `pnxr serve`
 
@@ -941,7 +938,23 @@ starts. `pnxr desktop remove` takes it away. From the AppImage:
   targets = ["sftp://me@web01/var/www", "sftp://me@web02/var/www"]
   ```
 - **Ctrl+T** opens a tab, **Ctrl+W** closes it, **Ctrl+Tab** and
-  **Ctrl+Shift+Tab** move between tabs. Each panel has its own tabs.
+  **Ctrl+Shift+Tab** move between tabs. Each side has its own tabs.
+- **Ctrl+Shift+S** shows the panels of this side **stacked**, one below the
+  other, instead of as tabs, and back. They are the same panels with the same
+  keys: Ctrl+T opens one below the current, Ctrl+W closes it, Ctrl+Tab and
+  Ctrl+Shift+Tab move the focus down and up. Each side remembers its own way
+  (*Settings > Panels > Stacked panels instead of tabs* sets the way a side
+  starts). No panel gets fewer rows than *Fewest rows of a stacked panel*
+  (6): the ones that do not fit disappear from the bottom, also while you
+  resize the window, and come back when there is room; the one you are on is
+  always shown. The title of a side that hides panels says so (`▲1 2/5 ▼2`).
+  A click on a panel that is not in focus gives it the focus.
+  Copy and move still go to the active panel of the other side, which is marked
+  with `→` while panels are stacked; **Ctrl+N** in the question picks another
+  panel as the destination. **Ctrl+U** swaps the two active panels only. The
+  commands *Go to panel 1…9*, *Move panel up* and *Move panel down* are in the command list (F9) and have no key until you give them one (Ctrl+K in the list); the last two move the active panel one place along its side, among the tabs as well as when stacked.
+  The way each side shows its panels, which one is active and the places of the
+  other panels come back at the next start.
 - **Ctrl+O** and **Ctrl+Y** go back and forward in the folders visited.
 
 ![Bookmarks](images/bookmarks.png)
@@ -952,7 +965,8 @@ By default both panels open on the folder Pairnox was started from. In the
 settings (**Ctrl+,**, section *Startup*) each panel can start on its **last
 location** (the folder it showed when you closed Pairnox, kept in the data
 folder) or on one of your **bookmarks**; a place given on the command line
-always wins. Only the visible tab of each side is remembered.
+always wins. The first panel of a side starts here; the other tabs or stacked panels and the
+way each side shows them are kept apart (`layout.json`) and come back too.
 
 When a place cannot be reached, the panel does not stay empty:
 
@@ -986,13 +1000,12 @@ Pairnox runs scripts written in Rhai and plugins that are Rhai or compiled to
 WebAssembly (WASM), all with the same API to list, read, write, copy, move,
 fetch and ask the user, on any location. They run in a sandbox: scripts and
 plugins can only touch the paths and use the permissions they were given.
-TypeScript scripts and plugins of earlier versions are not run any more;
-Pairnox says so once at the first start. See [scripting.md](../scripting.md).
+See [scripting.md](../scripting.md).
 
 - `pnxr run script.rhai` runs a script from the command line, with
   `--allow-read` and `--allow-write` for the paths it may use.
-- Installing, writing and publishing plugins, repositories included, is in
-  [plugins.md](../plugins.md). In short: `pnxr plugin available`, `pnxr plugin
+- Using plugins is in the [plugin manual](plugins.md); writing and publishing
+  them, repositories included, is in [plugins.md](../plugins.md). In short: `pnxr plugin available`, `pnxr plugin
   install NAME`, `pnxr plugin repo add URL`.
 - Plugins are folders with a `plugin.json` that names their commands and the
   permissions they need (for example `$SELECTION` or `$OTHER`). Install one
@@ -1268,10 +1281,11 @@ on the settings screen (Ctrl+,).
 | Ctrl+Shift+D | Bookmark this folder |
 | Ctrl+Shift+B | Bookmark this folder with the other panel's |
 | Ctrl+T, Ctrl+W | New tab, close tab |
-| Ctrl+Tab, Ctrl+PageDown | Next tab |
-| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
+| Ctrl+Tab, Ctrl+PageDown | Next tab (or the panel below, when stacked) |
+| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab (or the panel above) |
+| Ctrl+Shift+S | Panels of this side as tabs or stacked |
 | Ctrl+↑ | Open this folder in the other panel |
-| Ctrl+↓, Ctrl+U | Swap panels |
+| Ctrl+↓, Ctrl+U | Swap the two active panels |
 | Ctrl+B | Basket |
 | Ctrl+←, Ctrl+→ | Open the folder under the cursor in the left / right panel |
 

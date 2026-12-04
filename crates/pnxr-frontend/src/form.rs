@@ -1,4 +1,4 @@
-//! The shared form dialog (SC-252): several controls visible at once, keyboard
+//! The shared form dialog: several controls visible at once, keyboard
 //! first, the same for the terminal and the window.
 //!
 //! Controls: text field, option (short list), checkbox, password, read-only

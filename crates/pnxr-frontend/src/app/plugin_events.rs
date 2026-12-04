@@ -1,4 +1,4 @@
-//! Plugins that start by themselves (ADR 0068): a handler runs when a folder
+//! Plugins that start by themselves: a handler runs when a folder
 //! shown in a panel changes.
 //!
 //! Local folders are watched (the system tells), remote ones are looked at

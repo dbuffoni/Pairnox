@@ -1,4 +1,4 @@
-//! The user's scripts as the Scripts dialog sees them (SC-258): one `.rhai`
+//! The user's scripts as the Scripts dialog sees them: one `.rhai`
 //! file each in the scripts folder, described by a header comment.
 //!
 //! ```text

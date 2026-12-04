@@ -14,6 +14,12 @@ Rectangle {
     // Rows that fit in the listing; the window reports it to the application.
     readonly property int visibleRows: Math.max(1, Math.floor(list.height / theme.rowHeight))
     readonly property var theme: ApplicationWindow.window
+    // What is around the rows (drive line, titles, footer); the stacked sides
+    // use it to tell how many rows a panel can show.
+    readonly property real chrome: height - list.height
+    // A panel of a stacked side that its side does not keep in front: a
+    // click gives it the focus and does nothing else.
+    readonly property bool behind: view !== null && !view.front
 
     color: palette.base
     border.width: view && view.active ? 2 : 1
@@ -91,6 +97,16 @@ Rectangle {
 
     // Files dropped here, from the other panel or from another program, are
     // offered for copying into this folder.
+    TapHandler {
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        onTapped: {
+            if (panel.behind) {
+                panel.theme.app.focus_pane(panel.side, panel.view.index)
+                panel.theme.focusKeys()
+            }
+        }
+    }
+
     DropArea {
         anchors.fill: parent
         onDropped: (drop) => {
@@ -159,9 +175,16 @@ Rectangle {
             }
             Label {
                 Layout.fillWidth: true
-                text: panel.view ? panel.view.title : ""
+                // A copy goes to the panel marked with an arrow.
+                text: panel.view ? (panel.view.marked ? "\u2192 " : "") + panel.view.title : ""
                 elide: Text.ElideMiddle
                 font.bold: true
+            }
+            // Where a stacked panel stands: `\u25b21 2/5 \u25bc2`.
+            Label {
+                visible: panel.view !== null && panel.view.place !== ""
+                text: panel.view ? panel.view.place : ""
+                color: panel.view && panel.view.active ? panel.theme.accent : panel.theme.dim
             }
             Label {
                 visible: panel.view !== null && panel.view.branch !== ""
@@ -261,8 +284,11 @@ Rectangle {
                 url: "" })
 
             WheelHandler {
-                onWheel: (event) => panel.theme.app.scroll_rows(panel.side,
-                                                                event.angleDelta.y > 0 ? -3 : 3)
+                onWheel: (event) => {
+                    if (panel.behind)
+                        panel.theme.app.focus_pane(panel.side, panel.view.index)
+                    panel.theme.app.scroll_rows(panel.side, event.angleDelta.y > 0 ? -3 : 3)
+                }
             }
 
             Column {
@@ -299,10 +325,15 @@ Rectangle {
                         }
                         TapHandler {
                             onTapped: {
-                                panel.theme.app.click_row(panel.side, index)
+                                if (panel.behind)
+                                    panel.theme.app.focus_pane(panel.side, panel.view.index)
+                                else
+                                    panel.theme.app.click_row(panel.side, index)
                                 panel.theme.focusKeys()
                             }
                             onDoubleTapped: {
+                                if (panel.behind)
+                                    return
                                 panel.theme.app.click_row(panel.side, index)
                                 panel.theme.app.perform("nav.open")
                                 panel.theme.focusKeys()

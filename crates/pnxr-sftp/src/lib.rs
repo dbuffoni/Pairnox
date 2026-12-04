@@ -3,7 +3,7 @@
 //! The `sftp://[user@]host[:port]/path` provider. The SFTP protocol is
 //! spoken by `russh-sftp` over the standard streams of
 //! `ssh -s host sftp`, so the user's OpenSSH setup (config, keys, agent,
-//! known hosts, jump hosts) applies unchanged; see ADR 0009.
+//! known hosts, jump hosts) applies unchanged.
 //!
 //! Paths are absolute on the server; `sftp://host/~/notes` starts in the
 //! login folder.

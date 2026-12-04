@@ -962,7 +962,7 @@ impl Host {
     }
 
     /// `show_results`: hands a list of results to the interface (one line
-    /// the window or the terminal turns into a list, ADR 0062).
+    /// the window or the terminal turns into a list).
     pub fn show_results(&self, results: &serde_json::Value) -> Result<(), HostError> {
         if !results.is_object() {
             return Err(HostError::new("InvalidArgument", "results must be a map"));

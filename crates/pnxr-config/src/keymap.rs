@@ -73,7 +73,7 @@ macro_rules! actions {
             }
 
             /// A name of at most 8 characters for a function-key button of
-            /// the bottom bar (ADR 0055).
+            /// the bottom bar.
             pub fn short(self) -> &'static str {
                 match self { $( Action::$variant => $short, )* }
             }
@@ -140,6 +140,18 @@ actions! {
     CloseTab      = "nav.close-tab",        Navigate, false, "Close tab",             "CloseTab", ["Ctrl+W"];
     NextTab       = "nav.next-tab",         Navigate, false, "Next tab",              "NextTab", ["Ctrl+Tab", "Ctrl+PageDown"];
     PrevTab       = "nav.prev-tab",         Navigate, false, "Previous tab",          "PrevTab", ["Ctrl+Shift+Tab", "Ctrl+PageUp"];
+    ToggleStacked = "nav.toggle-stacked",   Navigate, false, "Tabs or stacked panels", "Stacked", ["Ctrl+Shift+S"];
+    PanelUp       = "nav.move-panel-up",    Navigate, false, "Move panel up",         "PanUp", [];
+    PanelDown     = "nav.move-panel-down",  Navigate, false, "Move panel down",       "PanDown", [];
+    Panel1        = "nav.panel-1",         Navigate, false, "Go to panel 1",        "Panel1", [];
+    Panel2        = "nav.panel-2",         Navigate, false, "Go to panel 2",        "Panel2", [];
+    Panel3        = "nav.panel-3",         Navigate, false, "Go to panel 3",        "Panel3", [];
+    Panel4        = "nav.panel-4",         Navigate, false, "Go to panel 4",        "Panel4", [];
+    Panel5        = "nav.panel-5",         Navigate, false, "Go to panel 5",        "Panel5", [];
+    Panel6        = "nav.panel-6",         Navigate, false, "Go to panel 6",        "Panel6", [];
+    Panel7        = "nav.panel-7",         Navigate, false, "Go to panel 7",        "Panel7", [];
+    Panel8        = "nav.panel-8",         Navigate, false, "Go to panel 8",        "Panel8", [];
+    Panel9        = "nav.panel-9",         Navigate, false, "Go to panel 9",        "Panel9", [];
     SamePath      = "nav.same-path",        Navigate, false, "Open this folder in other panel", "SamePath", ["Ctrl+Up"];
     OpenInLeft    = "nav.open-in-left",     Navigate, false, "Open folder in left panel", "ToLeft", ["Ctrl+Left"];
     OpenInRight   = "nav.open-in-right",    Navigate, false, "Open folder in right panel", "ToRight", ["Ctrl+Right"];
@@ -303,10 +315,52 @@ impl Action {
             Action::AddBookmarkTarget => {
                 "Bookmarks this folder together with the other panel's folder: opening it later opens both."
             }
-            Action::NewTab => "Opens a new tab in the active panel.",
-            Action::CloseTab => "Closes the current tab of the active panel.",
-            Action::NextTab => "Goes to the next tab of the active panel.",
-            Action::PrevTab => "Goes to the previous tab of the active panel.",
+            Action::ToggleStacked => {
+                "Shows the panels of this side one below the other, or as tabs again. Each side remembers its own way. Stacked panels get at least the number of rows set in Settings; the ones that do not fit disappear from the bottom until there is room."
+            }
+            Action::PanelUp => {
+                "Moves the active panel one place up in its side (to the left among the tabs). It stays the active one. Has no key by default."
+            }
+            Action::PanelDown => {
+                "Moves the active panel one place down in its side (to the right among the tabs). It stays the active one. Has no key by default."
+            }
+            Action::Panel1 => {
+                "Goes to panel 1 of this side: tab 1, or the stacked panel in that position."
+            }
+            Action::Panel2 => {
+                "Goes to panel 2 of this side: tab 2, or the stacked panel in that position."
+            }
+            Action::Panel3 => {
+                "Goes to panel 3 of this side: tab 3, or the stacked panel in that position."
+            }
+            Action::Panel4 => {
+                "Goes to panel 4 of this side: tab 4, or the stacked panel in that position."
+            }
+            Action::Panel5 => {
+                "Goes to panel 5 of this side: tab 5, or the stacked panel in that position."
+            }
+            Action::Panel6 => {
+                "Goes to panel 6 of this side: tab 6, or the stacked panel in that position."
+            }
+            Action::Panel7 => {
+                "Goes to panel 7 of this side: tab 7, or the stacked panel in that position."
+            }
+            Action::Panel8 => {
+                "Goes to panel 8 of this side: tab 8, or the stacked panel in that position."
+            }
+            Action::Panel9 => {
+                "Goes to panel 9 of this side: tab 9, or the stacked panel in that position."
+            }
+            Action::NewTab => {
+                "Opens a new tab, or a new stacked panel, after the current one on this side."
+            }
+            Action::CloseTab => {
+                "Closes the current tab or stacked panel; the last one of a side stays."
+            }
+            Action::NextTab => "Goes to the next tab, or to the panel below when they are stacked.",
+            Action::PrevTab => {
+                "Goes to the previous tab, or to the panel above when they are stacked."
+            }
             Action::SamePath => {
                 "Shows this folder (or the one under the cursor) in the other panel."
             }
@@ -316,7 +370,7 @@ impl Action {
                 "Opens the basket: the items collected from several folders. From there you can copy, move, delete, pack or rename them together."
             }
             Action::SwapPanels => {
-                "Swaps the two panels. With the quick view open, the file panel and the quick view trade places."
+                "Swaps the active panel of each side; the other panels stay where they are. With the quick view open, the file panel and the quick view trade places."
             }
             Action::Refresh => "Reads the folders of both panels again.",
             Action::ToggleHidden => "Shows or hides hidden files.",
@@ -413,7 +467,7 @@ impl Action {
 impl Action {
     /// Finds an action by its [`id`](Self::id).
     pub fn from_id(id: &str) -> Option<Action> {
-        // Renamed when the connection list became the drive list (ADR 0019).
+        // Renamed when the connection list became the drive list.
         let id = match id {
             "tools.connect" => "nav.drives",
             "nav.jump" => "nav.bookmarks",
@@ -605,7 +659,7 @@ pub fn is_extra_command(id: &str) -> bool {
     EXTRA_PREFIXES.iter().any(|prefix| id.starts_with(prefix))
 }
 
-/// The shortcut model written by this version (ADR 0059): standard shortcuts
+/// The shortcut model written by this version: standard shortcuts
 /// in `keys`, one function key per command in `fkeys`, short names in `labels`.
 pub const SHORTCUT_MODEL: u32 = 2;
 
@@ -655,7 +709,7 @@ const RETIRED: &[&str] = &[
     "files.ai-rename",
     "tools.saved-searches",
     "tools.save-search",
-    // These two became plugins (ADR 0060). The app does not know any plugin,
+    // These two became plugins. The app does not know any plugin,
     // so a key given to the old command is dropped without a warning; the
     // plugin brings its own default keys in its manifest.
     "tools.similar-images",

@@ -1,6 +1,6 @@
 //! # pnxr-sdk
 //!
-//! Write a Pairnox plugin in Rust (ADR 0068):
+//! Write a Pairnox plugin in Rust:
 //!
 //! ```ignore
 //! use pnxr_sdk::{Request, Result, fs, print};

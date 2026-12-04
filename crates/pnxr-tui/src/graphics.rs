@@ -1,4 +1,4 @@
-//! Pictures in the terminal (SC-38): the best way the terminal has to show a
+//! Pictures in the terminal: the best way the terminal has to show a
 //! picture. Terminals with graphics (kitty, iTerm2, sixel) get the real
 //! pixels; the others get block characters, two pixels per cell, or
 //! sextants, six, with the picture scaled by a good filter.

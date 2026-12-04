@@ -23,6 +23,9 @@ use crate::viewer::Viewer;
 pub struct Screen {
     /// Left and right panel (or quick view).
     pub panels: [PanelView; 2],
+    /// The panels of a side that shows them stacked; `None` for a
+    /// side that shows its panels as tabs, or one panel.
+    pub stacks: [Option<StackView>; 2],
     /// The status line: a message, or details of the entry under the cursor.
     pub status: StatusView,
     /// Progress of running transfers (`2 jobs 40%`), empty when idle.
@@ -43,6 +46,18 @@ pub struct Screen {
     /// The outlines of the icons the rows refer to (empty when icons are
     /// off); the terminal ignores them.
     pub icons: Vec<IconShape>,
+}
+
+/// The stacked panels of one side that are shown now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StackView {
+    /// The panels shown, from the top.
+    pub panes: Vec<PanelView>,
+    /// The fewest rows of a panel, from the settings (the window works out
+    /// how many fit).
+    pub min_rows: u16,
+    /// How many panels the side has.
+    pub total: usize,
 }
 
 /// The outline of an icon on a 16 × 16 grid.
@@ -103,6 +118,15 @@ pub struct PanelView {
     /// paragraph (the window wraps and limits it); empty when the folder has
     /// none.
     pub folder_text: Vec<RichLineView>,
+    /// Its place in the list of panels of its side.
+    pub index: usize,
+    /// It is the panel its side keeps in front (the only one that reacts to
+    /// the keys and has the git marks and the plugin columns).
+    pub front: bool,
+    /// A copy goes here by default and several panels are shown.
+    pub marked: bool,
+    /// Where a stacked panel stands (`▲1 2/5 ▼2`), empty otherwise.
+    pub place: String,
 }
 
 /// A tab of a panel.
@@ -523,6 +547,69 @@ impl Screen {
                 panel_view(app, side, rows)
             }
         });
+        let min_rows = app.context().config.panels.min_rows.max(4);
+        let mut stacks: [Option<StackView>; 2] = [None, None];
+        for side in [SideId::Left, SideId::Right] {
+            let quick = side != active && app.quick_view.is_some();
+            let state = app.workspace.side(side);
+            if quick || state.mode() != pnxr_panel::SideMode::Stacked || state.tabs().len() < 2 {
+                continue;
+            }
+            // The window says how many fit and how many rows each has; until
+            // it does, a guess from the rows of a whole panel.
+            let (fit, each) = app.stack_geometry[side_index(side)].unwrap_or_else(|| {
+                let fit = (rows / usize::from(min_rows)).max(1);
+                (fit, (rows / fit).saturating_sub(3).max(2))
+            });
+            let layout =
+                app.workspace.side_mut(side).stack((fit as u16).saturating_mul(min_rows), min_rows);
+            let total = layout.total;
+            let panes = (0..layout.shown())
+                .map(|offset| {
+                    let index = layout.first + offset;
+                    let mut pane = panel_view_at(app, side, index, each);
+                    pane.place = {
+                        let up = if offset == 0 && layout.hidden_above() > 0 {
+                            format!("▲{} ", layout.hidden_above())
+                        } else {
+                            String::new()
+                        };
+                        let down = if offset + 1 == layout.shown() && layout.hidden_below() > 0 {
+                            format!(" ▼{}", layout.hidden_below())
+                        } else {
+                            String::new()
+                        };
+                        format!("{up}{}/{total}{down}", index + 1)
+                    };
+                    pane
+                })
+                .collect();
+            stacks[side_index(side)] = Some(StackView { panes, min_rows, total });
+        }
+        // The default destination of a copy is marked while more than one
+        // panel is shown anywhere.
+        let crowded = stacks.iter().flatten().any(|stack| stack.panes.len() > 1);
+        if crowded {
+            let other = active.other();
+            let target = app.workspace.side(other).active_tab();
+            if let Some(stack) = &mut stacks[side_index(other)] {
+                for pane in stack.panes.iter_mut().filter(|p| p.index == target) {
+                    pane.marked = true;
+                }
+            }
+            let mut panels = panels;
+            panels[side_index(other)].marked = true;
+            return Self::finish(app, panels, stacks, viewer_rows);
+        }
+        Self::finish(app, panels, stacks, viewer_rows)
+    }
+
+    fn finish(
+        app: &mut App,
+        panels: [PanelView; 2],
+        stacks: [Option<StackView>; 2],
+        viewer_rows: usize,
+    ) -> Screen {
         let status = match app.status() {
             Some(status) => {
                 StatusView { text: status.text.clone(), message: true, error: status.error }
@@ -548,6 +635,7 @@ impl Screen {
         });
         Screen {
             panels,
+            stacks,
             status,
             jobs: jobs_summary(&app.jobs, app).unwrap_or_default(),
             progress: jobs_progress(&app.jobs, app).unwrap_or(-1.0),
@@ -637,16 +725,30 @@ pub fn scroll_offset(offset: usize, cursor: usize, rows: usize, total: usize) ->
 }
 
 fn panel_view(app: &mut App, side: SideId, rows: usize) -> PanelView {
+    let front = app.workspace.side(side).active_tab();
+    panel_view_at(app, side, front, rows)
+}
+
+/// The panel `at` of `side`. Only the one the side keeps in front has the
+/// state the window keeps per side (git, the folder text, the columns of
+/// plugins, the scroll).
+fn panel_view_at(app: &mut App, side: SideId, at: usize, rows: usize) -> PanelView {
     let index = side_index(side);
+    let in_front = at == app.workspace.side(side).active_tab();
     let human = app.context().config.panels.human_sizes;
     let icons = app.context().config.panels.icons;
-    let active = app.workspace.active_side() == side;
+    let active = app.workspace.active_side() == side && in_front;
     let side_state = app.workspace.side(side);
-    let panel = side_state.panel();
+    let panel = &side_state.tabs()[at];
     let cursor = panel.cursor();
     let total = panel.entries().len();
-    let offset = scroll_offset(app.scroll[index], cursor, rows, total);
-    let tabs = if side_state.tabs().len() > 1 {
+    let offset = if in_front {
+        scroll_offset(app.scroll[index], cursor, rows, total)
+    } else {
+        scroll_offset(0, cursor, rows, total)
+    };
+    let stacked = side_state.mode() == pnxr_panel::SideMode::Stacked;
+    let tabs = if side_state.tabs().len() > 1 && !stacked {
         side_state
             .tabs()
             .iter()
@@ -659,8 +761,8 @@ fn panel_view(app: &mut App, side: SideId, rows: usize) -> PanelView {
     } else {
         Vec::new()
     };
-    let git = git_of(app, side);
-    let panel = app.workspace.side(side).panel();
+    let git = if in_front { git_of(app, side) } else { None };
+    let panel = &app.workspace.side(side).tabs()[at];
     let row_views = panel
         .entries()
         .iter()
@@ -669,7 +771,9 @@ fn panel_view(app: &mut App, side: SideId, rows: usize) -> PanelView {
         .take(rows)
         .map(|(i, entry)| {
             let mut view = row_view(panel, entry, i == cursor, human, git.as_deref(), icons);
-            view.cells = app.plugin_cells(side, &entry.name);
+            if in_front {
+                view.cells = app.plugin_cells(side, &entry.name);
+            }
             view
         })
         .collect();
@@ -699,16 +803,28 @@ fn panel_view(app: &mut App, side: SideId, rows: usize) -> PanelView {
         loading: panel.is_loading(),
         quick_view: None,
         headers: column_headers(panel.sort()),
-        plugin_heads: app
-            .plugin_columns(side)
-            .iter()
-            .map(|h| PluginHeadView { title: h.title.clone(), width: h.width })
-            .collect(),
+        plugin_heads: if in_front {
+            app.plugin_columns(side)
+                .iter()
+                .map(|h| PluginHeadView { title: h.title.clone(), width: h.width })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        index: at,
+        front: in_front,
+        marked: false,
+        place: String::new(),
         folder_text: {
             // A run of blank lines counts as one: the window shows little.
             let mut lines: Vec<RichLineView> = Vec::new();
             let mut after_blank = true;
-            for line in folder_text_lines(app, side, FOLDER_TEXT_COLUMNS, 60) {
+            let text = if in_front {
+                folder_text_lines(app, side, FOLDER_TEXT_COLUMNS, 60)
+            } else {
+                Vec::new()
+            };
+            for line in text {
                 let blank = pnxr_preview::rich::line_text(&line).trim().is_empty();
                 if blank && after_blank {
                     continue;
@@ -719,7 +835,9 @@ fn panel_view(app: &mut App, side: SideId, rows: usize) -> PanelView {
             lines
         },
     };
-    app.scroll[index] = offset;
+    if in_front {
+        app.scroll[index] = offset;
+    }
     view
 }
 
@@ -879,6 +997,10 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
         flat: false,
         plugin_heads: Vec::new(),
         folder_text: Vec::new(),
+        index: 0,
+        front: true,
+        marked: false,
+        place: String::new(),
     }
 }
 

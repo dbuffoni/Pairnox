@@ -4,7 +4,6 @@
 //! is already installed and configured on the user's machine, instead of an
 //! SSH library. That way `~/.ssh/config`, keys, the SSH agent, known hosts,
 //! jump hosts and every other option behave exactly as on the command line.
-//! See ADR 0009.
 //!
 //! This crate builds those command lines and starts them with their
 //! standard streams connected, ready to carry a protocol (SFTP or the agent

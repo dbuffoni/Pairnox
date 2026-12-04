@@ -37,6 +37,7 @@ pub mod hints;
 pub mod icons;
 mod input;
 pub mod install;
+pub mod layout;
 pub mod manager;
 pub mod masks;
 pub mod ports;
@@ -56,7 +57,7 @@ pub mod view;
 pub mod viewer;
 
 pub use app::{
-    App, AppEvent, ColumnCells, ColumnHead, External, Hit, PickMode, Status, Target,
+    App, AppEvent, ColumnCells, ColumnHead, External, Hit, PaneArea, PickMode, Status, Target,
     display_location, resolve_location, side_index,
 };
 pub use dialogs::{

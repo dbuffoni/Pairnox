@@ -43,7 +43,7 @@ pub struct AppContext {
     pub remotes: Arc<dyn Remotes>,
 }
 
-/// The plugins that came with the program up to 0.8.10 (ADR 0072). They are
+/// The plugins that came with the program up to 0.8.10. They are
 /// in the catalogue now: whoever has one installed is told once.
 const FORMER_BUNDLED: &[&str] = &["image-duplicates", "random-file", "sort-by-type", "text-tools"];
 

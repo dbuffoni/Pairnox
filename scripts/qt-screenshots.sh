@@ -58,6 +58,7 @@ for theme in dark light; do
     shot plugins $theme $size "F9 p l u g i n s Enter Enter"
     shot scripts-new $theme $size "F9 s c r i p t s Enter Ctrl+N"
     shot select-mask $theme $size "+"
+    shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
     shot properties $theme $size "Down Down Ctrl+E"

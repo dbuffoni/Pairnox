@@ -1,4 +1,4 @@
-//! AI providers (ADR 0063): the services that write scripts and rename rules.
+//! AI providers: the services that write scripts and rename rules.
 //! Anthropic is built in; OpenRouter, OpenAI and any server that speaks the
 //! OpenAI chat API (also local ones: Ollama, LM Studio) are added in Settings
 //! with a name, an address, a model and a key.

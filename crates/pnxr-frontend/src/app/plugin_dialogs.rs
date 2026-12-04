@@ -1,5 +1,5 @@
 //! The dialogs a script or plugin asks for (`alert`, `confirm`, `prompt`,
-//! `pick`, `form`, `progress`, `status`; ADR 0068).
+//! `pick`, `form`, `progress`, `status`).
 //!
 //! The script runs on a thread of its own and waits for the answer. Each
 //! request reaches the interface as [`AppEvent::PluginAsk`] and becomes the

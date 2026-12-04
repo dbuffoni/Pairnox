@@ -1,4 +1,4 @@
-//! The saved masks of the mask form: a manager list (SC-295) of ready-made
+//! The saved masks of the mask form: a manager list of ready-made
 //! masks and the user's own.
 
 use pnxr_config::{SavedMask, SavedTemplate};

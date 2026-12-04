@@ -1,4 +1,4 @@
-//! AI providers (ADR 0063): the list in Settings, the window that edits one,
+//! AI providers: the list in Settings, the window that edits one,
 //! and the question that asks for a key when the provider has none.
 
 use pnxr_config::ai::{self, AiKind, AiProvider, KeySource};

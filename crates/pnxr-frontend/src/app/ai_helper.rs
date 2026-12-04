@@ -1,4 +1,4 @@
-//! The AI helper dialog (SC-253): one small form for every AI use, opened
+//! The AI helper dialog: one small form for every AI use, opened
 //! with Ctrl+A. A free-text request; Generate when the target is empty,
 //! Refine or Clean and generate when it has content. The answer fills the
 //! caller's target (Ctrl+U there undoes it); the dialog applies nothing.

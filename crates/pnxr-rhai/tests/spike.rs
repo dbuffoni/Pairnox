@@ -1,4 +1,4 @@
-//! The scripts of the Rhai spike (ADR 0068): twelve typical requests, as a
+//! The scripts of the Rhai spike: twelve typical requests, as a
 //! model writes them from the guide, run on a fixed folder. They are the
 //! regression suite of the language and the API: if a change to the engine
 //! or the guide breaks what a model would write, one of them fails.

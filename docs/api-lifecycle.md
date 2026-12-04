@@ -1,13 +1,13 @@
 # Lifecycle of the plugin API
 
-The API is declared in [`api/pnxr-api.toml`](../api/pnxr-api.toml) (ADR 0067).
-Plugins say which version they are written for with `"api"` in `plugin.json`
-(1 when missing). Api 1 is the TypeScript API; **api 2** is the Rhai and WASM
-API, released in 0.8.11 and frozen (`api/released/2.toml`). The next change
+The API is declared in [`api/pnxr-api.toml`](../api/pnxr-api.toml)
+Plugins say which version they are written for with `"api"` in `plugin.json`.
+**Api 2** is the Rhai and WASM API, released in 0.8.11 and frozen
+(`api/released/2.toml`). The next change
 that breaks it opens api 3.
 
 What decides whether a plugin runs is not this number but the operations it
-calls (ADR 0072): a plugin of any `api` runs when every operation it uses is in
+calls: a plugin of any `api` runs when every operation it uses is in
 the program with the meaning it had.
 
 ## States of a version
