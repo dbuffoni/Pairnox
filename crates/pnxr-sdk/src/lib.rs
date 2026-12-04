@@ -201,3 +201,14 @@ macro_rules! entry {
 
 #[doc(hidden)]
 pub use abi::{ABI, alloc, entry, free};
+
+#[cfg(test)]
+mod version_tests {
+    /// `pnxr plugin new --rust` writes `pnxr-sdk = "<API>"`: the crate's major
+    /// version must be the API it is written for, or that dependency fails.
+    #[test]
+    fn the_major_version_is_the_api() {
+        let major: u32 = env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap();
+        assert_eq!(major, super::API);
+    }
+}
