@@ -203,6 +203,8 @@ Rectangle {
             visible: bar !== null && bar !== undefined
             Layout.fillWidth: true
             spacing: 8
+            // A narrow panel drops the key names and the word "Show".
+            readonly property bool roomy: panel.width >= 560
             Label {
                 text: "Filter"
                 font.bold: true
@@ -210,6 +212,7 @@ Rectangle {
             Rectangle {
                 id: barField
                 Layout.fillWidth: true
+                Layout.minimumWidth: 60
                 implicitHeight: panel.theme.rowHeight + 4
                 color: palette.window
                 border.width: 1
@@ -260,7 +263,7 @@ Rectangle {
                     id: regexLabel
                     anchors.centerIn: parent
                     text: (filterBar.bar && filterBar.bar.regex ? "☑ " : "☐ ")
-                          + "Regex " + (filterBar.bar ? filterBar.bar.regex_key : "")
+                          + "Regex" + (filterBar.roomy && filterBar.bar ? " " + filterBar.bar.regex_key : "")
                     color: filterBar.bar && filterBar.bar.regex ? palette.highlightedText
                            : panel.theme.buttonInk
                 }
@@ -281,7 +284,8 @@ Rectangle {
                 Label {
                     id: kindsLabel
                     anchors.centerIn: parent
-                    text: "Show: " + (filterBar.bar ? filterBar.bar.kinds + " " + filterBar.bar.kinds_key : "")
+                    text: (filterBar.roomy ? "Show: " : "") + (filterBar.bar ? filterBar.bar.kinds : "")
+                          + (filterBar.roomy && filterBar.bar ? " " + filterBar.bar.kinds_key : "")
                     color: filterBar.bar && filterBar.bar.kinds !== "all" ? palette.highlightedText
                            : panel.theme.buttonInk
                 }
