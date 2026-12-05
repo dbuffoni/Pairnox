@@ -166,7 +166,6 @@ actions! {
     SortExtension = "view.sort-ext",        View, false, "Sort by extension",         "SortExt", ["Ctrl+2"];
     SortModified  = "view.sort-date",       View, false, "Sort by date",              "SortDate", ["Ctrl+3"];
     QuickView     = "view.quick-view",      View, false, "Quick view in other panel", "QuickVw", ["Shift+F3", "Ctrl+Q"];
-    QuickActualSize = "view.quick-actual-size", View, false, "Quick view: keep small pictures small", "Actual", ["Shift+F12"];
     BarRow        = "view.bar-row",         View, false, "Bottom bar: next row (Shift / Ctrl)", "BarRow", ["Ctrl+F"];
     // Tools
     Search        = "tools.search",         Tools, true,  "Search…",                  "Search", ["Ctrl+F2"];
@@ -387,9 +386,6 @@ impl Action {
             }
             Action::QuickView => {
                 "Shows a preview of the file under the cursor in the other panel. Shift+arrows and Shift+PgUp/PgDn scroll it."
-            }
-            Action::QuickActualSize => {
-                "Switches the quick view between stretching a picture smaller than the panel to fill it and showing it at its own size, centred and not blurred. Larger pictures always shrink to fit. The choice is kept (Settings, Viewer)."
             }
             Action::Search => {
                 "Searches files by name and, if you want, by content, in this folder and below, also on remote locations."
@@ -704,6 +700,8 @@ impl Default for Keymap {
 /// Commands that were removed: a settings file that still binds a key to
 /// one is not a mistake, so no warning is made.
 const RETIRED: &[&str] = &[
+    // Now the setting "Quick view: zoom small pictures" (Settings, Viewer).
+    "view.quick-actual-size",
     "view.folder-sizes",
     "app.ai-providers",
     "files.ai-rename",

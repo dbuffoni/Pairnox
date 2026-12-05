@@ -1438,17 +1438,6 @@ impl App {
                     None => Some(None),
                 };
             }
-            Action::QuickActualSize => {
-                let on = !self.context.config.viewer.quick_actual_size;
-                self.context.config.viewer.quick_actual_size = on;
-                if self.save_settings() {
-                    self.set_status(if on {
-                        "Quick view: small pictures keep their own size"
-                    } else {
-                        "Quick view: small pictures fill the panel"
-                    });
-                }
-            }
             Action::Search => self.ask_search(),
             Action::Compare => self.compare(),
             Action::CompareFolders => self.compare_folders(),

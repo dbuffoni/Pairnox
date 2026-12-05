@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 (in progress)
+
+- **Quick view: zoom small pictures** is only a setting (Settings, Viewer, on by default),
+  no longer a second command with Shift+F12 next to *Quick view in other panel*.
+  The saved value is kept; a Shift+F12 binding left in `[keys]` is ignored without a warning.
+
 ## 0.9.1 (in progress)
 
 - **Release with several panels per side** below. The program, About and the artifacts say 0.9.1

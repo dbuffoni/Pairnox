@@ -1363,6 +1363,6 @@ for photo in panel.files().filter(|f| f.ext.to_lower() == "jpg") {
 
 ## Quick view: small pictures
 
-Shift+F12 in the quick view (or Settings, Viewer, *Quick view: keep small
-pictures small*) shows a picture smaller than the panel at its own size,
+The setting *Quick view: zoom small pictures* (Settings, Viewer; it has
+no key) is on by default. Turn it off and the quick view shows a picture smaller than the panel at its own size,
 centred, instead of stretching it. Larger pictures still shrink to fit.
