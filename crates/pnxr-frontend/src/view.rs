@@ -923,16 +923,7 @@ fn row_view(
         git: git_mark(git, &entry.name),
         icon: icon.map(|i| i.shape.id().to_owned()).unwrap_or_default(),
         icon_color: icon.map(|i| i.color.to_owned()).unwrap_or_default(),
-        url: if entry.name == PARENT {
-            String::new()
-        } else {
-            panel
-                .location()
-                .join(&entry.name)
-                .to_local_path()
-                .map(|p| file_url(&p))
-                .unwrap_or_default()
-        },
+        url: drag_urls(panel, entry),
         cells: Vec::new(),
     }
 }
@@ -1195,7 +1186,46 @@ pub fn viewer_view(viewer: &Viewer, rows: usize) -> ViewerView {
 /// A `file://` URL of a local path, as Qt and browsers read it.
 fn file_url(path: &std::path::Path) -> String {
     let text = path.display().to_string().replace('\\', "/");
+    let text = percent_encode_path(&text);
     if text.starts_with('/') { format!("file://{text}") } else { format!("file:///{text}") }
+}
+
+/// Escapes a path for a `file:` URL: everything but letters, digits and
+/// `-._~/:` (spaces, `#`, `%`, non-ASCII) becomes `%XX`, as browsers and
+/// file managers expect.
+fn percent_encode_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/:".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// What dragging `entry` out of the window carries: a `text/uri-list` of
+/// local files (each line ends in CRLF, as the format requires). Dragging a
+/// selected row takes the whole selection; remote and archive entries carry
+/// nothing, since there is no file for another program to read.
+fn drag_urls(panel: &Panel, entry: &Entry) -> String {
+    if entry.name == PARENT {
+        return String::new();
+    }
+    let paths = if panel.is_selected(&entry.name) {
+        panel.targets()
+    } else {
+        vec![panel.location().join(&entry.name)]
+    };
+    let mut list = String::new();
+    for path in paths {
+        if let Some(local) = path.to_local_path() {
+            list.push_str(&file_url(&local));
+            list.push_str("\r\n");
+        }
+    }
+    list
 }
 
 /// The keys that matter in the viewer's current mode.
@@ -1688,5 +1718,12 @@ mod tests {
         assert_eq!(percent(5, 10), Some(50));
         assert_eq!(percent(20, 10), Some(100));
         assert_eq!(percent(1, 0), None);
+    }
+
+    #[test]
+    fn file_urls_are_escaped() {
+        let url = file_url(std::path::Path::new("/home/me/my file #1 è.txt"));
+        assert_eq!(url, "file:///home/me/my%20file%20%231%20%C3%A8.txt");
+        assert_eq!(file_url(std::path::Path::new("/a/b-c_d.txt")), "file:///a/b-c_d.txt");
     }
 }
