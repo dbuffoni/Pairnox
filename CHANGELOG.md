@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2 (in progress)
+
+- **Coming back to the window gives the keyboard back to the application** (Qt), so a dialog
+  in front takes its keys at once, without a click. The terminal version needs nothing: the
+  terminal keeps the keys itself.
+
 ## 0.9.1 (in progress)
 
 - **Release with several panels per side** below. The program, About and the artifacts say 0.9.1
