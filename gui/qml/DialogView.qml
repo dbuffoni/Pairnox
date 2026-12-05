@@ -666,7 +666,7 @@ Item {
                             delegate: RowLayout {
                                 readonly property var ctl: modelData
                                 readonly property bool stretchy: ctl.width === 0 && (ctl.kind === "text"
-                                    || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly")
+                                    || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "prompt" || ctl.kind === "readonly")
                                 Layout.fillWidth: stretchy
                                 spacing: 6
                                 Label {
@@ -756,6 +756,67 @@ Item {
                                         width: 2
                                         height: dialogs.theme.rowHeight
                                         color: palette.text
+                                    }
+                                }
+                                // A request in words: wraps, scrolls, three rows at least.
+                                Rectangle {
+                                    id: promptBox
+                                    visible: ctl.kind === "prompt"
+                                    Layout.fillWidth: true
+                                    implicitHeight: 4 * dialogs.theme.rowHeight + 6
+                                    color: palette.base
+                                    border.color: ctl.error !== "" ? "#d04040"
+                                                 : ctl.focused ? palette.highlight : dialogs.theme.lineColor
+                                    clip: true
+                                    readonly property int cursorUtf16: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
+                                    Flickable {
+                                        id: promptFlick
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        contentWidth: width
+                                        contentHeight: promptText.implicitHeight
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        property int cursorAt: promptBox.cursorUtf16
+                                        onCursorAtChanged: Qt.callLater(follow)
+                                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        // Keeps the cursor in sight.
+                                        function follow() {
+                                            var r = promptText.positionToRectangle(promptBox.cursorUtf16)
+                                            if (r.y < contentY) contentY = r.y
+                                            else if (r.y + r.height > contentY + height) contentY = r.y + r.height - height
+                                        }
+                                        TextEdit {
+                                            id: promptText
+                                            width: promptFlick.width - 12
+                                            x: 1
+                                            text: ctl.text
+                                            readOnly: true
+                                            activeFocusOnPress: false
+                                            selectByMouse: false
+                                            wrapMode: TextEdit.WrapAnywhere
+                                            textFormat: TextEdit.PlainText
+                                            font: dialogs.theme.fixedFont
+                                            color: palette.text
+                                            onTextChanged: Qt.callLater(promptFlick.follow)
+                                            Component.onCompleted: Qt.callLater(promptFlick.follow)
+                                        }
+                                        Rectangle {
+                                            visible: ctl.focused
+                                            readonly property rect at: promptText.positionToRectangle(promptBox.cursorUtf16)
+                                            x: promptText.x + at.x
+                                            y: at.y
+                                            width: 2
+                                            height: dialogs.theme.rowHeight
+                                            color: palette.text
+                                        }
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: (mouse) => {
+                                            var pos = promptText.positionAt(mouse.x - 4, mouse.y - 3 + promptFlick.contentY)
+                                            var chars = Array.from(ctl.text.substring(0, pos)).length
+                                            dialogs.theme.app.form_click(ctl.id, 0, chars)
+                                        }
                                     }
                                 }
                                 // Read-only line.

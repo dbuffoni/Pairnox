@@ -100,7 +100,12 @@ impl App {
             // A field of a form takes it; a list or a button does not.
             Some(Overlay::Form(dialog)) => {
                 dialog.form.controls.get(dialog.form.focus).is_some_and(|c| {
-                    matches!(c.kind, crate::form::Kind::Text | crate::form::Kind::Password)
+                    matches!(
+                        c.kind,
+                        crate::form::Kind::Text
+                            | crate::form::Kind::Password
+                            | crate::form::Kind::Prompt
+                    )
                 })
             }
             _ => false,

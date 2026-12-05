@@ -33,6 +33,9 @@ pub enum Kind {
     ReadOnly,
     /// Several lines (a script).
     Multi,
+    /// A request in words: one text that wraps in a box of several rows and
+    /// scrolls; Enter still submits.
+    Prompt,
     /// Rows to look at (a preview): Up and Down move, Space leaves a row
     /// out.
     List,
@@ -148,6 +151,11 @@ impl Control {
     /// A read-only line.
     pub fn read_only(id: &'static str, label: &str, text: &str) -> Self {
         Control { field: TextField::new(text), ..Control::new(id, label, Kind::ReadOnly) }
+    }
+
+    /// A request in words (wrapping box; Enter submits).
+    pub fn prompt(id: &'static str, label: &str, text: &str) -> Self {
+        Control { field: TextField::new(text), ..Control::new(id, label, Kind::Prompt) }
     }
 
     /// A multi-line text.
@@ -443,7 +451,7 @@ impl Form {
     /// `column` (the first line and column are 0; both are cut to the text).
     pub fn click_text(&mut self, line: usize, column: usize) {
         let Some(c) = self.controls.get_mut(self.focus) else { return };
-        if !matches!(c.kind, Kind::Text | Kind::Password | Kind::Multi) {
+        if !matches!(c.kind, Kind::Text | Kind::Password | Kind::Multi | Kind::Prompt) {
             return;
         }
         let text: Vec<char> = c.field.text().chars().collect();
@@ -604,7 +612,7 @@ impl Form {
                 self.settle();
                 FormEvent::Changed
             }
-            Kind::Text | Kind::Password | Kind::Multi => self.edit(press),
+            Kind::Text | Kind::Password | Kind::Multi | Kind::Prompt => self.edit(press),
             Kind::List => self.list_key(press),
             _ => FormEvent::None,
         }
@@ -689,6 +697,7 @@ impl Form {
             Kind::Check => ("check", String::new(), Vec::new()),
             Kind::ReadOnly => ("readonly", c.field.text().to_owned(), Vec::new()),
             Kind::Multi => ("multi", c.field.text().to_owned(), Vec::new()),
+            Kind::Prompt => ("prompt", c.field.text().to_owned(), Vec::new()),
             Kind::List => ("list", String::new(), Vec::new()),
         };
         let top = c.selected.saturating_sub(LIST_ROWS - 1);
@@ -1001,6 +1010,20 @@ mod tests {
         f.key(&KeyPress::key(Key::Up));
         f.key(&KeyPress::char('X'));
         assert_eq!(f.value("code"), "ab\ncXd\ne");
+        crate::hints::check(&f.hint()).unwrap();
+    }
+
+    #[test]
+    fn a_prompt_takes_long_text_and_enter_submits() {
+        let mut f = Form::new("Ask", "run", vec![Control::prompt("request", "Ask", "")]);
+        for _ in 0..300 {
+            f.key(&KeyPress::char('a'));
+        }
+        assert_eq!(f.value("request").chars().count(), 300);
+        assert_eq!(f.view().rows[0][0].kind, "prompt");
+        assert!(matches!(f.key(&KeyPress::key(Key::Enter)), FormEvent::Submit));
+        f.click_text(0, 5);
+        assert_eq!(f.view().rows[0][0].cursor, 5);
         crate::hints::check(&f.hint()).unwrap();
     }
 
