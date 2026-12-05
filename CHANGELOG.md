@@ -12,6 +12,11 @@
   `github.com/dbuffoni/Pairnox` as the official plugin repository; a saved entry or
   catalogue address with it now means the official `pairnox-plugins`, and a repository
   without `catalog/` or `plugins/` says so and, for the old address, where the plugins went.
+- **Ctrl+Shift+Left / Right / Up open in a new panel.** Like Ctrl+Left / Right / Up
+  (folder under the cursor to the left or right, this folder to the other side), but the
+  folder opens in a new panel (tab) of that side instead of replacing the one there.
+  The commands are *Open folder in a new left / right panel* and *Open this folder in a
+  new panel of the other side*; keys can be changed as for any command.
 
 ## 0.9.1 (in progress)
 

@@ -155,6 +155,9 @@ actions! {
     SamePath      = "nav.same-path",        Navigate, false, "Open this folder in other panel", "SamePath", ["Ctrl+Up"];
     OpenInLeft    = "nav.open-in-left",     Navigate, false, "Open folder in left panel", "ToLeft", ["Ctrl+Left"];
     OpenInRight   = "nav.open-in-right",    Navigate, false, "Open folder in right panel", "ToRight", ["Ctrl+Right"];
+    SamePathNewTab = "nav.same-path-new-tab", Navigate, false, "Open this folder in a new panel of the other side", "SameNew", ["Ctrl+Shift+Up"];
+    OpenInLeftNewTab = "nav.open-in-left-new-tab", Navigate, false, "Open folder in a new left panel", "NewLeft", ["Ctrl+Shift+Left"];
+    OpenInRightNewTab = "nav.open-in-right-new-tab", Navigate, false, "Open folder in a new right panel", "NewRight", ["Ctrl+Shift+Right"];
     FlatView      = "nav.flat-view",        Navigate, false, "Flat (branch) view",    "Flat", ["Ctrl+Shift+F"];
     Basket        = "nav.basket",           Navigate, false, "Basket…",               "Basket", ["Ctrl+B"];
     SwapPanels    = "nav.swap-panels",      Navigate, false, "Swap panels",           "Swap", ["Ctrl+Down", "Ctrl+U"];
@@ -363,6 +366,15 @@ impl Action {
             }
             Action::SamePath => {
                 "Shows this folder (or the one under the cursor) in the other panel."
+            }
+            Action::SamePathNewTab => {
+                "Shows this folder in a new panel (tab) of the other side, like Ctrl+Up but without replacing what is there."
+            }
+            Action::OpenInLeftNewTab => {
+                "Like Ctrl+Left, but the folder under the cursor opens in a new panel (tab) of the left side."
+            }
+            Action::OpenInRightNewTab => {
+                "Like Ctrl+Right, but the folder under the cursor opens in a new panel (tab) of the right side."
             }
             Action::OpenInLeft => "Shows the folder under the cursor in the left panel.",
             Action::OpenInRight => "Shows the folder under the cursor in the right panel.",

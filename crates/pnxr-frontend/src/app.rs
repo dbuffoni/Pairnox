@@ -1404,6 +1404,16 @@ impl App {
                 let request = self.workspace.open_cursor_in(side);
                 self.load(request);
             }
+            Action::SamePathNewTab => {
+                let request = self.workspace.same_location_in_new_tab();
+                self.load(request);
+            }
+            Action::OpenInLeftNewTab | Action::OpenInRightNewTab => {
+                let side =
+                    if action == Action::OpenInLeftNewTab { SideId::Left } else { SideId::Right };
+                let request = self.workspace.open_cursor_in_new_tab(side);
+                self.load(request);
+            }
             Action::SwapPanels => {
                 self.workspace.swap_active();
                 // The quick view stays beside the panel it shows: the focus

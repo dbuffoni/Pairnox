@@ -189,6 +189,17 @@ impl Side {
         request
     }
 
+    /// Opens a new tab on `location`, right after the current one, and
+    /// returns the request to fill it.
+    pub fn new_tab_at(&mut self, location: VfsPath) -> LoadRequest {
+        let current = self.panel();
+        let mut tab = Panel::new(location, current.sort(), current.show_hidden());
+        let request = tab.reload();
+        self.active += 1;
+        self.tabs.insert(self.active, tab);
+        request
+    }
+
     /// Closes the visible tab (never the last one). Returns whether it closed.
     pub fn close_tab(&mut self) -> bool {
         if self.tabs.len() == 1 {
@@ -370,16 +381,36 @@ impl Workspace {
     /// (an archive opens at its root), or the focused panel's own folder
     /// when the cursor is on a file or on `..`.
     pub fn open_cursor_in(&mut self, target: SideId) -> LoadRequest {
+        let path = self.cursor_folder();
+        self.side_mut(target).panel_mut().navigate(path)
+    }
+
+    /// Like [`Workspace::open_cursor_in`], but in a new panel (tab) of
+    /// `target`, which becomes that side's visible one.
+    pub fn open_cursor_in_new_tab(&mut self, target: SideId) -> LoadRequest {
+        let path = self.cursor_folder();
+        self.side_mut(target).new_tab_at(path)
+    }
+
+    /// Shows the focused panel's location in a new panel of the other side.
+    pub fn same_location_in_new_tab(&mut self) -> LoadRequest {
+        let location = self.active().location().clone();
+        let other = self.active_side().other();
+        self.side_mut(other).new_tab_at(location)
+    }
+
+    /// The folder under the cursor (an archive at its root), or the panel's
+    /// own folder when the cursor is on a file or on `..`.
+    fn cursor_folder(&self) -> VfsPath {
         let panel = self.active();
-        let path = panel
+        panel
             .current_entry()
             .filter(|e| e.name != "..")
             .and_then(|e| {
                 let path = panel.location().join(&e.name);
                 if e.is_dir() { Some(path) } else { pnxr_archive::archive_root(&path) }
             })
-            .unwrap_or_else(|| panel.location().clone());
-        self.side_mut(target).panel_mut().navigate(path)
+            .unwrap_or_else(|| panel.location().clone())
     }
 
     /// Shows the focused panel's location in the other panel too.
