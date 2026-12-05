@@ -14,7 +14,8 @@ name: Release
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    # Tag names are case sensitive: a tag made by hand as V0.9.1 must build too.
+    tags: ["v*", "V*"]
   workflow_dispatch:
 
 concurrency:
@@ -217,7 +218,7 @@ jobs:
 
   publish:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     needs: [appimage, agent, cli, installers]
     runs-on: ubuntu-24.04
     permissions:
