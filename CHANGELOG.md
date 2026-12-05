@@ -6,6 +6,10 @@
   no longer a second command with Shift+F12 next to *Quick view in other panel*.
   The saved value is kept; a Shift+F12 binding left in `[keys]` is ignored without a warning.
 
+- **Coming back to the window gives the keyboard back to the application** (Qt), so a dialog
+  in front takes its keys at once, without a click. The terminal version needs nothing: the
+  terminal keeps the keys itself.
+
 ## 0.9.1 (in progress)
 
 - **Release with several panels per side** below. The program, About and the artifacts say 0.9.1
