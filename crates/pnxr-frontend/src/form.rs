@@ -96,6 +96,9 @@ pub struct Control {
     pub width: usize,
     /// Left out of the form for now (a setting that does not apply).
     pub hidden: bool,
+    /// A multi-line text that wraps long lines and where Enter accepts the
+    /// form (a request written in words), not a new line.
+    pub wrap: bool,
     /// What each row of a list stands for (its place among all the items).
     pub ids: Vec<usize>,
     /// The items of a list the user left out (by place among all the items).
@@ -119,6 +122,7 @@ impl Control {
             selected: 0,
             width: 0,
             hidden: false,
+            wrap: false,
             ids: Vec::new(),
             left_out: Vec::new(),
         }
@@ -153,6 +157,12 @@ impl Control {
     /// A multi-line text.
     pub fn multi(id: &'static str, label: &str, text: &str) -> Self {
         Control { field: TextField::new(text), ..Control::new(id, label, Kind::Multi) }
+    }
+
+    /// A text of several lines that wraps at the box's width; Enter accepts
+    /// the form (a request written in words).
+    pub fn wrapped(id: &'static str, label: &str, text: &str) -> Self {
+        Control { wrap: true, ..Control::multi(id, label, text) }
     }
 
     /// A list of rows (the rows come with [`Form::set_rows`]).
@@ -533,7 +543,7 @@ impl Form {
         if self.tabs.len() > 1 {
             extra.push("Ctrl+PgUp/PgDn: tab");
         }
-        let multi = matches!(self.controls.get(self.focus).map(|c| &c.kind), Some(Kind::Multi));
+        let multi = self.controls.get(self.focus).is_some_and(|c| c.kind == Kind::Multi && !c.wrap);
         let verb = if multi { "new line" } else { self.verb.as_str() };
         crate::hints::form(verb, &extra, self.control_hint())
     }
@@ -561,6 +571,7 @@ impl Form {
                 _ => {}
             }
         }
+        let wrap = self.controls.get(self.focus).is_some_and(|c| c.wrap);
         let Some(kind) = self.controls.get(self.focus).map(|c| c.kind.clone()) else {
             return match press.plain() {
                 Some(Key::Esc) => FormEvent::Cancel,
@@ -579,7 +590,7 @@ impl Form {
                 self.move_focus(1);
                 return FormEvent::Changed;
             }
-            Some(Key::Enter) if kind == Kind::Multi => {
+            Some(Key::Enter) if kind == Kind::Multi && !wrap => {
                 return self.edit(&KeyPress::char('\n'));
             }
             Some(Key::Enter) => return FormEvent::Submit,
@@ -650,7 +661,8 @@ impl Form {
     }
 
     fn edit(&mut self, press: &KeyPress) -> FormEvent {
-        let multi = self.controls[self.focus].kind == Kind::Multi;
+        let multi =
+            self.controls[self.focus].kind == Kind::Multi && !self.controls[self.focus].wrap;
         let field = &mut self.controls[self.focus].field;
         if multi && matches!(press.plain(), Some(Key::Up | Key::Down)) {
             move_line(field, press.plain() == Some(Key::Down));
@@ -722,6 +734,7 @@ impl Form {
             focused: i == self.focus,
             error: c.error.clone().unwrap_or_default(),
             width: c.width,
+            wrap: c.wrap,
             lines,
             more_above: top,
             more_below: if c.kind == Kind::List {
@@ -783,6 +796,8 @@ pub struct ControlView {
     pub error: String,
     /// Columns of a text field that does not stretch (0: it stretches).
     pub width: usize,
+    /// A multi-line text that wraps long lines.
+    pub wrap: bool,
     /// The rows of a list that show now.
     pub lines: Vec<LineView>,
     /// Rows of the list above and below the ones shown.

@@ -2,6 +2,9 @@
 
 ## 0.9.2 (in progress)
 
+- **The AI "Ask" box wraps.** The request to the AI was one line that scrolled past the box;
+  it is now a box of several rows (terminal and window) that wraps long text, and Enter still
+  sends it.
 - **Plugins window: the old official address is migrated.** Builds before 0.8.11 used
   `github.com/dbuffoni/Pairnox` as the official plugin repository; a saved entry or
   catalogue address with it now means the official `pairnox-plugins`, and a repository
