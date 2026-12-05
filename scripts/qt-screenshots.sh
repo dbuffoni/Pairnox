@@ -74,6 +74,8 @@ for theme in dark light; do
     cfgdir="$home/cfg"
     # 0.9.2: the zoom of small pictures is a setting only.
     shot settings-zoom $theme $size "Ctrl+, z o o m"
+    # 0.9.2: New text file (name and content).
+    shot new-text-file $theme $size "Ctrl+Shift+N n o t e . t x t Tab h e l l o"
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
