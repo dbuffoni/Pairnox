@@ -393,8 +393,8 @@ impl Field {
             ),
             Wrap => ("Wrap long lines in the viewer.", "Default: no (long lines scroll sideways)."),
             QuickActualSize => (
-                "Quick view: a picture smaller than the panel is shown at its own size, centred, never stretched.",
-                "Default: off (small pictures fill the panel). Larger pictures still shrink to fit. Shift+F12 switches it in the quick view.",
+                "Quick view: a picture smaller than the panel is zoomed to fill it. Off shows it at its own size, centred, not blurred.",
+                "Default: on. Larger pictures always shrink to fit.",
             ),
             TabWidth => ("Spaces a tab stands for in the viewer.", "Between 1 and 16."),
             TerminalImages => (
@@ -464,7 +464,7 @@ impl Field {
             Retries => "Retries after network errors",
             TrashInstant => "Delete at once below this many items (trash)",
             Wrap => "Wrap long lines",
-            QuickActualSize => "Quick view: keep small pictures small",
+            QuickActualSize => "Quick view: zoom small pictures",
             TabWidth => "Spaces per tab",
             HexAbove => "Open as hex above (MiB)",
             TerminalImages => "Pictures in the terminal",
@@ -536,7 +536,7 @@ impl Field {
             Retries => t.retries.to_string(),
             TrashInstant => t.trash_instant_below.to_string(),
             Wrap => on(v.wrap),
-            QuickActualSize => on(v.quick_actual_size),
+            QuickActualSize => on(!v.quick_actual_size),
             TabWidth => v.tab_width.to_string(),
             HexAbove => v.hex_above_mib.to_string(),
             TerminalImages => name_of(&IMAGES, v.terminal_images),
@@ -1159,7 +1159,7 @@ mod tests {
         assert_eq!(screen.current(), Row::Option(Field::FontFamily));
         screen.set_filter("FIXED  font");
         assert_eq!(screen.current(), Row::Option(Field::FixedFontFamily));
-        screen.set_filter("fnot");
+        screen.set_filter("fotn");
         assert_eq!(screen.current(), Row::Option(Field::FontFamily), "a swapped pair of letters");
         screen.set_filter("zzzz");
         assert_eq!(screen.rows, [Row::Header("No setting matches")]);

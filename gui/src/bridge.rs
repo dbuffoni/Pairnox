@@ -233,7 +233,33 @@ impl qobject::Commander {
         let id = id.to_string();
         self.as_mut()
             .rust_mut()
-            .with_app(|app| app.form_click(&id, line.max(0) as usize, column.max(0) as usize));
+            .with_app(|app| app.form_click(&id, line.max(0) as usize, 0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn form_drag(mut self: Pin<&mut Self>, id: &QString, line: i32, column: i32) {
+        let id = id.to_string();
+        self.as_mut()
+            .rust_mut()
+            .with_app(|app| app.form_drag(&id, line.max(0) as usize, 0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn form_word(mut self: Pin<&mut Self>, id: &QString, line: i32, column: i32) {
+        let id = id.to_string();
+        self.as_mut()
+            .rust_mut()
+            .with_app(|app| app.form_word(&id, line.max(0) as usize, 0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn input_drag(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.input_drag(0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn input_word(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.input_word(0, column.max(0) as usize));
         self.refresh();
     }
 
@@ -255,7 +281,34 @@ impl qobject::Commander {
     }
 
     pub(crate) fn input_click(mut self: Pin<&mut Self>, column: i32) {
-        self.as_mut().rust_mut().with_app(|app| app.input_click(column.max(0) as usize));
+        self.as_mut().rust_mut().with_app(|app| app.input_click(0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn filter_click(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.filter_click(0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn filter_drag(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.filter_drag(0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn filter_word(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.filter_word(0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn filter_option(mut self: Pin<&mut Self>, option: i32) {
+        self.as_mut().rust_mut().with_app(|app| {
+            let option = if option == 0 {
+                pnxr_frontend::filter_bar::FilterOption::Regex
+            } else {
+                pnxr_frontend::filter_bar::FilterOption::Kinds
+            };
+            app.filter_option(option)
+        });
         self.refresh();
     }
 

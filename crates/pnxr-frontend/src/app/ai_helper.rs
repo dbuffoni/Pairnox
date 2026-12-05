@@ -82,7 +82,7 @@ impl App {
         if has_content {
             controls.push(Control::option("mode", "Mode", &MODES, 0));
         }
-        controls.push(Control::text("request", "Ask", request));
+        controls.push(Control::wrapped("request", "Ask", request));
         controls.push(Control::read_only("status", "", ""));
         let verb = if has_content { "run" } else { "generate" };
         let mut form = Form::new(title, verb, controls);

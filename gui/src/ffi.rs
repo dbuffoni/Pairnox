@@ -53,9 +53,25 @@ pub mod qobject {
         fn pick(self: Pin<&mut Commander>, what: &QString, index: i32);
 
         /// A click on the control `id` of a form: `line` and `column` are
-        /// characters into its text.
+        /// screen columns into its text (a wide character takes two).
         #[qinvokable]
         fn form_click(self: Pin<&mut Commander>, id: &QString, line: i32, column: i32);
+
+        /// The mouse, button held, over the text control `id` of a form.
+        #[qinvokable]
+        fn form_drag(self: Pin<&mut Commander>, id: &QString, line: i32, column: i32);
+
+        /// A double click on the text control `id` of a form: selects a word.
+        #[qinvokable]
+        fn form_word(self: Pin<&mut Commander>, id: &QString, line: i32, column: i32);
+
+        /// The mouse, button held, over the field of a question.
+        #[qinvokable]
+        fn input_drag(self: Pin<&mut Commander>, column: i32);
+
+        /// A double click in the field of a question: selects a word.
+        #[qinvokable]
+        fn input_word(self: Pin<&mut Commander>, column: i32);
 
         /// A click on an option of a form (`back`: the value before).
         #[qinvokable]
@@ -69,9 +85,25 @@ pub mod qobject {
         #[qinvokable]
         fn form_tab(self: Pin<&mut Commander>, tab: i32);
 
-        /// A click in the field of a question, at character `column`.
+        /// A click in the field of a question, `column` screen columns in.
         #[qinvokable]
         fn input_click(self: Pin<&mut Commander>, column: i32);
+
+        /// A click in the field of the quick filter bar, at character `column`.
+        #[qinvokable]
+        fn filter_click(self: Pin<&mut Commander>, column: i32);
+
+        /// The mouse dragged over the field of the quick filter bar: selects.
+        #[qinvokable]
+        fn filter_drag(self: Pin<&mut Commander>, column: i32);
+
+        /// A double click in the field of the quick filter bar: selects the word.
+        #[qinvokable]
+        fn filter_word(self: Pin<&mut Commander>, column: i32);
+
+        /// A click on an option of the quick filter bar (0 regex, 1 type).
+        #[qinvokable]
+        fn filter_option(self: Pin<&mut Commander>, option: i32);
 
         /// The wheel over a dialog.
         #[qinvokable]

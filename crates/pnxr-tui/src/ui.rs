@@ -14,6 +14,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 use pnxr_frontend::about;
 use pnxr_frontend::commands::CommandPalette;
 use pnxr_frontend::drives::drive_label;
+use pnxr_frontend::filter_bar::FilterOption;
 use pnxr_frontend::form::{ControlView, FormView};
 use pnxr_frontend::icons::icon_for;
 use pnxr_frontend::preview::Zoom;
@@ -41,6 +42,36 @@ fn bold() -> Style {
 /// user's theme gives its text.
 fn dim() -> Style {
     Style::new().add_modifier(Modifier::DIM)
+}
+
+/// A field's text from character `first`, `width` characters of it, padded
+/// with spaces, the selected characters (`sel`, as character places in the
+/// whole text) in the selection colour.
+fn field_spans(
+    chars: &[char],
+    first: usize,
+    width: usize,
+    sel: Option<(usize, usize)>,
+    base: Style,
+) -> Vec<Span<'static>> {
+    let mut shown: Vec<char> = chars.iter().skip(first).take(width).copied().collect();
+    shown.resize(width.max(shown.len()), ' ');
+    let (a, b) = match sel {
+        Some((a, b)) if b > a => {
+            (a.saturating_sub(first).min(shown.len()), b.saturating_sub(first).min(shown.len()))
+        }
+        _ => (0, 0),
+    };
+    let text = |part: &[char]| part.iter().collect::<String>();
+    if a == b {
+        return vec![Span::styled(text(&shown), base)];
+    }
+    let marked = Style::new().bg(Color::Blue).fg(Color::White);
+    vec![
+        Span::styled(text(&shown[..a]), base),
+        Span::styled(text(&shown[a..b]), marked),
+        Span::styled(text(&shown[b..]), base),
+    ]
 }
 
 fn highlight() -> Style {
@@ -281,11 +312,26 @@ fn draw_panel(
     }
     block = block.title_bottom(Line::styled(format!(" {} ", panel_footer(panel)), dim()));
 
-    let inner = block.inner(area);
+    let mut inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.height < 2 || inner.width < 8 {
         return;
     }
+    // The quick filter bar takes the first row inside the panel it filters.
+    let bar_rows = if is_active && in_front {
+        match app.filter_bar().filter(|bar| bar.target.1 == index).map(|bar| bar.view()) {
+            Some(view) if inner.height > 3 => {
+                let row = Rect::new(inner.x, inner.y, inner.width, 1);
+                let hits = draw_filter_bar(frame, &view, row);
+                app.hits.extend(hits);
+                inner = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 1);
+                1
+            }
+            _ => 0,
+        }
+    } else {
+        0
+    };
 
     let width = inner.width as usize;
     let show_date = width >= 40;
@@ -332,7 +378,7 @@ fn draw_panel(
     let slot = side_index(side);
     let cursor = panel.cursor();
     let offset = if in_front {
-        app.note_rows[slot] = note_rows;
+        app.note_rows[slot] = note_rows + bar_rows;
         let offset = scroll_offset(app.scroll[slot], cursor, rows, panel.entries().len());
         app.scroll[slot] = offset;
         offset
@@ -436,6 +482,68 @@ fn draw_panel(
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
+/// The quick filter bar: the label, the field and the two options, in one
+/// row. Returns where a click does something.
+fn draw_filter_bar(
+    frame: &mut Frame,
+    view: &pnxr_frontend::filter_bar::FilterBarView,
+    area: Rect,
+) -> Vec<Hit> {
+    let width = area.width as usize;
+    let long = width >= 52;
+    let label = if long { "Filter: " } else { "Filter " };
+    let regex = format!("[{}] Regex", if view.regex { 'x' } else { ' ' });
+    let kinds = if long { format!("Show: {}", view.kinds) } else { view.kinds.clone() };
+    let right_width = regex.chars().count() + 2 + kinds.chars().count();
+    let label_width = label.chars().count();
+    let field_width = width.saturating_sub(label_width + right_width + 2).max(4);
+    let mut field = TextField::new(&view.text);
+    field.set_cursor(view.cursor);
+    let (shown, cursor) = field_window(&field, field_width);
+    let mut field_style = Style::new().add_modifier(Modifier::UNDERLINED);
+    if !view.error.is_empty() {
+        field_style = field_style.fg(Color::Red);
+    }
+    let line = Line::from(vec![
+        Span::styled(label, bold()),
+        Span::styled(format!("{shown:<field_width$}"), field_style),
+        Span::raw("  "),
+        Span::styled(regex.clone(), if view.regex { bold() } else { Style::new() }),
+        Span::raw("  "),
+        Span::styled(kinds.clone(), if view.kinds == "all" { Style::new() } else { bold() }),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
+    frame.set_cursor_position(Position::new(
+        area.x + (label_width + cursor.min(field_width - 1)) as u16,
+        area.y,
+    ));
+    let regex_at = area.x + (label_width + field_width + 2) as u16;
+    let kinds_at = regex_at + regex.chars().count() as u16 + 2;
+    vec![
+        Hit::new(
+            area.x + label_width as u16,
+            area.y,
+            field_width as u16,
+            1,
+            Target::BarField { skip: view.cursor.saturating_sub(cursor) },
+        ),
+        Hit::new(
+            regex_at,
+            area.y,
+            regex.chars().count() as u16,
+            1,
+            Target::BarOption(FilterOption::Regex),
+        ),
+        Hit::new(
+            kinds_at,
+            area.y,
+            kinds.chars().count() as u16,
+            1,
+            Target::BarOption(FilterOption::Kinds),
+        ),
+    ]
+}
+
 /// The terminal colour for a `#rrggbb` string.
 fn hex_colour(hex: &str) -> Color {
     let channel = |range: std::ops::Range<usize>| {
@@ -484,8 +592,7 @@ fn draw_quick_view(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(Some(viewer)) = &app.quick_view {
         let mut info = viewer.info();
         if actual && viewer.shows_image() {
-            let key = app.context().keymap.shortcut_text(pnxr_config::Action::QuickActualSize);
-            info = format!("{info}  ·  own size ({key})");
+            info = format!("{info}  ·  own size");
         }
         if !info.is_empty() {
             block = block.title_bottom(Line::styled(format!(" {info} "), dim()));
@@ -524,6 +631,9 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     let (text, style) = match app.status() {
         Some(status) if status.error => (status.text.clone(), Style::new().fg(Color::Red)),
         Some(status) => (status.text.clone(), Style::new()),
+        None if app.filter_bar_hint().is_some() => {
+            (app.filter_bar_hint().unwrap_or_default(), dim())
+        }
         None => (
             entry_details(
                 app.workspace.active(),
@@ -1049,8 +1159,19 @@ fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut 
     frame.render_widget(block, area);
     let (visible, column) = field_window(&dialog.shown(), field_width);
     let mut lines: Vec<Line> = prompt.iter().map(|l| Line::raw(l.clone())).collect();
-    lines
-        .push(Line::styled(format!(" {visible:<field_width$} "), Style::new().bg(Color::DarkGray)));
+    let start = dialog.shown().cursor() - column;
+    let _ = visible;
+    let shown_chars: Vec<char> = dialog.shown().text().chars().collect();
+    let mut field_line = vec![Span::styled(" ", Style::new().bg(Color::DarkGray))];
+    field_line.extend(field_spans(
+        &shown_chars,
+        start,
+        field_width,
+        dialog.shown().selection(),
+        Style::new().bg(Color::DarkGray),
+    ));
+    field_line.push(Span::styled(" ", Style::new().bg(Color::DarkGray)));
+    lines.push(Line::from(field_line));
     if full_rows > 0 {
         for i in 0..full_rows {
             let row = full.get(i).cloned().unwrap_or_default();
@@ -1261,29 +1382,79 @@ fn draw_multi(
     cursor: &mut Option<(usize, usize)>,
     spots: &mut Vec<(usize, usize, usize, usize, Target)>,
 ) {
-    let height = usize::from(screen_height).saturating_sub(12).clamp(4, 14);
+    let height = if control.wrap {
+        usize::from(screen_height).saturating_sub(14).clamp(3, 6)
+    } else {
+        usize::from(screen_height).saturating_sub(12).clamp(4, 14)
+    };
     let width = inner_width.saturating_sub(2).max(8);
-    let rows: Vec<&str> = control.text.split('\n').collect();
     let before: Vec<char> = control.text.chars().take(control.cursor).collect();
     let row = before.iter().filter(|c| **c == '\n').count();
     let column = before.iter().rev().take_while(|c| **c != '\n').count();
-    let top = row.saturating_sub(height - 1);
-    for n in 0..height {
-        let text = rows.get(top + n).copied().unwrap_or("");
+    // The rows as they are drawn: (row of the text, first column, text).
+    // A wrapping text is cut at the width; any other one scrolls sideways.
+    let mut drawn: Vec<(usize, usize, String)> = Vec::new();
+    let (mut at_row, mut at_column) = (0, 0);
+    for (n, text) in control.text.split('\n').enumerate() {
         let chars: Vec<char> = text.chars().collect();
-        let skip = if top + n == row { column.saturating_sub(width - 1) } else { 0 };
+        if control.wrap {
+            let mut start = 0;
+            loop {
+                let end = (start + width).min(chars.len());
+                // The cursor at the very end of a full row goes on the next one.
+                let last = end == chars.len();
+                if n == row && column >= start && (column < end || (last && column <= end)) {
+                    (at_row, at_column) = (drawn.len(), column - start);
+                }
+                drawn.push((n, start, chars[start..end].iter().collect()));
+                if last {
+                    if n == row && column == end && end - start == width {
+                        drawn.push((n, end, String::new()));
+                        (at_row, at_column) = (drawn.len() - 1, 0);
+                    }
+                    break;
+                }
+                start = end;
+            }
+        } else {
+            let skip = if n == row { column.saturating_sub(width - 1) } else { 0 };
+            if n == row {
+                (at_row, at_column) = (drawn.len(), column - skip);
+            }
+            drawn.push((n, skip, chars.iter().skip(skip).take(width).collect()));
+        }
+    }
+    if !control.label.is_empty() {
+        lines.push(Line::raw(format!(" {}", control.label)));
+    }
+    let top = at_row.saturating_sub(height - 1);
+    for n in 0..height {
+        let (logical, skip, shown) =
+            drawn.get(top + n).cloned().unwrap_or((drawn.len(), 0, String::new()));
         spots.push((
             1,
             lines.len(),
             width,
             1,
-            Target::Text { id: control.id.clone(), skip, top: top + n },
+            Target::Text { id: control.id.clone(), skip, top: logical },
         ));
-        let shown: String = chars.iter().skip(skip).take(width).collect();
-        lines.push(Line::styled(format!(" {shown:<width$}"), Style::new().bg(Color::DarkGray)));
+        // The characters before this row, to place the selection on it.
+        let chars: Vec<char> = shown.chars().collect();
+        let begins: usize =
+            control.text.split('\n').take(logical).map(|r| r.chars().count() + 1).sum::<usize>()
+                + skip;
+        let sel = control.selection;
+        let sel =
+            (sel.1 > sel.0).then(|| (sel.0.saturating_sub(begins), sel.1.saturating_sub(begins)));
+        let sel = sel.filter(|_| {
+            control.selection.1 > begins && control.selection.0 <= begins + chars.len()
+        });
+        let mut spans = vec![Span::raw(" ")];
+        spans.extend(field_spans(&chars, 0, width, sel, Style::new().bg(Color::DarkGray)));
+        lines.push(Line::from(spans));
     }
     if control.focused {
-        *cursor = Some((1 + column.min(width - 1), lines.len() - height + (row - top)));
+        *cursor = Some((1 + at_column.min(width - 1), lines.len() - height + (at_row - top)));
     }
 }
 
@@ -1333,14 +1504,11 @@ fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Opti
             };
             let chars: Vec<char> = control.text.chars().collect();
             let first = control.cursor.saturating_sub(field_width.saturating_sub(1));
-            let shown: String = chars.iter().skip(first).take(field_width).collect();
             let at = label.chars().count() + control.cursor.saturating_sub(first);
             let style = Style::new().bg(Color::DarkGray);
-            (
-                vec![Span::raw(label), Span::styled(format!("{shown:<field_width$}"), style)],
-                control.focused.then_some(at),
-                first,
-            )
+            let mut spans = vec![Span::raw(label)];
+            spans.extend(field_spans(&chars, first, field_width, Some(control.selection), style));
+            (spans, control.focused.then_some(at), first)
         }
     }
 }

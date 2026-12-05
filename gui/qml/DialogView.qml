@@ -533,6 +533,17 @@ Item {
                 clip: true
                 // How far the text moves left so that the cursor stays in.
                 readonly property real shift: Math.min(0, width - 14 - beforeCursor.advanceWidth)
+                Rectangle {
+                    // The selected characters.
+                    readonly property var span: dialogs.view.selection
+                    visible: span[1] > span[0]
+                    x: 4 + fieldBox.shift + dialogs.theme.textCells(dialogs.view.text, 0, span[0]) * cellWidth.advanceWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: dialogs.theme.textCells(dialogs.view.text, span[0], span[1]) * cellWidth.advanceWidth
+                    height: dialogs.theme.rowHeight
+                    color: palette.highlight
+                    opacity: 0.55
+                }
                 Text {
                     id: field
                     anchors.verticalCenter: parent.verticalCenter
@@ -554,11 +565,16 @@ Item {
                     height: dialogs.theme.rowHeight
                     color: palette.text
                 }
-                // A click puts the cursor at the nearest character.
+                // A click puts the cursor at the nearest character; dragging
+                // selects, a double click selects the word.
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: (mouse) => dialogs.theme.app.input_click(
-                        Math.max(0, Math.round((mouse.x - 4 - fieldBox.shift) / cellWidth.advanceWidth)))
+                    function column(mouse) {
+                        return Math.max(0, Math.round((mouse.x - 4 - fieldBox.shift) / cellWidth.advanceWidth))
+                    }
+                    onPressed: (mouse) => dialogs.theme.app.input_click(column(mouse))
+                    onPositionChanged: (mouse) => dialogs.theme.app.input_drag(column(mouse))
+                    onDoubleClicked: (mouse) => dialogs.theme.app.input_word(column(mouse))
                 }
                 TextMetrics { id: cellWidth; font: dialogs.theme.fixedFont; text: "M" }
             }
@@ -719,7 +735,7 @@ Item {
                                     visible: ctl.kind === "text" || ctl.kind === "password" || ctl.kind === "multi"
                                     Layout.fillWidth: ctl.width === 0
                                     Layout.preferredWidth: ctl.width > 0 ? (ctl.width + 1) * dialogs.theme.rowHeight * 0.6 : -1
-                                    implicitHeight: (ctl.kind === "multi" ? 6 : 1) * dialogs.theme.rowHeight + 6
+                                    implicitHeight: (ctl.kind === "multi" ? (ctl.wrap ? 4 : 6) : 1) * dialogs.theme.rowHeight + 6
                                     color: palette.base
                                     border.color: ctl.error !== "" ? "#d04040"
                                                  : ctl.focused ? palette.highlight : dialogs.theme.lineColor
@@ -732,13 +748,92 @@ Item {
                                         font: dialogs.theme.fixedFont
                                         color: palette.text
                                         textFormat: Text.PlainText
+                                        width: ctl.wrap ? parent.width - 8 : implicitWidth
+                                        wrapMode: ctl.wrap ? Text.WrapAnywhere : Text.NoWrap
+                                    }
+                                    // Where the cursor and a click fall in a wrapping text: the
+                                    // same text laid out by an editor that is never shown.
+                                    TextEdit {
+                                        id: ghost
+                                        visible: false
+                                        enabled: false
+                                        x: 4
+                                        y: 3
+                                        width: parent.width - 8
+                                        text: ctl.text
+                                        font: dialogs.theme.fixedFont
+                                        textFormat: TextEdit.PlainText
+                                        wrapMode: TextEdit.WrapAnywhere
+                                        cursorPosition: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
+                                    }
+                                    // The same layout again, shown only to paint the selection
+                                    // of a wrapping text (its own cursor is never used).
+                                    TextEdit {
+                                        id: marker
+                                        visible: ctl.wrap
+                                        enabled: false
+                                        color: "transparent"
+                                        selectedTextColor: "transparent"
+                                        selectionColor: Qt.rgba(palette.highlight.r, palette.highlight.g, palette.highlight.b, 0.55)
+                                        persistentSelection: true
+                                        x: 4
+                                        y: 3
+                                        width: parent.width - 8
+                                        text: ctl.text
+                                        font: dialogs.theme.fixedFont
+                                        textFormat: TextEdit.PlainText
+                                        wrapMode: TextEdit.WrapAnywhere
+                                        function mark() {
+                                            var chars = Array.from(ctl.text)
+                                            if (ctl.selection[1] > ctl.selection[0])
+                                                select(chars.slice(0, ctl.selection[0]).join("").length,
+                                                       chars.slice(0, ctl.selection[1]).join("").length)
+                                            else
+                                                deselect()
+                                        }
+                                        // Marks again whenever the control changes.
+                                        readonly property int marked: {
+                                            var touch = ctl.selection[0] + ctl.selection[1] + ctl.text.length
+                                            mark()
+                                            return touch
+                                        }
                                     }
                                     TextMetrics { id: fieldCell; font: dialogs.theme.fixedFont; text: "M" }
+                                    // The selected characters, row by row.
+                                    Repeater {
+                                        model: !ctl.wrap && ctl.selection[1] > ctl.selection[0] ? ctl.text.split("\n") : []
+                                        delegate: Rectangle {
+                                            readonly property var span: dialogs.theme.rowSelection(
+                                                ctl.text, index, ctl.selection[0], ctl.selection[1])
+                                            visible: span[1] > span[0]
+                                            x: 4 + span[0] * fieldCell.advanceWidth
+                                            y: 3 + index * dialogs.theme.rowHeight
+                                            width: (span[1] - span[0]) * fieldCell.advanceWidth
+                                            height: dialogs.theme.rowHeight
+                                            color: palette.highlight
+                                            opacity: 0.55
+                                        }
+                                    }
+                                    // A press puts the cursor there, dragging selects, a
+                                    // double click selects the word.
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: (mouse) => dialogs.theme.app.form_click(ctl.id,
-                                            Math.max(0, Math.floor((mouse.y - 3) / dialogs.theme.rowHeight)),
-                                            Math.max(0, Math.round((mouse.x - 4) / fieldCell.advanceWidth)))
+                                        // The row and column of the text under the pointer;
+                                        // a wrapping text asks the layout, which cuts it.
+                                        function spot(mouse) {
+                                            if (ctl.wrap) {
+                                                var at = ghost.positionAt(mouse.x - 4, mouse.y - 3)
+                                                var head = ctl.text.substring(0, at)
+                                                var cut = head.lastIndexOf("\n")
+                                                return [head.split("\n").length - 1,
+                                                        Array.from(head.substring(cut + 1)).length]
+                                            }
+                                            return [Math.max(0, Math.floor((mouse.y - 3) / dialogs.theme.rowHeight)),
+                                                    Math.max(0, Math.round((mouse.x - 4) / fieldCell.advanceWidth))]
+                                        }
+                                        onPressed: (mouse) => { var w = spot(mouse); dialogs.theme.app.form_click(ctl.id, w[0], w[1]) }
+                                        onPositionChanged: (mouse) => { var w = spot(mouse); dialogs.theme.app.form_drag(ctl.id, w[0], w[1]) }
+                                        onDoubleClicked: (mouse) => { var w = spot(mouse); dialogs.theme.app.form_word(ctl.id, w[0], w[1]) }
                                     }
                                     TextMetrics {
                                         id: upToCursor
@@ -750,8 +845,9 @@ Item {
                                     }
                                     Rectangle {
                                         visible: ctl.focused
-                                        x: 4 + upToCursor.advanceWidth
-                                        y: 3 + (Array.from(ctl.text).slice(0, ctl.cursor).join("").split("\n").length - 1)
+                                        x: ctl.wrap ? 4 + ghost.cursorRectangle.x : 4 + upToCursor.advanceWidth
+                                        y: ctl.wrap ? 3 + ghost.cursorRectangle.y
+                                           : 3 + (Array.from(ctl.text).slice(0, ctl.cursor).join("").split("\n").length - 1)
                                                * dialogs.theme.rowHeight
                                         width: 2
                                         height: dialogs.theme.rowHeight

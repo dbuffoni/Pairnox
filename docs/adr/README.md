@@ -80,3 +80,4 @@ Template:
 | 0071 | [Startup places and fallback](0071-startup-places-and-fallback.md) | Accepted |
 | 0072 | [Plugins live in their own repository](0072-plugins-live-in-their-own-repository.md) | Accepted |
 | 0073 | [Several panels per side, as tabs or stacked](0073-several-panels-per-side.md) | Accepted |
+| 0074 | [The quick filter is a bar above the panel](0074-quick-filter-bar.md) | Accepted |

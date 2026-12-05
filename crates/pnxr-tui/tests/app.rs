@@ -588,6 +588,73 @@ async fn quick_filter_narrows_while_typing() {
 }
 
 #[tokio::test]
+async fn quick_filter_is_a_bar_above_the_list_not_a_dialog() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+S");
+    assert!(h.app.overlay().is_none(), "no dialog hides the files being filtered");
+    h.type_text("txt");
+    let screen = h.screen();
+    assert!(screen.contains("Filter: txt"), "{screen}");
+    assert!(screen.contains("[ ] Regex") && screen.contains("Show: all"), "{screen}");
+    assert!(screen.contains("a.txt") && screen.contains("notes.txt"), "the list stays in sight");
+    assert!(!screen.contains("docs"), "{screen}");
+    assert!(screen.contains("Enter: keep") && screen.contains("Esc: clear"), "{screen}");
+    pnxr_frontend::hints::check(&h.app.filter_bar_hint().unwrap()).unwrap();
+    // Up and Down move in the list while the bar is open.
+    h.key("Down");
+    assert_eq!(h.current(), "a.txt");
+    h.key("Enter");
+    assert!(h.screen().contains("filter: txt"));
+    assert!(!h.screen().contains("Filter: txt"), "the bar is closed");
+    // The keys belong to the list again, and Ctrl+S brings the filter back.
+    h.key("Ctrl+S");
+    assert!(h.screen().contains("Filter: txt"));
+    h.key("Esc");
+    assert_eq!(h.names(SideId::Left).len(), 4);
+}
+
+#[tokio::test]
+async fn quick_filter_options_are_regex_and_kind() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+S");
+    h.type_text("^n.*t$");
+    assert_eq!(h.names(SideId::Left), [".."], "as a mask it matches nothing");
+    h.key("Ctrl+R");
+    assert_eq!(h.names(SideId::Left), ["..", "notes.txt"]);
+    assert!(h.screen().contains("[x] Regex"));
+    // A broken expression filters nothing and is shown in the bar.
+    h.type_text("(");
+    assert_eq!(h.names(SideId::Left).len(), 4);
+    h.type_text("");
+    // Folders only, then files only.
+    h.key("Ctrl+T");
+    assert_eq!(h.names(SideId::Left), ["..", "a.txt", "notes.txt"]);
+    h.key("Ctrl+T");
+    assert_eq!(h.names(SideId::Left), ["..", "docs"]);
+    assert!(h.screen().contains("Show: folders"));
+    h.key("Enter");
+    assert!(h.screen().contains("[regex, folders]"));
+    h.key("Esc");
+    assert_eq!(h.names(SideId::Left).len(), 4, "Esc in the list clears text and options");
+}
+
+#[tokio::test]
+async fn quick_filter_bar_is_clicked_with_the_mouse() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+S");
+    let _ = h.screen();
+    let spot = h
+        .app
+        .hits
+        .iter()
+        .find(|hit| matches!(&hit.target, pnxr_frontend::Target::BarOption(_)))
+        .map(|hit| (hit.x, hit.y))
+        .expect("the options can be clicked");
+    assert!(h.app.bar_click_at(spot.0, spot.1, false));
+    assert!(h.screen().contains("[x] Regex"));
+}
+
+#[tokio::test]
 async fn f1_shows_the_main_shortcuts() {
     let mut h = Harness::new().await;
     h.key("F1");
@@ -2543,6 +2610,25 @@ async fn ctrl_arrows_open_the_folder_under_the_cursor_in_a_panel() {
     h.key("Ctrl+Left");
     h.settle().await;
     assert_eq!(h.names(SideId::Left), ["..", "readme.md"], "into the panel itself");
+}
+
+#[tokio::test]
+async fn ctrl_shift_arrows_open_in_a_new_panel() {
+    let mut h = Harness::new().await;
+    h.focus("docs");
+    h.key("Ctrl+Shift+Right");
+    h.settle().await;
+    assert_eq!(h.app.workspace().side(SideId::Right).tabs().len(), 2, "a new panel on the right");
+    assert_eq!(h.names(SideId::Right), ["..", "readme.md"]);
+    assert_eq!(h.app.workspace().active_side(), SideId::Left, "the focus stays");
+    h.key("Ctrl+Shift+Left");
+    h.settle().await;
+    assert_eq!(h.app.workspace().side(SideId::Left).tabs().len(), 2);
+    assert_eq!(h.names(SideId::Left), ["..", "readme.md"]);
+    h.key("Ctrl+Shift+Up");
+    h.settle().await;
+    assert_eq!(h.app.workspace().side(SideId::Right).tabs().len(), 3, "same folder, other side");
+    assert_eq!(h.names(SideId::Right), h.names(SideId::Left));
 }
 
 #[tokio::test]
@@ -4697,7 +4783,6 @@ async fn every_dialog_has_a_key_row_in_one_convention() {
         ("disk usage", &["Ctrl+F7"]),
         ("viewer", &["F3"]),
         ("select mask", &["+"]),
-        ("quick filter", &["Ctrl+S"]),
     ];
     for (name, keys) in cases {
         h.focus("a.txt");
@@ -5519,4 +5604,152 @@ async fn panels_move_up_and_down_their_side() {
     assert_eq!(active(&h), 0);
     h.app.perform(Action::PanelUp);
     assert!(h.status().contains("already the first"), "{}", h.status());
+}
+
+#[tokio::test]
+async fn the_mouse_places_the_cursor_drags_and_double_clicks_in_a_field() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use pnxr_tui::Pointer;
+    use ratatui::layout::Rect;
+    let mut h = Harness::new().await;
+    let screen = Rect::new(0, 0, 110, 32);
+    let event = |kind, column, row| MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE };
+    let mut pointer = Pointer::default();
+    h.key("F7");
+    h.type_text("hello big wörld");
+    let drawn = h.screen();
+    let (row, text) = drawn.lines().enumerate().find(|(_, l)| l.contains("hello big")).unwrap();
+    let left = text.chars().position(|c| c == 'h').unwrap() as u16;
+    let row = row as u16;
+    let field = |h: &Harness| match h.app.overlay() {
+        Some(pnxr_frontend::Overlay::Input(dialog)) => dialog.field.clone(),
+        _ => panic!("no question"),
+    };
+
+    // A click puts the cursor on the character it hit.
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Down(MouseButton::Left), left + 6, row),
+        screen,
+    );
+    pointer.handle(&mut h.app, event(MouseEventKind::Up(MouseButton::Left), left + 6, row), screen);
+    assert_eq!(field(&h).cursor(), 6);
+    assert_eq!(field(&h).selection(), None);
+
+    // Dragging selects from the press to where the button is let go, in
+    // either direction.
+    h.screen();
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Down(MouseButton::Left), left + 3, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Drag(MouseButton::Left), left + 8, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Drag(MouseButton::Left), left + 1, row),
+        screen,
+    );
+    pointer.handle(&mut h.app, event(MouseEventKind::Up(MouseButton::Left), left + 1, row), screen);
+    assert_eq!(field(&h).selection(), Some((1, 3)));
+
+    // Dragging past the end selects to the end.
+    h.screen();
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Down(MouseButton::Left), left + 6, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Drag(MouseButton::Left), left + 60, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Up(MouseButton::Left), left + 60, row),
+        screen,
+    );
+    assert_eq!(field(&h).selection(), Some((6, 15)));
+
+    // A double click selects the word, and typing replaces it.
+    h.screen();
+    for _ in 0..2 {
+        pointer.handle(
+            &mut h.app,
+            event(MouseEventKind::Down(MouseButton::Left), left + 7, row),
+            screen,
+        );
+        pointer.handle(
+            &mut h.app,
+            event(MouseEventKind::Up(MouseButton::Left), left + 7, row),
+            screen,
+        );
+    }
+    assert_eq!(field(&h).selected_text().as_deref(), Some("big"));
+    h.press(KeyPress::char('X'));
+    assert_eq!(field(&h).text(), "hello X wörld");
+}
+
+#[tokio::test]
+async fn new_text_file_writes_the_name_and_the_content_and_can_be_undone() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+Shift+N");
+    assert_eq!(form(&h).title, "New text file");
+    for c in "todo.txt".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Tab"); // the content
+    for c in "one".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Enter"); // a new line, not the end of the form
+    for c in "two".chars() {
+        h.press(KeyPress::char(c));
+    }
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "Enter in the text is a new line");
+    h.key("Ctrl+S");
+    h.settle().await;
+    assert!(h.app.overlay().is_none());
+    assert_eq!(fs::read_to_string(h.path("left/todo.txt")).unwrap(), "one\ntwo");
+    assert_eq!(h.current(), "todo.txt");
+
+    h.key("Ctrl+Z");
+    h.settle().await;
+    assert!(!h.path("left/todo.txt").exists());
+}
+
+#[tokio::test]
+async fn new_text_file_refuses_an_existing_or_empty_name_and_keeps_the_form() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+Shift+N");
+    h.key("Enter");
+    assert_eq!(
+        form(&h).control("name").and_then(|c| c.error.clone()).as_deref(),
+        Some("Give the file a name")
+    );
+    for c in "a.txt".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "stays open");
+    let error = form(&h).control("name").and_then(|c| c.error.clone()).unwrap();
+    assert!(error.contains("already here"), "{error}");
+    assert_eq!(fs::read_to_string(h.path("left/a.txt")).unwrap(), "alpha\n", "not replaced");
+}
+
+#[tokio::test]
+async fn new_text_file_makes_an_empty_file_when_the_text_is_empty() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+Shift+N");
+    for c in "empty.md".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Enter");
+    h.settle().await;
+    assert_eq!(fs::read_to_string(h.path("left/empty.md")).unwrap(), "");
 }

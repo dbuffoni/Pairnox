@@ -2,9 +2,40 @@
 
 ## 0.9.2 (in progress)
 
+- **New text file** (Ctrl+Shift+N): a form with the file name and its text, written in the
+  folder of the active panel. Enter in the text is a new line; Enter in the name or Ctrl+S
+  creates the file, and an existing name is refused (nothing is replaced). Ctrl+Z removes
+  the new file. Terminal and Qt.
 - **Coming back to the window gives the keyboard back to the application** (Qt), so a dialog
   in front takes its keys at once, without a click. The terminal version needs nothing: the
   terminal keeps the keys itself.
+- **The AI "Ask" box wraps.** The request to the AI was one line that scrolled past the box;
+  it is now a box of several rows (terminal and window) that wraps long text, and Enter still
+  sends it.
+- **Plugins window: the old official address is migrated.** Builds before 0.8.11 used
+  `github.com/dbuffoni/Pairnox` as the official plugin repository; a saved entry or
+  catalogue address with it now means the official `pairnox-plugins`, and a repository
+  without `catalog/` or `plugins/` says so and, for the old address, where the plugins went.
+- **Ctrl+Shift+Left / Right / Up open in a new panel.** Like Ctrl+Left / Right / Up
+  (folder under the cursor to the left or right, this folder to the other side), but the
+  folder opens in a new panel (tab) of that side instead of replacing the one there.
+  The commands are *Open folder in a new left / right panel* and *Open this folder in a
+  new panel of the other side*; keys can be changed as for any command.
+- **The mouse works in every text box** (questions, form fields, the AI helper, the
+  multi-line script field, passwords): a click puts the cursor on the character hit (wide
+  characters count two columns), dragging selects, a double click selects the word, and
+  typing or Backspace replaces the selection. Terminal and Qt.
+- **The quick filter is a bar above the panel, not a dialog.** The dialog covered
+  the files being filtered. The bar (**Ctrl+S**) filters as you type while the list
+  stays in sight and keeps moving with Up, Down, PgUp and PgDn. Two options:
+  **Ctrl+R** regular expression (an invalid one shows in red and filters nothing) and
+  **Ctrl+T** all / files only / folders only; the mouse works on the field and on
+  both. **Enter** keeps the filter, **Esc** clears it, **F1** explains it. The footer
+  of the panel shows the options that are on. The same in the terminal interface and
+  in the window; the open key can still be changed. Qt pictures added.
+- **Quick view: zoom small pictures** is only a setting (Settings, Viewer, on by default),
+  no longer a second command with Shift+F12 next to *Quick view in other panel*.
+  The saved value is kept; a Shift+F12 binding left in `[keys]` is ignored without a warning.
 
 ## 0.9.1 (in progress)
 

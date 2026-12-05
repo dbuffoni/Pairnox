@@ -49,6 +49,7 @@ mod keys;
 mod logins;
 mod mask_form;
 mod message_log;
+mod new_file_form;
 mod option_forms;
 mod palette;
 mod plugin_dialogs;
@@ -475,6 +476,8 @@ pub struct App {
     pub readouts: crate::speed::Steady,
     /// The quick view (Ctrl+Q) and the file it shows.
     pub quick_view: Option<Option<Viewer>>,
+    /// The quick filter bar above the active panel, while it is open.
+    pub(crate) filter_bar: Option<crate::filter_bar::FilterBar>,
     /// First visible row of each side's list, kept by the renderer.
     pub scroll: [usize; 2],
     /// Rows per page, measured by the renderer.
@@ -551,6 +554,8 @@ pub struct App {
     /// Where the mouse can click in the window on screen, noted by the
     /// terminal while it draws.
     pub hits: Vec<pointer::Hit>,
+    /// The text field a pressed mouse button began in (for the drag).
+    pub(crate) drag_from: Option<pointer::Hit>,
     /// Where each panel is on screen, noted by the terminal while it draws
     /// (the stacked panels of a side are several).
     pub pane_areas: Vec<pointer::PaneArea>,
@@ -598,6 +603,8 @@ pub enum UndoStep {
     MultiRenamed(Vec<(VfsPath, VfsPath)>),
     /// A folder created.
     Created(VfsPath),
+    /// A text file created.
+    CreatedFile(VfsPath),
     /// Items moved by a finished job.
     Moved(Vec<(VfsPath, VfsPath)>),
 }
@@ -728,6 +735,17 @@ impl App {
                 let result = async {
                     let provider = registry.provider_for(&path).await?;
                     provider.remove_dir(&path).await
+                }
+                .await;
+                done(
+                    result.map(|()| format!("Undone: removed {}", path.file_name().unwrap_or(""))),
+                    None,
+                )
+            }),
+            UndoStep::CreatedFile(path) => self.spawn_task(async move {
+                let result = async {
+                    let provider = registry.provider_for(&path).await?;
+                    provider.remove_file(&path).await
                 }
                 .await;
                 done(
@@ -915,12 +933,14 @@ impl App {
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
             hits: Vec::new(),
+            drag_from: None,
             pane_areas: Vec::new(),
             stack_geometry: [None, None],
             connection_lost: [false, false],
             undo: Vec::new(),
             undo_jobs: HashSet::new(),
             quick_view: None,
+            filter_bar: None,
             scroll: [0, 0],
             page: 20,
             dialog_scroll: 0,
@@ -1293,6 +1313,7 @@ impl App {
             Action::Checksum => self.checksum_current(),
             Action::CopyPath => self.ask_copy_path(),
             Action::Export => self.ask_export(),
+            Action::NewFile => self.ask_new_file(),
             Action::Link => self.ask_link(),
             Action::BulkRename => self.bulk_rename(),
             Action::OpenTerminal => self.open_terminal(),
@@ -1404,6 +1425,16 @@ impl App {
                 let request = self.workspace.open_cursor_in(side);
                 self.load(request);
             }
+            Action::SamePathNewTab => {
+                let request = self.workspace.same_location_in_new_tab();
+                self.load(request);
+            }
+            Action::OpenInLeftNewTab | Action::OpenInRightNewTab => {
+                let side =
+                    if action == Action::OpenInLeftNewTab { SideId::Left } else { SideId::Right };
+                let request = self.workspace.open_cursor_in_new_tab(side);
+                self.load(request);
+            }
             Action::SwapPanels => {
                 self.workspace.swap_active();
                 // The quick view stays beside the panel it shows: the focus
@@ -1421,13 +1452,7 @@ impl App {
             }
             Action::BarRow => self.next_bar_row(),
             Action::QuickFilter => {
-                let current = self.workspace.active().filter().to_owned();
-                self.ask(
-                    "Quick filter",
-                    "Show only names containing (or a mask like *.rs):",
-                    &current,
-                    InputPurpose::QuickFilter,
-                );
+                self.open_filter_bar();
             }
             Action::SortName => self.workspace.active_mut().set_sort(SortKey::Name),
             Action::SortExtension => self.workspace.active_mut().set_sort(SortKey::Extension),
@@ -1437,17 +1462,6 @@ impl App {
                     Some(_) => None,
                     None => Some(None),
                 };
-            }
-            Action::QuickActualSize => {
-                let on = !self.context.config.viewer.quick_actual_size;
-                self.context.config.viewer.quick_actual_size = on;
-                if self.save_settings() {
-                    self.set_status(if on {
-                        "Quick view: small pictures keep their own size"
-                    } else {
-                        "Quick view: small pictures fill the panel"
-                    });
-                }
             }
             Action::Search => self.ask_search(),
             Action::Compare => self.compare(),
@@ -1690,8 +1704,6 @@ impl App {
                 }
                 Err(e) => self.set_error(e),
             },
-            // Already applied while typing.
-            InputPurpose::QuickFilter => {}
             InputPurpose::PackInto(paths) => {
                 let output = match resolve_location(&text, &here) {
                     Ok(output) => output,
@@ -2416,7 +2428,7 @@ impl App {
     }
 
     /// Keeps the quick view in sync with the cursor.
-    fn update_quick_view(&mut self) {
+    pub(crate) fn update_quick_view(&mut self) {
         let Some(current) = &self.quick_view else { return };
         let panel = self.workspace.active();
         let wanted = panel.current_path();

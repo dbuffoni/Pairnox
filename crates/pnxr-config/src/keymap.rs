@@ -106,12 +106,13 @@ actions! {
     MultiRename   = "files.multi-rename",   Files, false, "Multi-rename…",            "MultiRen", ["Shift+F2"];
     UndoRename    = "files.undo-rename",    Files, false, "Undo last rename",         "UndoRen", [];
     MakeDir       = "files.mkdir",          Files, true,  "New folder",               "Mkdir", ["F7"];
+    NewFile       = "files.new-file",       Files, false, "New text file…",           "NewFile", ["Ctrl+Shift+N"];
     Delete        = "files.delete",         Files, true,  "Delete (to trash)",        "Delete", ["F8", "Delete"];
     DeleteForever = "files.delete-forever", Files, false, "Delete permanently",       "Erase", ["Shift+F8", "Shift+Delete"];
     Pack          = "files.pack",           Files, true,  "Pack into archive…",       "Pack", ["Shift+F5"];
     Unpack        = "files.unpack",         Files, false, "Unpack archive…",          "Unpack", ["Shift+F6"];
     Properties    = "files.properties",     Files, false, "Properties…", "Props", ["Shift+F4", "Ctrl+E"];
-    Undo          = "files.undo",           Files, false, "Undo rename, new folder, move", "Undo", ["Ctrl+Z"];
+    Undo          = "files.undo",           Files, false, "Undo rename, new folder or file, move", "Undo", ["Ctrl+Z"];
     Checksum      = "files.checksum",       Files, false, "Checksum",                 "Checksum", ["Ctrl+F6", "Ctrl+K"];
     CopyPath      = "files.copy-path",      Files, false, "Copy path to clipboard…",  "CopyPath", ["Ctrl+P"];
     Export        = "files.export",         Files, false, "Export listing…",          "Export", [];
@@ -155,6 +156,9 @@ actions! {
     SamePath      = "nav.same-path",        Navigate, false, "Open this folder in other panel", "SamePath", ["Ctrl+Up"];
     OpenInLeft    = "nav.open-in-left",     Navigate, false, "Open folder in left panel", "ToLeft", ["Ctrl+Left"];
     OpenInRight   = "nav.open-in-right",    Navigate, false, "Open folder in right panel", "ToRight", ["Ctrl+Right"];
+    SamePathNewTab = "nav.same-path-new-tab", Navigate, false, "Open this folder in a new panel of the other side", "SameNew", ["Ctrl+Shift+Up"];
+    OpenInLeftNewTab = "nav.open-in-left-new-tab", Navigate, false, "Open folder in a new left panel", "NewLeft", ["Ctrl+Shift+Left"];
+    OpenInRightNewTab = "nav.open-in-right-new-tab", Navigate, false, "Open folder in a new right panel", "NewRight", ["Ctrl+Shift+Right"];
     FlatView      = "nav.flat-view",        Navigate, false, "Flat (branch) view",    "Flat", ["Ctrl+Shift+F"];
     Basket        = "nav.basket",           Navigate, false, "Basket…",               "Basket", ["Ctrl+B"];
     SwapPanels    = "nav.swap-panels",      Navigate, false, "Swap panels",           "Swap", ["Ctrl+Down", "Ctrl+U"];
@@ -166,7 +170,6 @@ actions! {
     SortExtension = "view.sort-ext",        View, false, "Sort by extension",         "SortExt", ["Ctrl+2"];
     SortModified  = "view.sort-date",       View, false, "Sort by date",              "SortDate", ["Ctrl+3"];
     QuickView     = "view.quick-view",      View, false, "Quick view in other panel", "QuickVw", ["Shift+F3", "Ctrl+Q"];
-    QuickActualSize = "view.quick-actual-size", View, false, "Quick view: keep small pictures small", "Actual", ["Shift+F12"];
     BarRow        = "view.bar-row",         View, false, "Bottom bar: next row (Shift / Ctrl)", "BarRow", ["Ctrl+F"];
     // Tools
     Search        = "tools.search",         Tools, true,  "Search…",                  "Search", ["Ctrl+F2"];
@@ -251,6 +254,9 @@ impl Action {
                 "Takes back the last Multi-rename, when nothing else was undone or renamed after it. Kept while the app is open."
             }
             Action::MakeDir => "Creates a new folder in the active panel.",
+            Action::NewFile => {
+                "Creates a text file in the active panel's folder: type its name and its content, then Ctrl+S (or Enter in the name). An existing name is refused."
+            }
             Action::Delete => {
                 "Deletes the selected items (or the one under the cursor), to the trash when the system has one."
             }
@@ -364,6 +370,15 @@ impl Action {
             Action::SamePath => {
                 "Shows this folder (or the one under the cursor) in the other panel."
             }
+            Action::SamePathNewTab => {
+                "Shows this folder in a new panel (tab) of the other side, like Ctrl+Up but without replacing what is there."
+            }
+            Action::OpenInLeftNewTab => {
+                "Like Ctrl+Left, but the folder under the cursor opens in a new panel (tab) of the left side."
+            }
+            Action::OpenInRightNewTab => {
+                "Like Ctrl+Right, but the folder under the cursor opens in a new panel (tab) of the right side."
+            }
             Action::OpenInLeft => "Shows the folder under the cursor in the left panel.",
             Action::OpenInRight => "Shows the folder under the cursor in the right panel.",
             Action::Basket => {
@@ -375,7 +390,7 @@ impl Action {
             Action::Refresh => "Reads the folders of both panels again.",
             Action::ToggleHidden => "Shows or hides hidden files.",
             Action::QuickFilter => {
-                "Narrows the listing as you type (`*.pdf`, `report`). Esc clears the filter."
+                "Opens a bar above the panel and narrows the listing as you type (`*.pdf`, `report`); Ctrl+R reads the text as a regular expression and Ctrl+T limits it to files or folders. Enter keeps the filter, Esc clears it."
             }
             Action::SortName => "Sorts by name; pressing it again reverses the order.",
             Action::SortExtension => "Sorts by extension; pressing it again reverses the order.",
@@ -387,9 +402,6 @@ impl Action {
             }
             Action::QuickView => {
                 "Shows a preview of the file under the cursor in the other panel. Shift+arrows and Shift+PgUp/PgDn scroll it."
-            }
-            Action::QuickActualSize => {
-                "Switches the quick view between stretching a picture smaller than the panel to fill it and showing it at its own size, centred and not blurred. Larger pictures always shrink to fit. The choice is kept (Settings, Viewer)."
             }
             Action::Search => {
                 "Searches files by name and, if you want, by content, in this folder and below, also on remote locations."
@@ -704,6 +716,8 @@ impl Default for Keymap {
 /// Commands that were removed: a settings file that still binds a key to
 /// one is not a mistake, so no warning is made.
 const RETIRED: &[&str] = &[
+    // Now the setting "Quick view: zoom small pictures" (Settings, Viewer).
+    "view.quick-actual-size",
     "view.folder-sizes",
     "app.ai-providers",
     "files.ai-rename",

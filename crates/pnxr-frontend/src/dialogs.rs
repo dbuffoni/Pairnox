@@ -129,6 +129,8 @@ pub enum FormPurpose {
     Pack(Vec<VfsPath>),
     /// Export the listing.
     Export,
+    /// Make a new text file: its name and content.
+    NewFile,
     /// Import settings.
     Import,
     /// Add or edit a connection.
@@ -277,8 +279,6 @@ pub enum InputPurpose {
     },
     /// The message of a Git commit in this folder.
     GitCommit(std::path::PathBuf),
-    /// Filter the panel while typing.
-    QuickFilter,
     /// Pack these items into the typed archive.
     PackInto(Vec<VfsPath>),
     /// The password of an encrypted archive (the container file).
@@ -447,7 +447,11 @@ impl InputDialog {
             return self.field.clone();
         }
         let mut shown = TextField::new(&"•".repeat(self.field.text().chars().count()));
-        shown.set_cursor(self.field.cursor());
+        match self.field.selection() {
+            Some((a, b)) if self.field.cursor() == a => shown.select(b, a),
+            Some((a, b)) => shown.select(a, b),
+            None => shown.set_cursor(self.field.cursor()),
+        }
         shown
     }
 }

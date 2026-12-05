@@ -127,8 +127,17 @@ titles show the sort order with an arrow. Folders are bold and end in `/`;
   the same one again reverses the order. (There is no "sort by size": use
   the disk usage list, **Ctrl+F7**, below.)
 - **Ctrl+H** shows or hides hidden files, **Ctrl+R** reloads.
-- **Ctrl+S** filters the listing as you type (`*.pdf`, `report`). While a
-  filter is on, the line under the panel says `filter: … (Esc clears)`.
+- **Ctrl+S** opens the **quick filter bar** above the active panel and filters
+  the listing as you type (`*.pdf`, `report`; `!` leaves names out). It is a bar,
+  not a dialog, so the files being filtered stay in sight. Up, Down, PgUp and PgDn
+  still move in the list. The bar has two options: **Ctrl+R** reads the text as a
+  regular expression (an invalid one filters nothing and shows in red) and
+  **Ctrl+T** cycles between files and folders, files only and folders only; both
+  can be clicked. **Enter** keeps the filter and closes the bar; **Esc** clears it
+  and closes it. While a filter is kept, the line under the panel says
+  `filter: … (Esc clears)`, and Ctrl+S opens the bar again with it. The key that
+  opens the bar can be changed in the command list (F9) like any other; **F1** in
+  the bar explains it.
 - **Esc** clears the filter; with no filter it clears the selection (and,
   right after *Compare folders* (F9), the differences it marked in both
   panels).
@@ -370,6 +379,17 @@ order, save and close. You then see the old and new names, and nothing is
 renamed until you confirm; names that already belong to other files stop the
 whole thing, as in multi-rename. In the window, set an editor that waits until
 it is closed (for example `code --wait`) in Settings first.
+
+### New text file
+
+**Ctrl+Shift+N** (*New text file*) opens a form with the **Name** and the text of
+the file; the file is made in the folder of the active panel. Type the name, press
+Tab and write the text (Enter starts a new line; the mouse works in the box).
+**Enter** in the name, or **Ctrl+S** anywhere in the form, creates the file; the
+panel shows it with the cursor on it. A name that is already in the folder is
+refused next to the field, so nothing is ever replaced, and a name with `/` is
+refused too (use New folder for that). An empty text makes an empty file.
+**Ctrl+Z** takes the new file away again. The key can be changed like any other.
 
 ### Links
 
@@ -1249,6 +1269,7 @@ on the settings screen (Ctrl+,).
 | Shift+F2 | Multi-rename (with a preview) |
 | (F9 only) | Undo last rename |
 | F7 | New folder |
+| Ctrl+Shift+N | New text file |
 | F8, Delete | Delete (to trash) |
 | Shift+F8, Shift+Delete | Delete permanently |
 | Shift+F5 | Pack into archive |
@@ -1293,7 +1314,7 @@ on the settings screen (Ctrl+,).
 |---|---|
 | Ctrl+R | Refresh |
 | Ctrl+H | Show hidden files |
-| Ctrl+S | Quick filter |
+| Ctrl+S | Quick filter bar (Ctrl+R regular expression, Ctrl+T files / folders, Enter keeps, Esc clears) |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Sort by name, extension, date |
 | Shift+F3, Ctrl+Q | Quick view in the other panel |
 
@@ -1363,6 +1384,6 @@ for photo in panel.files().filter(|f| f.ext.to_lower() == "jpg") {
 
 ## Quick view: small pictures
 
-Shift+F12 in the quick view (or Settings, Viewer, *Quick view: keep small
-pictures small*) shows a picture smaller than the panel at its own size,
+The setting *Quick view: zoom small pictures* (Settings, Viewer; it has
+no key) is on by default. Turn it off and the quick view shows a picture smaller than the panel at its own size,
 centred, instead of stretching it. Larger pictures still shrink to fit.

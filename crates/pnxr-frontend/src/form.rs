@@ -96,6 +96,9 @@ pub struct Control {
     pub width: usize,
     /// Left out of the form for now (a setting that does not apply).
     pub hidden: bool,
+    /// A multi-line text that wraps long lines and where Enter accepts the
+    /// form (a request written in words), not a new line.
+    pub wrap: bool,
     /// What each row of a list stands for (its place among all the items).
     pub ids: Vec<usize>,
     /// The items of a list the user left out (by place among all the items).
@@ -119,6 +122,7 @@ impl Control {
             selected: 0,
             width: 0,
             hidden: false,
+            wrap: false,
             ids: Vec::new(),
             left_out: Vec::new(),
         }
@@ -153,6 +157,12 @@ impl Control {
     /// A multi-line text.
     pub fn multi(id: &'static str, label: &str, text: &str) -> Self {
         Control { field: TextField::new(text), ..Control::new(id, label, Kind::Multi) }
+    }
+
+    /// A text of several lines that wraps at the box's width; Enter accepts
+    /// the form (a request written in words).
+    pub fn wrapped(id: &'static str, label: &str, text: &str) -> Self {
+        Control { wrap: true, ..Control::multi(id, label, text) }
     }
 
     /// A list of rows (the rows come with [`Form::set_rows`]).
@@ -439,25 +449,57 @@ impl Form {
         }
     }
 
-    /// The mouse: puts the cursor of the focused text control at `line` and
-    /// `column` (the first line and column are 0; both are cut to the text).
-    pub fn click_text(&mut self, line: usize, column: usize) {
-        let Some(c) = self.controls.get_mut(self.focus) else { return };
+    /// The name of the control that has the focus.
+    pub fn focused_id(&self) -> Option<&str> {
+        self.controls.get(self.focus).map(|c| c.id)
+    }
+
+    /// The character of the focused text control that a click at `line`
+    /// (counted from its first line) and `cells` columns after character
+    /// `skip` of that line lands on; both are cut to the text, and a wide
+    /// character takes two columns.
+    fn text_position(&self, line: usize, skip: usize, cells: usize) -> Option<usize> {
+        let c = self.controls.get(self.focus)?;
         if !matches!(c.kind, Kind::Text | Kind::Password | Kind::Multi) {
-            return;
+            return None;
         }
         let text: Vec<char> = c.field.text().chars().collect();
         let mut start = 0;
-        let mut row = 0;
-        while row < line {
+        for _ in 0..line {
             match text[start..].iter().position(|ch| *ch == '\n') {
                 Some(p) => start += p + 1,
                 None => break,
             }
-            row += 1;
         }
         let end = text[start..].iter().position(|ch| *ch == '\n').map_or(text.len(), |p| start + p);
-        c.field.set_cursor((start + column).min(end));
+        // A password is drawn as dots, one column each.
+        let cells_text: Vec<char> =
+            if c.kind == Kind::Password { vec!['•'; text.len()] } else { text.clone() };
+        let at = crate::input::char_at_cells(&cells_text[..end], start + skip, cells);
+        Some(at.min(end))
+    }
+
+    /// The mouse: puts the cursor of the focused text control at `line` and
+    /// `cells` columns after character `skip` of it (the first line and
+    /// column are 0; both are cut to the text).
+    pub fn click_text(&mut self, line: usize, skip: usize, cells: usize) {
+        if let Some(at) = self.text_position(line, skip, cells) {
+            self.controls[self.focus].field.set_cursor(at);
+        }
+    }
+
+    /// The mouse, button held: selects from where the press was to here.
+    pub fn drag_text(&mut self, line: usize, skip: usize, cells: usize) {
+        if let Some(at) = self.text_position(line, skip, cells) {
+            self.controls[self.focus].field.drag_to(at);
+        }
+    }
+
+    /// The mouse, double click: selects the word there.
+    pub fn word_text(&mut self, line: usize, skip: usize, cells: usize) {
+        if let Some(at) = self.text_position(line, skip, cells) {
+            self.controls[self.focus].field.select_word_at(at);
+        }
     }
 
     /// The mouse: puts the cursor of the focused list on row `row` (counted
@@ -533,7 +575,7 @@ impl Form {
         if self.tabs.len() > 1 {
             extra.push("Ctrl+PgUp/PgDn: tab");
         }
-        let multi = matches!(self.controls.get(self.focus).map(|c| &c.kind), Some(Kind::Multi));
+        let multi = self.controls.get(self.focus).is_some_and(|c| c.kind == Kind::Multi && !c.wrap);
         let verb = if multi { "new line" } else { self.verb.as_str() };
         crate::hints::form(verb, &extra, self.control_hint())
     }
@@ -561,6 +603,7 @@ impl Form {
                 _ => {}
             }
         }
+        let wrap = self.controls.get(self.focus).is_some_and(|c| c.wrap);
         let Some(kind) = self.controls.get(self.focus).map(|c| c.kind.clone()) else {
             return match press.plain() {
                 Some(Key::Esc) => FormEvent::Cancel,
@@ -579,7 +622,7 @@ impl Form {
                 self.move_focus(1);
                 return FormEvent::Changed;
             }
-            Some(Key::Enter) if kind == Kind::Multi => {
+            Some(Key::Enter) if kind == Kind::Multi && !wrap => {
                 return self.edit(&KeyPress::char('\n'));
             }
             Some(Key::Enter) => return FormEvent::Submit,
@@ -650,7 +693,8 @@ impl Form {
     }
 
     fn edit(&mut self, press: &KeyPress) -> FormEvent {
-        let multi = self.controls[self.focus].kind == Kind::Multi;
+        let multi =
+            self.controls[self.focus].kind == Kind::Multi && !self.controls[self.focus].wrap;
         let field = &mut self.controls[self.focus].field;
         if multi && matches!(press.plain(), Some(Key::Up | Key::Down)) {
             move_line(field, press.plain() == Some(Key::Down));
@@ -717,11 +761,13 @@ impl Form {
             kind: kind.to_owned(),
             text,
             cursor: c.field.cursor(),
+            selection: c.field.selection().unwrap_or((0, 0)),
             checked: c.checked,
             options,
             focused: i == self.focus,
             error: c.error.clone().unwrap_or_default(),
             width: c.width,
+            wrap: c.wrap,
             lines,
             more_above: top,
             more_below: if c.kind == Kind::List {
@@ -773,6 +819,9 @@ pub struct ControlView {
     pub text: String,
     /// Cursor position in characters, in a text control.
     pub cursor: usize,
+    /// The selected characters (start, end) in a text control; equal when
+    /// nothing is selected.
+    pub selection: (usize, usize),
     /// A checkbox is ticked.
     pub checked: bool,
     /// All the values of an option.
@@ -783,6 +832,8 @@ pub struct ControlView {
     pub error: String,
     /// Columns of a text field that does not stretch (0: it stretches).
     pub width: usize,
+    /// A multi-line text that wraps long lines.
+    pub wrap: bool,
     /// The rows of a list that show now.
     pub lines: Vec<LineView>,
     /// Rows of the list above and below the ones shown.

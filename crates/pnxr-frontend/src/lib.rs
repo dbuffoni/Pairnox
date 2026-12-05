@@ -28,6 +28,7 @@ pub mod disks;
 pub mod drives;
 pub mod editors;
 pub mod export;
+pub mod filter_bar;
 pub mod form;
 pub mod frecency;
 pub mod fuzzy;

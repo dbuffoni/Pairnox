@@ -16,6 +16,7 @@ impl App {
         }
         self.status = None;
         match self.overlay.take() {
+            None if self.filter_bar_key(&press) => {}
             None => {
                 self.history.clear();
                 self.normal_key(press)
@@ -95,6 +96,7 @@ impl App {
     pub fn paste(&mut self, text: &str) {
         let accepts = match &self.overlay {
             Some(Overlay::Input(_)) => true,
+            None => self.filter_bar().is_some(),
             Some(Overlay::Choose(dialog)) => dialog.query.is_some(),
             Some(Overlay::Commands(palette)) => !palette.recording,
             // A field of a form takes it; a list or a button does not.
@@ -145,10 +147,13 @@ impl App {
             return;
         }
         let page = self.page.max(1) as isize;
+        let chord = press.chord;
+        // A key with Ctrl that is a command (Ctrl+Shift+Up opens a new panel)
+        // is that command, not a selection.
+        let command = chord.ctrl && self.context.keymap.action_for(&chord).is_some();
         let panel = self.workspace.active_mut();
         // Shift+arrows (also with Ctrl) select as the cursor moves.
-        let chord = press.chord;
-        if chord.shift && !chord.alt {
+        if chord.shift && !chord.alt && !command {
             match chord.key {
                 Key::Up => return panel.extend_selection(-1),
                 Key::Down => return panel.extend_selection(1),
@@ -166,7 +171,7 @@ impl App {
             Some(Key::PageDown) => return panel.move_cursor(page),
             Some(Key::Home) => return panel.set_cursor(0),
             Some(Key::End) => return panel.set_cursor(usize::MAX),
-            Some(Key::Esc) if !panel.filter().is_empty() => return panel.set_filter(""),
+            Some(Key::Esc) if panel.filter_active() => return panel.clear_filter(),
             // The differences marked by Compare go away with Esc, in both
             // panels; any other selection only in the active one.
             Some(Key::Esc) if self.compare_marks => {
@@ -264,9 +269,6 @@ impl App {
                     if let InputPurpose::ArchivePassword(container) = &dialog.purpose {
                         self.password_declined.insert(container.to_string());
                     }
-                    if dialog.purpose == InputPurpose::QuickFilter {
-                        self.workspace.active_mut().set_filter("");
-                    }
                     return back;
                 }
                 if key == Some(Key::Enter) {
@@ -307,17 +309,9 @@ impl App {
                         return None;
                     }
                 }
-                if dialog.field.handle(&press) {
-                    match &dialog.purpose {
-                        InputPurpose::InstallServe => {
-                            dialog.preview =
-                                crate::install::hints(dialog.field.text(), &*self.context.remotes)
-                        }
-                        InputPurpose::QuickFilter => {
-                            self.workspace.active_mut().set_filter(dialog.field.text())
-                        }
-                        _ => {}
-                    }
+                if dialog.field.handle(&press) && dialog.purpose == InputPurpose::InstallServe {
+                    dialog.preview =
+                        crate::install::hints(dialog.field.text(), &*self.context.remotes)
                 }
                 Some(Overlay::Input(dialog))
             }
@@ -555,6 +549,7 @@ impl App {
                     self.pack_form_key(dialog, paths, press)
                 }
                 crate::dialogs::FormPurpose::Export => self.export_form_key(dialog, press),
+                crate::dialogs::FormPurpose::NewFile => self.new_file_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Import => self.import_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Connection(state) => {
                     self.connection_form_key(dialog, state, press)

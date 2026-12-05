@@ -237,6 +237,11 @@ pub fn confirm(default_no: bool) -> String {
     }
 }
 
+/// The quick filter bar (shown in the status line while it is open).
+pub fn filter_bar() -> String {
+    with_help(&list("keep", &["Ctrl+R: regex", "Ctrl+T: type"], "clear"))
+}
+
 /// A list: `verb` is what Enter does, `extra` the keys it adds, `esc` the
 /// last part (`cancel` for a step of a question, `close` otherwise).
 pub fn list(verb: &str, extra: &[&str], esc: &str) -> String {
