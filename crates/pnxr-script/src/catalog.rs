@@ -28,6 +28,17 @@ use crate::source::{self, Lock, Repository};
 /// settings can replace it or switch it off.
 pub const OFFICIAL_URL: &str = "https://github.com/dbuffoni/pairnox-plugins.git";
 
+/// Addresses that were the official repository before the plugins moved to
+/// their own repository (0.8.11). A saved setting or repository entry with
+/// one of them means the official one, so nobody is left on a repository
+/// that no longer has plugins.
+pub const FORMER_OFFICIAL_URLS: &[&str] = &["https://github.com/dbuffoni/Pairnox"];
+
+/// Whether `url` is one of the [`FORMER_OFFICIAL_URLS`].
+pub fn is_former_official(url: &str) -> bool {
+    FORMER_OFFICIAL_URLS.iter().any(|old| same_url(old, url))
+}
+
 /// The folder of a repository that holds the catalogue (one file per plugin).
 pub const CATALOG_FOLDER: &str = "catalog";
 
@@ -67,7 +78,12 @@ impl RepositorySpec {
     /// The official slot with the address of the settings (`url` or
     /// `url#ref`); the built-in one when it is empty or not an address.
     pub fn official_at(address: Option<&str>) -> Self {
-        match address.map(str::trim).filter(|a| !a.is_empty()).and_then(Self::parse) {
+        match address
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .and_then(Self::parse)
+            .filter(|s| !is_former_official(&s.url))
+        {
             Some(spec) => RepositorySpec { official: true, ..spec },
             None => Self::official(),
         }
@@ -120,6 +136,13 @@ pub fn repositories(
         list.push(RepositorySpec::official_at(official_url));
     }
     for repository in extra {
+        // The address the official one had before 0.8.11 is the official one.
+        if is_former_official(&repository.url) {
+            if list.is_empty() {
+                list.push(RepositorySpec::official());
+            }
+            continue;
+        }
         if !list.iter().any(|r: &RepositorySpec| {
             same_url(&r.url, &repository.url) && r.reference == repository.reference
         }) {
@@ -239,8 +262,15 @@ pub fn scan(root: &Path, spec: &RepositorySpec) -> (Vec<Entry>, Vec<String>) {
     let mut names: Vec<_> = match fs::read_dir(&folder) {
         Ok(read) => read.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name()).collect(),
         Err(_) => {
-            problems
-                .push(format!("{}: no {CATALOG_FOLDER}/ or {PLUGINS_FOLDER}/ folder", spec.url));
+            let hint = if is_former_official(&spec.url) {
+                format!("; the official plugins are now at {OFFICIAL_URL}")
+            } else {
+                String::new()
+            };
+            problems.push(format!(
+                "{}: no {CATALOG_FOLDER}/ or {PLUGINS_FOLDER}/ folder, so it lists no plugins{hint}",
+                spec.url
+            ));
             return (entries, problems);
         }
     };
@@ -1258,6 +1288,19 @@ mod tests {
     fn the_official_slot_can_be_pointed_somewhere_else() {
         assert_eq!(RepositorySpec::official_at(None).url, OFFICIAL_URL);
         assert_eq!(RepositorySpec::official_at(Some("  ")).url, OFFICIAL_URL);
+        // The address of before 0.8.11 means the official one.
+        assert_eq!(
+            RepositorySpec::official_at(Some("https://github.com/dbuffoni/Pairnox.git")).url,
+            OFFICIAL_URL
+        );
+        let old = RepositorySpec::new("https://github.com/dbuffoni/Pairnox", None);
+        let other = RepositorySpec::new("https://other/x.git", None);
+        let list = repositories(true, None, &[old.clone(), other.clone()]);
+        assert_eq!(list.len(), 2);
+        assert!(list[0].is_official() && list[0].url == OFFICIAL_URL && list[1].url == other.url);
+        let list = repositories(false, None, &[old]);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].url, OFFICIAL_URL);
         let custom = RepositorySpec::official_at(Some("github:me/mine#v2"));
         assert!(custom.is_official());
         assert_eq!(custom.label(), "https://github.com/me/mine.git#v2");

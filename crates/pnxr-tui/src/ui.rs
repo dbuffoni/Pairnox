@@ -1261,29 +1261,66 @@ fn draw_multi(
     cursor: &mut Option<(usize, usize)>,
     spots: &mut Vec<(usize, usize, usize, usize, Target)>,
 ) {
-    let height = usize::from(screen_height).saturating_sub(12).clamp(4, 14);
+    let height = if control.wrap {
+        usize::from(screen_height).saturating_sub(14).clamp(3, 6)
+    } else {
+        usize::from(screen_height).saturating_sub(12).clamp(4, 14)
+    };
     let width = inner_width.saturating_sub(2).max(8);
-    let rows: Vec<&str> = control.text.split('\n').collect();
     let before: Vec<char> = control.text.chars().take(control.cursor).collect();
     let row = before.iter().filter(|c| **c == '\n').count();
     let column = before.iter().rev().take_while(|c| **c != '\n').count();
-    let top = row.saturating_sub(height - 1);
-    for n in 0..height {
-        let text = rows.get(top + n).copied().unwrap_or("");
+    // The rows as they are drawn: (row of the text, first column, text).
+    // A wrapping text is cut at the width; any other one scrolls sideways.
+    let mut drawn: Vec<(usize, usize, String)> = Vec::new();
+    let (mut at_row, mut at_column) = (0, 0);
+    for (n, text) in control.text.split('\n').enumerate() {
         let chars: Vec<char> = text.chars().collect();
-        let skip = if top + n == row { column.saturating_sub(width - 1) } else { 0 };
+        if control.wrap {
+            let mut start = 0;
+            loop {
+                let end = (start + width).min(chars.len());
+                // The cursor at the very end of a full row goes on the next one.
+                let last = end == chars.len();
+                if n == row && column >= start && (column < end || (last && column <= end)) {
+                    (at_row, at_column) = (drawn.len(), column - start);
+                }
+                drawn.push((n, start, chars[start..end].iter().collect()));
+                if last {
+                    if n == row && column == end && end - start == width {
+                        drawn.push((n, end, String::new()));
+                        (at_row, at_column) = (drawn.len() - 1, 0);
+                    }
+                    break;
+                }
+                start = end;
+            }
+        } else {
+            let skip = if n == row { column.saturating_sub(width - 1) } else { 0 };
+            if n == row {
+                (at_row, at_column) = (drawn.len(), column - skip);
+            }
+            drawn.push((n, skip, chars.iter().skip(skip).take(width).collect()));
+        }
+    }
+    if !control.label.is_empty() {
+        lines.push(Line::raw(format!(" {}", control.label)));
+    }
+    let top = at_row.saturating_sub(height - 1);
+    for n in 0..height {
+        let (logical, skip, shown) =
+            drawn.get(top + n).cloned().unwrap_or((drawn.len(), 0, String::new()));
         spots.push((
             1,
             lines.len(),
             width,
             1,
-            Target::Text { id: control.id.clone(), skip, top: top + n },
+            Target::Text { id: control.id.clone(), skip, top: logical },
         ));
-        let shown: String = chars.iter().skip(skip).take(width).collect();
         lines.push(Line::styled(format!(" {shown:<width$}"), Style::new().bg(Color::DarkGray)));
     }
     if control.focused {
-        *cursor = Some((1 + column.min(width - 1), lines.len() - height + (row - top)));
+        *cursor = Some((1 + at_column.min(width - 1), lines.len() - height + (at_row - top)));
     }
 }
 

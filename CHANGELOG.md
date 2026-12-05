@@ -5,6 +5,13 @@
 - **Coming back to the window gives the keyboard back to the application** (Qt), so a dialog
   in front takes its keys at once, without a click. The terminal version needs nothing: the
   terminal keeps the keys itself.
+- **The AI "Ask" box wraps.** The request to the AI was one line that scrolled past the box;
+  it is now a box of several rows (terminal and window) that wraps long text, and Enter still
+  sends it.
+- **Plugins window: the old official address is migrated.** Builds before 0.8.11 used
+  `github.com/dbuffoni/Pairnox` as the official plugin repository; a saved entry or
+  catalogue address with it now means the official `pairnox-plugins`, and a repository
+  without `catalog/` or `plugins/` says so and, for the old address, where the plugins went.
 
 ## 0.9.1 (in progress)
 
