@@ -23,6 +23,10 @@ pub use pnxr_host::{
 /// assistants (`pnxr run --guide`).
 pub const GUIDE: &str = pnxr_rhai::GUIDE;
 
+/// The reference of the API, the names the engine registers and the syntax
+/// check, for editors.
+pub use pnxr_rhai::{check as check_syntax, function_names, reference};
+
 /// The version of the scripting API (`"api"` in `plugin.json`).
 pub const API_VERSION: u32 = 2;
 
