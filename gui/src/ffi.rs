@@ -89,6 +89,14 @@ pub mod qobject {
         #[qinvokable]
         fn input_click(self: Pin<&mut Commander>, column: i32);
 
+        /// A click in the field of the quick filter bar, at character `column`.
+        #[qinvokable]
+        fn filter_click(self: Pin<&mut Commander>, column: i32);
+
+        /// A click on an option of the quick filter bar (0 regex, 1 type).
+        #[qinvokable]
+        fn filter_option(self: Pin<&mut Commander>, option: i32);
+
         /// The wheel over a dialog.
         #[qinvokable]
         fn scroll_overlay(self: Pin<&mut Commander>, lines: i32);

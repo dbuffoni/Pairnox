@@ -16,6 +16,7 @@ impl App {
         }
         self.status = None;
         match self.overlay.take() {
+            None if self.filter_bar_key(&press) => {}
             None => {
                 self.history.clear();
                 self.normal_key(press)
@@ -95,6 +96,7 @@ impl App {
     pub fn paste(&mut self, text: &str) {
         let accepts = match &self.overlay {
             Some(Overlay::Input(_)) => true,
+            None => self.filter_bar().is_some(),
             Some(Overlay::Choose(dialog)) => dialog.query.is_some(),
             Some(Overlay::Commands(palette)) => !palette.recording,
             // A field of a form takes it; a list or a button does not.
@@ -169,7 +171,7 @@ impl App {
             Some(Key::PageDown) => return panel.move_cursor(page),
             Some(Key::Home) => return panel.set_cursor(0),
             Some(Key::End) => return panel.set_cursor(usize::MAX),
-            Some(Key::Esc) if !panel.filter().is_empty() => return panel.set_filter(""),
+            Some(Key::Esc) if panel.filter_active() => return panel.clear_filter(),
             // The differences marked by Compare go away with Esc, in both
             // panels; any other selection only in the active one.
             Some(Key::Esc) if self.compare_marks => {
@@ -267,9 +269,6 @@ impl App {
                     if let InputPurpose::ArchivePassword(container) = &dialog.purpose {
                         self.password_declined.insert(container.to_string());
                     }
-                    if dialog.purpose == InputPurpose::QuickFilter {
-                        self.workspace.active_mut().set_filter("");
-                    }
                     return back;
                 }
                 if key == Some(Key::Enter) {
@@ -310,17 +309,9 @@ impl App {
                         return None;
                     }
                 }
-                if dialog.field.handle(&press) {
-                    match &dialog.purpose {
-                        InputPurpose::InstallServe => {
-                            dialog.preview =
-                                crate::install::hints(dialog.field.text(), &*self.context.remotes)
-                        }
-                        InputPurpose::QuickFilter => {
-                            self.workspace.active_mut().set_filter(dialog.field.text())
-                        }
-                        _ => {}
-                    }
+                if dialog.field.handle(&press) && dialog.purpose == InputPurpose::InstallServe {
+                    dialog.preview =
+                        crate::install::hints(dialog.field.text(), &*self.context.remotes)
                 }
                 Some(Overlay::Input(dialog))
             }

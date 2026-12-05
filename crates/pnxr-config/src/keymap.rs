@@ -387,7 +387,7 @@ impl Action {
             Action::Refresh => "Reads the folders of both panels again.",
             Action::ToggleHidden => "Shows or hides hidden files.",
             Action::QuickFilter => {
-                "Narrows the listing as you type (`*.pdf`, `report`). Esc clears the filter."
+                "Opens a bar above the panel and narrows the listing as you type (`*.pdf`, `report`); Ctrl+R reads the text as a regular expression and Ctrl+T limits it to files or folders. Enter keeps the filter, Esc clears it."
             }
             Action::SortName => "Sorts by name; pressing it again reverses the order.",
             Action::SortExtension => "Sorts by extension; pressing it again reverses the order.",

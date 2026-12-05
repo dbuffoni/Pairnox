@@ -277,8 +277,6 @@ pub enum InputPurpose {
     },
     /// The message of a Git commit in this folder.
     GitCommit(std::path::PathBuf),
-    /// Filter the panel while typing.
-    QuickFilter,
     /// Pack these items into the typed archive.
     PackInto(Vec<VfsPath>),
     /// The password of an encrypted archive (the container file).

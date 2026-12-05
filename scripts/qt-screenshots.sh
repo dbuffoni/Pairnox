@@ -61,6 +61,10 @@ for theme in dark light; do
     shot plugins-official-address $theme $size "Ctrl+X End Enter F7 F4"
     shot scripts-new $theme $size "F9 s c r i p t s Enter Ctrl+N"
     shot select-mask $theme $size "+"
+    # 0.9.2: the quick filter is a bar above the list, not a dialog.
+    shot filter-bar $theme $size "Ctrl+S n o"
+    shot filter-bar-options $theme $size "Ctrl+S . * Ctrl+R Ctrl+T"
+    shot filter-bar-kept $theme $size "Ctrl+S n o Enter"
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"

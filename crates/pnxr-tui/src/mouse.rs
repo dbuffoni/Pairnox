@@ -81,6 +81,12 @@ impl Pointer {
             self.in_window(app, event);
             return;
         }
+        if matches!(event.kind, MouseEventKind::Down(MouseButton::Left))
+            && app.bar_click_at(event.column, event.row)
+        {
+            self.pressed = None;
+            return;
+        }
         let found = match app.pane_at(event.column, event.row) {
             Some(area) => {
                 // A click or the wheel on a stacked panel that is not the

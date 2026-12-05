@@ -195,6 +195,106 @@ Rectangle {
             }
         }
 
+        // The quick filter bar, above the list it filters: the keys still go
+        // to the application, this only shows the field and the options.
+        RowLayout {
+            id: filterBar
+            readonly property var bar: panel.view ? panel.view.filter_bar : null
+            visible: bar !== null && bar !== undefined
+            Layout.fillWidth: true
+            spacing: 8
+            Label {
+                text: "Filter"
+                font.bold: true
+            }
+            Rectangle {
+                id: barField
+                Layout.fillWidth: true
+                implicitHeight: panel.theme.rowHeight + 4
+                color: palette.window
+                border.width: 1
+                border.color: filterBar.bar && filterBar.bar.error !== "" ? panel.theme.errorColor
+                              : palette.highlight
+                clip: true
+                readonly property string typed: filterBar.bar ? filterBar.bar.text : ""
+                readonly property int at: filterBar.bar ? filterBar.bar.cursor : 0
+                readonly property real shift: Math.min(0, width - 14 - beforeBar.advanceWidth)
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 4 + barField.shift
+                    text: barField.typed
+                    font: panel.theme.fixedFont
+                    color: filterBar.bar && filterBar.bar.error !== "" ? panel.theme.errorColor
+                           : palette.text
+                    textFormat: Text.PlainText
+                }
+                TextMetrics {
+                    id: beforeBar
+                    font: panel.theme.fixedFont
+                    text: Array.from(barField.typed).slice(0, barField.at).join("")
+                }
+                Rectangle {
+                    x: 4 + barField.shift + beforeBar.advanceWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 2
+                    height: panel.theme.rowHeight
+                    color: palette.text
+                }
+                TextMetrics { id: barCell; font: panel.theme.fixedFont; text: "M" }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: (mouse) => {
+                        panel.theme.app.filter_click(Math.max(0,
+                            Math.round((mouse.x - 4 - barField.shift) / barCell.advanceWidth)))
+                        panel.theme.focusKeys()
+                    }
+                }
+            }
+            // The regular expression option.
+            Rectangle {
+                implicitWidth: regexLabel.implicitWidth + 12
+                implicitHeight: regexLabel.implicitHeight + 4
+                radius: 2
+                color: filterBar.bar && filterBar.bar.regex ? palette.highlight : palette.button
+                Label {
+                    id: regexLabel
+                    anchors.centerIn: parent
+                    text: (filterBar.bar && filterBar.bar.regex ? "☑ " : "☐ ")
+                          + "Regex " + (filterBar.bar ? filterBar.bar.regex_key : "")
+                    color: filterBar.bar && filterBar.bar.regex ? palette.highlightedText
+                           : panel.theme.buttonInk
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        panel.theme.app.filter_option(0)
+                        panel.theme.focusKeys()
+                    }
+                }
+            }
+            // All, files only or folders only.
+            Rectangle {
+                implicitWidth: kindsLabel.implicitWidth + 12
+                implicitHeight: kindsLabel.implicitHeight + 4
+                radius: 2
+                color: filterBar.bar && filterBar.bar.kinds !== "all" ? palette.highlight : palette.button
+                Label {
+                    id: kindsLabel
+                    anchors.centerIn: parent
+                    text: "Show: " + (filterBar.bar ? filterBar.bar.kinds + " " + filterBar.bar.kinds_key : "")
+                    color: filterBar.bar && filterBar.bar.kinds !== "all" ? palette.highlightedText
+                           : panel.theme.buttonInk
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        panel.theme.app.filter_option(1)
+                        panel.theme.focusKeys()
+                    }
+                }
+            }
+        }
+
         // The text of pnxr_folder.md, at most a third of the panel.
         Text {
             Layout.fillWidth: true
