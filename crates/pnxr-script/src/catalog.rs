@@ -34,8 +34,6 @@ pub const OFFICIAL_URL: &str = "https://github.com/dbuffoni/pairnox-plugins.git"
 /// that no longer has plugins.
 pub const FORMER_OFFICIAL_URLS: &[&str] = &[
     "https://github.com/dbuffoni/Pairnox",
-    "https://github.com/dbuffoni/NemesisCommander",
-    "https://github.com/dbuffoni/SuperCommander",
 ];
 
 /// Whether `url` is one of the [`FORMER_OFFICIAL_URLS`].
