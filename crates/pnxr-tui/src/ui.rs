@@ -1440,13 +1440,9 @@ fn draw_multi(
         ));
         // The characters before this row, to place the selection on it.
         let chars: Vec<char> = shown.chars().collect();
-        let begins: usize = control
-            .text
-            .split('\n')
-            .take(logical)
-            .map(|r| r.chars().count() + 1)
-            .sum::<usize>()
-            + skip;
+        let begins: usize =
+            control.text.split('\n').take(logical).map(|r| r.chars().count() + 1).sum::<usize>()
+                + skip;
         let sel = control.selection;
         let sel =
             (sel.1 > sel.0).then(|| (sel.0.saturating_sub(begins), sel.1.saturating_sub(begins)));
