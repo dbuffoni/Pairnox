@@ -127,6 +127,8 @@ pub struct PanelView {
     pub marked: bool,
     /// Where a stacked panel stands (`▲1 2/5 ▼2`), empty otherwise.
     pub place: String,
+    /// The quick filter bar above the list, while it is open on this panel.
+    pub filter_bar: Option<crate::filter_bar::FilterBarView>,
 }
 
 /// A tab of a panel.
@@ -614,6 +616,11 @@ impl Screen {
             Some(status) => {
                 StatusView { text: status.text.clone(), message: true, error: status.error }
             }
+            None if app.filter_bar_hint().is_some() => StatusView {
+                text: app.filter_bar_hint().unwrap_or_default(),
+                message: false,
+                error: false,
+            },
             None => StatusView {
                 text: entry_details(
                     app.workspace.active(),
@@ -815,6 +822,11 @@ fn panel_view_at(app: &mut App, side: SideId, at: usize, rows: usize) -> PanelVi
         front: in_front,
         marked: false,
         place: String::new(),
+        filter_bar: if active {
+            app.filter_bar().filter(|bar| bar.target.1 == at).map(|bar| bar.view())
+        } else {
+            None
+        },
         folder_text: {
             // A run of blank lines counts as one: the window shows little.
             let mut lines: Vec<RichLineView> = Vec::new();
@@ -1001,6 +1013,7 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
         front: true,
         marked: false,
         place: String::new(),
+        filter_bar: None,
     }
 }
 
@@ -1249,8 +1262,17 @@ pub fn panel_footer(panel: &Panel) -> String {
         let count = panel.entries().iter().filter(|e| e.name != PARENT).count();
         format!("{count} item{}", if count == 1 { "" } else { "s" })
     };
-    if !panel.filter().is_empty() {
-        text.push_str(&format!("  filter: {} (Esc clears)", panel.filter()));
+    if panel.filter_active() {
+        let mut options = Vec::new();
+        if panel.filter_regex() {
+            options.push("regex");
+        }
+        if panel.filter_kinds() != pnxr_panel::FilterKinds::All {
+            options.push(panel.filter_kinds().label());
+        }
+        let options =
+            if options.is_empty() { String::new() } else { format!(" [{}]", options.join(", ")) };
+        text.push_str(&format!("  filter: {}{options} (Esc clears)", panel.filter()));
     }
     if panel.branch_truncated() {
         text.push_str(&format!("  (first {} files only)", pnxr_panel::BRANCH_LIMIT));

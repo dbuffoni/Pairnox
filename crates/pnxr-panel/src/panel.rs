@@ -135,6 +135,10 @@ pub struct Panel {
     sort: SortSpec,
     show_hidden: bool,
     filter: String,
+    /// The filter text is a regular expression.
+    filter_regex: bool,
+    /// Which kinds of entries the filter lets through.
+    filter_kinds: FilterKinds,
     back: Vec<VfsPath>,
     forward: Vec<VfsPath>,
     /// Name to put the cursor on once the next listing arrives.
@@ -233,6 +237,8 @@ impl Panel {
             sort,
             show_hidden,
             filter: String::new(),
+            filter_regex: false,
+            filter_kinds: FilterKinds::All,
             back: Vec::new(),
             forward: Vec::new(),
             focus_after_load: None,
@@ -452,7 +458,13 @@ impl Panel {
 
     /// Recomputes the visible rows and puts the cursor on `focus` if given.
     fn rebuild(&mut self, focus: Option<&str>) {
-        let filter = Mask::parse(&quick_filter_mask(&self.filter)).unwrap_or_default();
+        let mask = if self.filter_regex && !self.filter.trim().is_empty() {
+            format!("re:{}", self.filter.trim())
+        } else {
+            quick_filter_mask(&self.filter)
+        };
+        let filter = Mask::parse(&mask).unwrap_or_default();
+        let kinds = self.filter_kinds;
         let mut visible = Vec::with_capacity(self.all.len() + 1);
         // In the branch view `..` always leaves the view.
         if self.branch || self.location.parent().is_some() {
@@ -464,6 +476,7 @@ impl Panel {
                 .filter(|e| !(HIDE_DS_STORE.load(Ordering::Relaxed) && is_ds_store(&e.name)))
                 .filter(|e| self.show_hidden || !is_hidden_entry(e))
                 .filter(|e| filter.matches(&e.name))
+                .filter(|e| kinds.allows(e))
                 .cloned(),
         );
         self.visible = visible;
@@ -768,11 +781,83 @@ impl Panel {
     }
 
     /// Sets the quick filter. Plain text matches anywhere in the name
-    /// (case-insensitive); text with `*` or `?` is a mask.
+    /// (case-insensitive); text with `*` or `?` is a mask. The options are
+    /// left as they are.
     pub fn set_filter(&mut self, text: &str) {
         self.filter = text.to_owned();
         let focus = self.current_entry().map(|e| e.name.clone());
         self.rebuild(focus.as_deref());
+    }
+
+    /// Sets the quick filter with its options: `regex` reads the text as a
+    /// regular expression; `kinds` limits it to files or to folders.
+    pub fn set_filter_with(&mut self, text: &str, regex: bool, kinds: FilterKinds) {
+        self.filter = text.to_owned();
+        self.filter_regex = regex;
+        self.filter_kinds = kinds;
+        let focus = self.current_entry().map(|e| e.name.clone());
+        self.rebuild(focus.as_deref());
+    }
+
+    /// Clears the quick filter and its options.
+    pub fn clear_filter(&mut self) {
+        self.set_filter_with("", false, FilterKinds::All);
+    }
+
+    /// The text is read as a regular expression.
+    pub fn filter_regex(&self) -> bool {
+        self.filter_regex
+    }
+
+    /// Which kinds of entries the filter lets through.
+    pub fn filter_kinds(&self) -> FilterKinds {
+        self.filter_kinds
+    }
+
+    /// Anything narrows the listing: text, or files only / folders only.
+    pub fn filter_active(&self) -> bool {
+        !self.filter.trim().is_empty() || self.filter_kinds != FilterKinds::All
+    }
+}
+
+/// Which kinds of entries the quick filter lets through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FilterKinds {
+    /// Files and folders.
+    #[default]
+    All,
+    /// Files only (folders stay hidden).
+    Files,
+    /// Folders only.
+    Folders,
+}
+
+impl FilterKinds {
+    /// The next choice: all, files, folders, all…
+    pub fn next(self) -> Self {
+        match self {
+            FilterKinds::All => FilterKinds::Files,
+            FilterKinds::Files => FilterKinds::Folders,
+            FilterKinds::Folders => FilterKinds::All,
+        }
+    }
+
+    /// Its name for the screen.
+    pub fn label(self) -> &'static str {
+        match self {
+            FilterKinds::All => "all",
+            FilterKinds::Files => "files",
+            FilterKinds::Folders => "folders",
+        }
+    }
+
+    fn allows(self, entry: &Entry) -> bool {
+        let dir = entry.is_dir();
+        match self {
+            FilterKinds::All => true,
+            FilterKinds::Files => !dir,
+            FilterKinds::Folders => dir,
+        }
     }
 }
 

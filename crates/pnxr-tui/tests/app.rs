@@ -588,6 +588,73 @@ async fn quick_filter_narrows_while_typing() {
 }
 
 #[tokio::test]
+async fn quick_filter_is_a_bar_above_the_list_not_a_dialog() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+S");
+    assert!(h.app.overlay().is_none(), "no dialog hides the files being filtered");
+    h.type_text("txt");
+    let screen = h.screen();
+    assert!(screen.contains("Filter: txt"), "{screen}");
+    assert!(screen.contains("[ ] Regex") && screen.contains("Show: all"), "{screen}");
+    assert!(screen.contains("a.txt") && screen.contains("notes.txt"), "the list stays in sight");
+    assert!(!screen.contains("docs"), "{screen}");
+    assert!(screen.contains("Enter: keep") && screen.contains("Esc: clear"), "{screen}");
+    pnxr_frontend::hints::check(&h.app.filter_bar_hint().unwrap()).unwrap();
+    // Up and Down move in the list while the bar is open.
+    h.key("Down");
+    assert_eq!(h.current(), "a.txt");
+    h.key("Enter");
+    assert!(h.screen().contains("filter: txt"));
+    assert!(!h.screen().contains("Filter: txt"), "the bar is closed");
+    // The keys belong to the list again, and Ctrl+S brings the filter back.
+    h.key("Ctrl+S");
+    assert!(h.screen().contains("Filter: txt"));
+    h.key("Esc");
+    assert_eq!(h.names(SideId::Left).len(), 4);
+}
+
+#[tokio::test]
+async fn quick_filter_options_are_regex_and_kind() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+S");
+    h.type_text("^n.*t$");
+    assert_eq!(h.names(SideId::Left), [".."], "as a mask it matches nothing");
+    h.key("Ctrl+R");
+    assert_eq!(h.names(SideId::Left), ["..", "notes.txt"]);
+    assert!(h.screen().contains("[x] Regex"));
+    // A broken expression filters nothing and is shown in the bar.
+    h.type_text("(");
+    assert_eq!(h.names(SideId::Left).len(), 4);
+    h.type_text("");
+    // Folders only, then files only.
+    h.key("Ctrl+T");
+    assert_eq!(h.names(SideId::Left), ["..", "a.txt", "notes.txt"]);
+    h.key("Ctrl+T");
+    assert_eq!(h.names(SideId::Left), ["..", "docs"]);
+    assert!(h.screen().contains("Show: folders"));
+    h.key("Enter");
+    assert!(h.screen().contains("[regex, folders]"));
+    h.key("Esc");
+    assert_eq!(h.names(SideId::Left).len(), 4, "Esc in the list clears text and options");
+}
+
+#[tokio::test]
+async fn quick_filter_bar_is_clicked_with_the_mouse() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+S");
+    let _ = h.screen();
+    let spot = h
+        .app
+        .hits
+        .iter()
+        .find(|hit| matches!(&hit.target, pnxr_frontend::Target::BarOption(_)))
+        .map(|hit| (hit.x, hit.y))
+        .expect("the options can be clicked");
+    assert!(h.app.bar_click_at(spot.0, spot.1));
+    assert!(h.screen().contains("[x] Regex"));
+}
+
+#[tokio::test]
 async fn f1_shows_the_main_shortcuts() {
     let mut h = Harness::new().await;
     h.key("F1");
@@ -4697,7 +4764,6 @@ async fn every_dialog_has_a_key_row_in_one_convention() {
         ("disk usage", &["Ctrl+F7"]),
         ("viewer", &["F3"]),
         ("select mask", &["+"]),
-        ("quick filter", &["Ctrl+S"]),
     ];
     for (name, keys) in cases {
         h.focus("a.txt");

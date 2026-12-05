@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.2 (in progress)
+
+- **The quick filter is a bar above the panel, not a dialog.** The dialog covered
+  the files being filtered. The bar (**Ctrl+S**) filters as you type while the list
+  stays in sight and keeps moving with Up, Down, PgUp and PgDn. Two options:
+  **Ctrl+R** regular expression (an invalid one shows in red and filters nothing) and
+  **Ctrl+T** all / files only / folders only; the mouse works on the field and on
+  both. **Enter** keeps the filter, **Esc** clears it, **F1** explains it. The footer
+  of the panel shows the options that are on. The same in the terminal interface and
+  in the window; the open key can still be changed. Qt pictures added.
+
 ## 0.9.0 (in progress)
 
 - **`pnxr-sdk` version `2.0.0`.** The major is the scripting API the crate is written

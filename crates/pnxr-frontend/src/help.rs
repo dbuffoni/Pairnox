@@ -40,6 +40,21 @@ pub fn conflict_lines() -> Vec<String> {
     ])
 }
 
+/// The help of the quick filter bar; `open` is the key that opens it.
+pub fn filter_bar_lines(open: &str) -> Vec<String> {
+    lines(&[
+        "The list narrows as you type. Plain text matches anywhere in the name;",
+        "* and ? make it a mask (*.pdf), and a ! in front leaves names out.",
+        "Ctrl+R reads the text as a regular expression. Ctrl+T cycles between",
+        "files and folders, files only and folders only.",
+        "Up, Down, PgUp and PgDn move in the list while you type.",
+        "Enter keeps the filter and gives the keys back to the list; Esc clears",
+        "it. The footer of the panel shows the filter that is kept; Esc in the",
+        "list clears it.",
+        &format!("{open} opens the bar again, with the filter that is kept."),
+    ])
+}
+
 /// A help window: title and lines.
 pub type Help = (String, Vec<String>);
 

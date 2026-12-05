@@ -259,6 +259,23 @@ impl qobject::Commander {
         self.refresh();
     }
 
+    pub(crate) fn filter_click(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.filter_click(column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn filter_option(mut self: Pin<&mut Self>, option: i32) {
+        self.as_mut().rust_mut().with_app(|app| {
+            let option = if option == 0 {
+                pnxr_frontend::filter_bar::FilterOption::Regex
+            } else {
+                pnxr_frontend::filter_bar::FilterOption::Kinds
+            };
+            app.filter_option(option)
+        });
+        self.refresh();
+    }
+
     pub(crate) fn scroll_overlay(mut self: Pin<&mut Self>, lines: i32) {
         self.as_mut().rust_mut().with_app(|app| app.scroll_overlay(lines as isize));
         self.refresh();

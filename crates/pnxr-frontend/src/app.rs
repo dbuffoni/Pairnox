@@ -475,6 +475,8 @@ pub struct App {
     pub readouts: crate::speed::Steady,
     /// The quick view (Ctrl+Q) and the file it shows.
     pub quick_view: Option<Option<Viewer>>,
+    /// The quick filter bar above the active panel, while it is open.
+    pub(crate) filter_bar: Option<crate::filter_bar::FilterBar>,
     /// First visible row of each side's list, kept by the renderer.
     pub scroll: [usize; 2],
     /// Rows per page, measured by the renderer.
@@ -921,6 +923,7 @@ impl App {
             undo: Vec::new(),
             undo_jobs: HashSet::new(),
             quick_view: None,
+            filter_bar: None,
             scroll: [0, 0],
             page: 20,
             dialog_scroll: 0,
@@ -1421,13 +1424,7 @@ impl App {
             }
             Action::BarRow => self.next_bar_row(),
             Action::QuickFilter => {
-                let current = self.workspace.active().filter().to_owned();
-                self.ask(
-                    "Quick filter",
-                    "Show only names containing (or a mask like *.rs):",
-                    &current,
-                    InputPurpose::QuickFilter,
-                );
+                self.open_filter_bar();
             }
             Action::SortName => self.workspace.active_mut().set_sort(SortKey::Name),
             Action::SortExtension => self.workspace.active_mut().set_sort(SortKey::Extension),
@@ -1690,8 +1687,6 @@ impl App {
                 }
                 Err(e) => self.set_error(e),
             },
-            // Already applied while typing.
-            InputPurpose::QuickFilter => {}
             InputPurpose::PackInto(paths) => {
                 let output = match resolve_location(&text, &here) {
                     Ok(output) => output,
@@ -2416,7 +2411,7 @@ impl App {
     }
 
     /// Keeps the quick view in sync with the cursor.
-    fn update_quick_view(&mut self) {
+    pub(crate) fn update_quick_view(&mut self) {
         let Some(current) = &self.quick_view else { return };
         let panel = self.workspace.active();
         let wanted = panel.current_path();

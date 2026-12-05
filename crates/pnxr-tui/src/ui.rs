@@ -14,6 +14,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 use pnxr_frontend::about;
 use pnxr_frontend::commands::CommandPalette;
 use pnxr_frontend::drives::drive_label;
+use pnxr_frontend::filter_bar::FilterOption;
 use pnxr_frontend::form::{ControlView, FormView};
 use pnxr_frontend::icons::icon_for;
 use pnxr_frontend::preview::Zoom;
@@ -281,11 +282,26 @@ fn draw_panel(
     }
     block = block.title_bottom(Line::styled(format!(" {} ", panel_footer(panel)), dim()));
 
-    let inner = block.inner(area);
+    let mut inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.height < 2 || inner.width < 8 {
         return;
     }
+    // The quick filter bar takes the first row inside the panel it filters.
+    let bar_rows = if is_active && in_front {
+        match app.filter_bar().filter(|bar| bar.target.1 == index).map(|bar| bar.view()) {
+            Some(view) if inner.height > 3 => {
+                let row = Rect::new(inner.x, inner.y, inner.width, 1);
+                let hits = draw_filter_bar(frame, &view, row);
+                app.hits.extend(hits);
+                inner = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 1);
+                1
+            }
+            _ => 0,
+        }
+    } else {
+        0
+    };
 
     let width = inner.width as usize;
     let show_date = width >= 40;
@@ -332,7 +348,7 @@ fn draw_panel(
     let slot = side_index(side);
     let cursor = panel.cursor();
     let offset = if in_front {
-        app.note_rows[slot] = note_rows;
+        app.note_rows[slot] = note_rows + bar_rows;
         let offset = scroll_offset(app.scroll[slot], cursor, rows, panel.entries().len());
         app.scroll[slot] = offset;
         offset
@@ -436,6 +452,68 @@ fn draw_panel(
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
+/// The quick filter bar: the label, the field and the two options, in one
+/// row. Returns where a click does something.
+fn draw_filter_bar(
+    frame: &mut Frame,
+    view: &pnxr_frontend::filter_bar::FilterBarView,
+    area: Rect,
+) -> Vec<Hit> {
+    let width = area.width as usize;
+    let long = width >= 52;
+    let label = if long { "Filter: " } else { "Filter " };
+    let regex = format!("[{}] Regex", if view.regex { 'x' } else { ' ' });
+    let kinds = if long { format!("Show: {}", view.kinds) } else { view.kinds.clone() };
+    let right_width = regex.chars().count() + 2 + kinds.chars().count();
+    let label_width = label.chars().count();
+    let field_width = width.saturating_sub(label_width + right_width + 2).max(4);
+    let mut field = TextField::new(&view.text);
+    field.set_cursor(view.cursor);
+    let (shown, cursor) = field_window(&field, field_width);
+    let mut field_style = Style::new().add_modifier(Modifier::UNDERLINED);
+    if !view.error.is_empty() {
+        field_style = field_style.fg(Color::Red);
+    }
+    let line = Line::from(vec![
+        Span::styled(label, bold()),
+        Span::styled(format!("{shown:<field_width$}"), field_style),
+        Span::raw("  "),
+        Span::styled(regex.clone(), if view.regex { bold() } else { Style::new() }),
+        Span::raw("  "),
+        Span::styled(kinds.clone(), if view.kinds == "all" { Style::new() } else { bold() }),
+    ]);
+    frame.render_widget(Paragraph::new(line), area);
+    frame.set_cursor_position(Position::new(
+        area.x + (label_width + cursor.min(field_width - 1)) as u16,
+        area.y,
+    ));
+    let regex_at = area.x + (label_width + field_width + 2) as u16;
+    let kinds_at = regex_at + regex.chars().count() as u16 + 2;
+    vec![
+        Hit::new(
+            area.x + label_width as u16,
+            area.y,
+            field_width as u16,
+            1,
+            Target::BarField { skip: view.cursor.saturating_sub(cursor) },
+        ),
+        Hit::new(
+            regex_at,
+            area.y,
+            regex.chars().count() as u16,
+            1,
+            Target::BarOption(FilterOption::Regex),
+        ),
+        Hit::new(
+            kinds_at,
+            area.y,
+            kinds.chars().count() as u16,
+            1,
+            Target::BarOption(FilterOption::Kinds),
+        ),
+    ]
+}
+
 /// The terminal colour for a `#rrggbb` string.
 fn hex_colour(hex: &str) -> Color {
     let channel = |range: std::ops::Range<usize>| {
@@ -524,6 +602,9 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
     let (text, style) = match app.status() {
         Some(status) if status.error => (status.text.clone(), Style::new().fg(Color::Red)),
         Some(status) => (status.text.clone(), Style::new()),
+        None if app.filter_bar_hint().is_some() => {
+            (app.filter_bar_hint().unwrap_or_default(), dim())
+        }
         None => (
             entry_details(
                 app.workspace.active(),

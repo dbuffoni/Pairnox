@@ -127,8 +127,17 @@ titles show the sort order with an arrow. Folders are bold and end in `/`;
   the same one again reverses the order. (There is no "sort by size": use
   the disk usage list, **Ctrl+F7**, below.)
 - **Ctrl+H** shows or hides hidden files, **Ctrl+R** reloads.
-- **Ctrl+S** filters the listing as you type (`*.pdf`, `report`). While a
-  filter is on, the line under the panel says `filter: … (Esc clears)`.
+- **Ctrl+S** opens the **quick filter bar** above the active panel and filters
+  the listing as you type (`*.pdf`, `report`; `!` leaves names out). It is a bar,
+  not a dialog, so the files being filtered stay in sight. Up, Down, PgUp and PgDn
+  still move in the list. The bar has two options: **Ctrl+R** reads the text as a
+  regular expression (an invalid one filters nothing and shows in red) and
+  **Ctrl+T** cycles between files and folders, files only and folders only; both
+  can be clicked. **Enter** keeps the filter and closes the bar; **Esc** clears it
+  and closes it. While a filter is kept, the line under the panel says
+  `filter: … (Esc clears)`, and Ctrl+S opens the bar again with it. The key that
+  opens the bar can be changed in the command list (F9) like any other; **F1** in
+  the bar explains it.
 - **Esc** clears the filter; with no filter it clears the selection (and,
   right after *Compare folders* (F9), the differences it marked in both
   panels).
@@ -1293,7 +1302,7 @@ on the settings screen (Ctrl+,).
 |---|---|
 | Ctrl+R | Refresh |
 | Ctrl+H | Show hidden files |
-| Ctrl+S | Quick filter |
+| Ctrl+S | Quick filter bar (Ctrl+R regular expression, Ctrl+T files / folders, Enter keeps, Esc clears) |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Sort by name, extension, date |
 | Shift+F3, Ctrl+Q | Quick view in the other panel |
 

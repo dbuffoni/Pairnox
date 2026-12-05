@@ -267,6 +267,13 @@ pub enum Target {
         /// The place of the first row drawn.
         first: usize,
     },
+    /// The field of the quick filter bar.
+    BarField {
+        /// Characters hidden at the start.
+        skip: usize,
+    },
+    /// An option of the quick filter bar.
+    BarOption(crate::filter_bar::FilterOption),
     /// The field of a question.
     Input {
         /// Characters hidden at the start.
@@ -368,6 +375,21 @@ impl App {
         self.hits.push(hit);
     }
 
+    /// A click at the cell `(x, y)` on the quick filter bar (drawn without
+    /// any window open). Returns whether the bar took it.
+    pub fn bar_click_at(&mut self, x: u16, y: u16) -> bool {
+        let Some(hit) = self.hits.iter().find(|h| h.contains(x, y)).cloned() else {
+            return false;
+        };
+        let dx = usize::from(x - hit.x);
+        match hit.target {
+            Target::BarField { skip } => self.filter_click(skip + dx),
+            Target::BarOption(option) => self.filter_option(option),
+            _ => return false,
+        }
+        true
+    }
+
     /// A click at the cell `(x, y)` while a window is open; `double` when it
     /// is the second of a double click. Returns whether anything was there.
     pub fn click_at(&mut self, x: u16, y: u16, double: bool) -> bool {
@@ -381,6 +403,8 @@ impl App {
             Target::Option(id) => self.form_step(&id, dx < 2),
             Target::Tab(tab) => self.form_tab(tab),
             Target::FormRows { id, first } => self.form_row(&id, first + dy, double),
+            Target::BarField { skip } => self.filter_click(skip + dx),
+            Target::BarOption(option) => self.filter_option(option),
             Target::Input { skip } => self.input_click(skip + dx),
             Target::List { what, first, per } => {
                 self.pick_list(what, first + dy / usize::from(per.max(1)), double);
