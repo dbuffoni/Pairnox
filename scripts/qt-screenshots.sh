@@ -65,6 +65,15 @@ for theme in dark light; do
     shot filter-bar $theme $size "Ctrl+S n o"
     shot filter-bar-options $theme $size "Ctrl+S . * Ctrl+R Ctrl+T"
     shot filter-bar-kept $theme $size "Ctrl+S n o Enter"
+    # 0.9.2: the box to ask the AI, empty and with a long request (wraps, scrolls).
+    # A key is saved in its own settings folder so that the box opens at once.
+    mkdir -p "$home/cfg-ai"; cp -r "$home/cfg/." "$home/cfg-ai/"; echo "sk-ant-demo" > "$home/cfg-ai/anthropic-api-key"
+    cfgdir="$home/cfg-ai"
+    shot ai-helper $theme $size "+ Ctrl+A"
+    shot ai-helper-long $theme $size "+ Ctrl+A a l l Space t h e Space j p e g Space p h o t o s Space t a k e n Space l a s t Space s u m m e r Space a n d Space k e e p Space t h e Space o l d e s t Space c o p y Space a l l Space t h e Space j p e g Space p h o t o s Space t a k e n Space l a s t Space s u m m e r Space a n d Space k e e p Space t h e Space o l d e s t Space c o p y Space a l l Space t h e Space j p e g Space p h o t o s Space t a k e n Space l a s t Space s u m m e r Space a n d Space k e e p Space t h e Space o l d e s t Space c o p y"
+    cfgdir="$home/cfg"
+    # 0.9.2: the zoom of small pictures is a setting only.
+    shot settings-zoom $theme $size "Ctrl+, z o o m"
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
