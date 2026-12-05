@@ -9,6 +9,9 @@
   `github.com/dbuffoni/Pairnox` as the official plugin repository; a saved entry or
   catalogue address with it now means the official `pairnox-plugins`, and a repository
   without `catalog/` or `plugins/` says so and, for the old address, where the plugins went.
+- **Coming back to the window gives the keyboard back to the application** (Qt), so a dialog
+  in front takes its keys at once, without a click. The terminal version needs nothing: the
+  terminal keeps the keys itself.
 
 ## 0.9.1 (in progress)
 
