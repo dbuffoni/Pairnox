@@ -32,9 +32,7 @@ pub const OFFICIAL_URL: &str = "https://github.com/dbuffoni/pairnox-plugins.git"
 /// their own repository (0.8.11). A saved setting or repository entry with
 /// one of them means the official one, so nobody is left on a repository
 /// that no longer has plugins.
-pub const FORMER_OFFICIAL_URLS: &[&str] = &[
-    "https://github.com/dbuffoni/Pairnox",
-];
+pub const FORMER_OFFICIAL_URLS: &[&str] = &["https://github.com/dbuffoni/Pairnox"];
 
 /// Whether `url` is one of the [`FORMER_OFFICIAL_URLS`].
 pub fn is_former_official(url: &str) -> bool {
