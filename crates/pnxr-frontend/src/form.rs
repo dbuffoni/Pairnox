@@ -449,25 +449,57 @@ impl Form {
         }
     }
 
-    /// The mouse: puts the cursor of the focused text control at `line` and
-    /// `column` (the first line and column are 0; both are cut to the text).
-    pub fn click_text(&mut self, line: usize, column: usize) {
-        let Some(c) = self.controls.get_mut(self.focus) else { return };
+    /// The name of the control that has the focus.
+    pub fn focused_id(&self) -> Option<&str> {
+        self.controls.get(self.focus).map(|c| c.id)
+    }
+
+    /// The character of the focused text control that a click at `line`
+    /// (counted from its first line) and `cells` columns after character
+    /// `skip` of that line lands on; both are cut to the text, and a wide
+    /// character takes two columns.
+    fn text_position(&self, line: usize, skip: usize, cells: usize) -> Option<usize> {
+        let c = self.controls.get(self.focus)?;
         if !matches!(c.kind, Kind::Text | Kind::Password | Kind::Multi) {
-            return;
+            return None;
         }
         let text: Vec<char> = c.field.text().chars().collect();
         let mut start = 0;
-        let mut row = 0;
-        while row < line {
+        for _ in 0..line {
             match text[start..].iter().position(|ch| *ch == '\n') {
                 Some(p) => start += p + 1,
                 None => break,
             }
-            row += 1;
         }
         let end = text[start..].iter().position(|ch| *ch == '\n').map_or(text.len(), |p| start + p);
-        c.field.set_cursor((start + column).min(end));
+        // A password is drawn as dots, one column each.
+        let cells_text: Vec<char> =
+            if c.kind == Kind::Password { vec!['•'; text.len()] } else { text.clone() };
+        let at = crate::input::char_at_cells(&cells_text[..end], start + skip, cells);
+        Some(at.min(end))
+    }
+
+    /// The mouse: puts the cursor of the focused text control at `line` and
+    /// `cells` columns after character `skip` of it (the first line and
+    /// column are 0; both are cut to the text).
+    pub fn click_text(&mut self, line: usize, skip: usize, cells: usize) {
+        if let Some(at) = self.text_position(line, skip, cells) {
+            self.controls[self.focus].field.set_cursor(at);
+        }
+    }
+
+    /// The mouse, button held: selects from where the press was to here.
+    pub fn drag_text(&mut self, line: usize, skip: usize, cells: usize) {
+        if let Some(at) = self.text_position(line, skip, cells) {
+            self.controls[self.focus].field.drag_to(at);
+        }
+    }
+
+    /// The mouse, double click: selects the word there.
+    pub fn word_text(&mut self, line: usize, skip: usize, cells: usize) {
+        if let Some(at) = self.text_position(line, skip, cells) {
+            self.controls[self.focus].field.select_word_at(at);
+        }
     }
 
     /// The mouse: puts the cursor of the focused list on row `row` (counted
@@ -729,6 +761,7 @@ impl Form {
             kind: kind.to_owned(),
             text,
             cursor: c.field.cursor(),
+            selection: c.field.selection().unwrap_or((0, 0)),
             checked: c.checked,
             options,
             focused: i == self.focus,
@@ -786,6 +819,9 @@ pub struct ControlView {
     pub text: String,
     /// Cursor position in characters, in a text control.
     pub cursor: usize,
+    /// The selected characters (start, end) in a text control; equal when
+    /// nothing is selected.
+    pub selection: (usize, usize),
     /// A checkbox is ticked.
     pub checked: bool,
     /// All the values of an option.

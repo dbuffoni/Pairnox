@@ -5539,3 +5539,92 @@ async fn panels_move_up_and_down_their_side() {
     h.app.perform(Action::PanelUp);
     assert!(h.status().contains("already the first"), "{}", h.status());
 }
+
+#[tokio::test]
+async fn the_mouse_places_the_cursor_drags_and_double_clicks_in_a_field() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use pnxr_tui::Pointer;
+    use ratatui::layout::Rect;
+    let mut h = Harness::new().await;
+    let screen = Rect::new(0, 0, 110, 32);
+    let event = |kind, column, row| MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE };
+    let mut pointer = Pointer::default();
+    h.key("F7");
+    h.type_text("hello big wörld");
+    let drawn = h.screen();
+    let (row, text) = drawn.lines().enumerate().find(|(_, l)| l.contains("hello big")).unwrap();
+    let left = text.chars().position(|c| c == 'h').unwrap() as u16;
+    let row = row as u16;
+    let field = |h: &Harness| match h.app.overlay() {
+        Some(pnxr_frontend::Overlay::Input(dialog)) => dialog.field.clone(),
+        _ => panic!("no question"),
+    };
+
+    // A click puts the cursor on the character it hit.
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Down(MouseButton::Left), left + 6, row),
+        screen,
+    );
+    pointer.handle(&mut h.app, event(MouseEventKind::Up(MouseButton::Left), left + 6, row), screen);
+    assert_eq!(field(&h).cursor(), 6);
+    assert_eq!(field(&h).selection(), None);
+
+    // Dragging selects from the press to where the button is let go, in
+    // either direction.
+    h.screen();
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Down(MouseButton::Left), left + 3, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Drag(MouseButton::Left), left + 8, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Drag(MouseButton::Left), left + 1, row),
+        screen,
+    );
+    pointer.handle(&mut h.app, event(MouseEventKind::Up(MouseButton::Left), left + 1, row), screen);
+    assert_eq!(field(&h).selection(), Some((1, 3)));
+
+    // Dragging past the end selects to the end.
+    h.screen();
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Down(MouseButton::Left), left + 6, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Drag(MouseButton::Left), left + 60, row),
+        screen,
+    );
+    pointer.handle(
+        &mut h.app,
+        event(MouseEventKind::Up(MouseButton::Left), left + 60, row),
+        screen,
+    );
+    assert_eq!(field(&h).selection(), Some((6, 15)));
+
+    // A double click selects the word, and typing replaces it.
+    h.screen();
+    for _ in 0..2 {
+        pointer.handle(
+            &mut h.app,
+            event(MouseEventKind::Down(MouseButton::Left), left + 7, row),
+            screen,
+        );
+        pointer.handle(
+            &mut h.app,
+            event(MouseEventKind::Up(MouseButton::Left), left + 7, row),
+            screen,
+        );
+    }
+    assert_eq!(field(&h).selected_text().as_deref(), Some("big"));
+    h.press(KeyPress::char('X'));
+    assert_eq!(field(&h).text(), "hello X wörld");
+}

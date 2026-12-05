@@ -43,6 +43,36 @@ fn dim() -> Style {
     Style::new().add_modifier(Modifier::DIM)
 }
 
+/// A field's text from character `first`, `width` characters of it, padded
+/// with spaces, the selected characters (`sel`, as character places in the
+/// whole text) in the selection colour.
+fn field_spans(
+    chars: &[char],
+    first: usize,
+    width: usize,
+    sel: Option<(usize, usize)>,
+    base: Style,
+) -> Vec<Span<'static>> {
+    let mut shown: Vec<char> = chars.iter().skip(first).take(width).copied().collect();
+    shown.resize(width.max(shown.len()), ' ');
+    let (a, b) = match sel {
+        Some((a, b)) if b > a => {
+            (a.saturating_sub(first).min(shown.len()), b.saturating_sub(first).min(shown.len()))
+        }
+        _ => (0, 0),
+    };
+    let text = |part: &[char]| part.iter().collect::<String>();
+    if a == b {
+        return vec![Span::styled(text(&shown), base)];
+    }
+    let marked = Style::new().bg(Color::Blue).fg(Color::White);
+    vec![
+        Span::styled(text(&shown[..a]), base),
+        Span::styled(text(&shown[a..b]), marked),
+        Span::styled(text(&shown[b..]), base),
+    ]
+}
+
 fn highlight() -> Style {
     Style::new().add_modifier(Modifier::REVERSED)
 }
@@ -1049,8 +1079,19 @@ fn draw_input(frame: &mut Frame, dialog: &InputDialog, hint: &str, scroll: &mut 
     frame.render_widget(block, area);
     let (visible, column) = field_window(&dialog.shown(), field_width);
     let mut lines: Vec<Line> = prompt.iter().map(|l| Line::raw(l.clone())).collect();
-    lines
-        .push(Line::styled(format!(" {visible:<field_width$} "), Style::new().bg(Color::DarkGray)));
+    let start = dialog.shown().cursor() - column;
+    let _ = visible;
+    let shown_chars: Vec<char> = dialog.shown().text().chars().collect();
+    let mut field_line = vec![Span::styled(" ", Style::new().bg(Color::DarkGray))];
+    field_line.extend(field_spans(
+        &shown_chars,
+        start,
+        field_width,
+        dialog.shown().selection(),
+        Style::new().bg(Color::DarkGray),
+    ));
+    field_line.push(Span::styled(" ", Style::new().bg(Color::DarkGray)));
+    lines.push(Line::from(field_line));
     if full_rows > 0 {
         for i in 0..full_rows {
             let row = full.get(i).cloned().unwrap_or_default();
@@ -1317,7 +1358,24 @@ fn draw_multi(
             1,
             Target::Text { id: control.id.clone(), skip, top: logical },
         ));
-        lines.push(Line::styled(format!(" {shown:<width$}"), Style::new().bg(Color::DarkGray)));
+        // The characters before this row, to place the selection on it.
+        let chars: Vec<char> = shown.chars().collect();
+        let begins: usize = control
+            .text
+            .split('\n')
+            .take(logical)
+            .map(|r| r.chars().count() + 1)
+            .sum::<usize>()
+            + skip;
+        let sel = control.selection;
+        let sel =
+            (sel.1 > sel.0).then(|| (sel.0.saturating_sub(begins), sel.1.saturating_sub(begins)));
+        let sel = sel.filter(|_| {
+            control.selection.1 > begins && control.selection.0 <= begins + chars.len()
+        });
+        let mut spans = vec![Span::raw(" ")];
+        spans.extend(field_spans(&chars, 0, width, sel, Style::new().bg(Color::DarkGray)));
+        lines.push(Line::from(spans));
     }
     if control.focused {
         *cursor = Some((1 + at_column.min(width - 1), lines.len() - height + (at_row - top)));
@@ -1370,14 +1428,11 @@ fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Opti
             };
             let chars: Vec<char> = control.text.chars().collect();
             let first = control.cursor.saturating_sub(field_width.saturating_sub(1));
-            let shown: String = chars.iter().skip(first).take(field_width).collect();
             let at = label.chars().count() + control.cursor.saturating_sub(first);
             let style = Style::new().bg(Color::DarkGray);
-            (
-                vec![Span::raw(label), Span::styled(format!("{shown:<field_width$}"), style)],
-                control.focused.then_some(at),
-                first,
-            )
+            let mut spans = vec![Span::raw(label)];
+            spans.extend(field_spans(&chars, first, field_width, Some(control.selection), style));
+            (spans, control.focused.then_some(at), first)
         }
     }
 }

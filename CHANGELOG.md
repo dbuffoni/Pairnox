@@ -17,6 +17,10 @@
   folder opens in a new panel (tab) of that side instead of replacing the one there.
   The commands are *Open folder in a new left / right panel* and *Open this folder in a
   new panel of the other side*; keys can be changed as for any command.
+- **The mouse works in every text box** (questions, form fields, the AI helper, the
+  multi-line script field, passwords): a click puts the cursor on the character hit (wide
+  characters count two columns), dragging selects, a double click selects the word, and
+  typing or Backspace replaces the selection. Terminal and Qt.
 
 ## 0.9.1 (in progress)
 

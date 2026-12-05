@@ -233,7 +233,33 @@ impl qobject::Commander {
         let id = id.to_string();
         self.as_mut()
             .rust_mut()
-            .with_app(|app| app.form_click(&id, line.max(0) as usize, column.max(0) as usize));
+            .with_app(|app| app.form_click(&id, line.max(0) as usize, 0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn form_drag(mut self: Pin<&mut Self>, id: &QString, line: i32, column: i32) {
+        let id = id.to_string();
+        self.as_mut()
+            .rust_mut()
+            .with_app(|app| app.form_drag(&id, line.max(0) as usize, 0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn form_word(mut self: Pin<&mut Self>, id: &QString, line: i32, column: i32) {
+        let id = id.to_string();
+        self.as_mut()
+            .rust_mut()
+            .with_app(|app| app.form_word(&id, line.max(0) as usize, 0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn input_drag(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.input_drag(0, column.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn input_word(mut self: Pin<&mut Self>, column: i32) {
+        self.as_mut().rust_mut().with_app(|app| app.input_word(0, column.max(0) as usize));
         self.refresh();
     }
 
@@ -255,7 +281,7 @@ impl qobject::Commander {
     }
 
     pub(crate) fn input_click(mut self: Pin<&mut Self>, column: i32) {
-        self.as_mut().rust_mut().with_app(|app| app.input_click(column.max(0) as usize));
+        self.as_mut().rust_mut().with_app(|app| app.input_click(0, column.max(0) as usize));
         self.refresh();
     }
 

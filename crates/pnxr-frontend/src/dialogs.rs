@@ -447,7 +447,11 @@ impl InputDialog {
             return self.field.clone();
         }
         let mut shown = TextField::new(&"•".repeat(self.field.text().chars().count()));
-        shown.set_cursor(self.field.cursor());
+        match self.field.selection() {
+            Some((a, b)) if self.field.cursor() == a => shown.select(b, a),
+            Some((a, b)) => shown.select(a, b),
+            None => shown.set_cursor(self.field.cursor()),
+        }
         shown
     }
 }

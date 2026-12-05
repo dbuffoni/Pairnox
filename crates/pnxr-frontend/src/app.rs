@@ -551,6 +551,8 @@ pub struct App {
     /// Where the mouse can click in the window on screen, noted by the
     /// terminal while it draws.
     pub hits: Vec<pointer::Hit>,
+    /// The text field a pressed mouse button began in (for the drag).
+    pub(crate) drag_from: Option<pointer::Hit>,
     /// Where each panel is on screen, noted by the terminal while it draws
     /// (the stacked panels of a side are several).
     pub pane_areas: Vec<pointer::PaneArea>,
@@ -915,6 +917,7 @@ impl App {
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
             hits: Vec::new(),
+            drag_from: None,
             pane_areas: Vec::new(),
             stack_geometry: [None, None],
             connection_lost: [false, false],
