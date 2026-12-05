@@ -5694,3 +5694,62 @@ async fn the_mouse_places_the_cursor_drags_and_double_clicks_in_a_field() {
     h.press(KeyPress::char('X'));
     assert_eq!(field(&h).text(), "hello X wörld");
 }
+
+#[tokio::test]
+async fn new_text_file_writes_the_name_and_the_content_and_can_be_undone() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+Shift+N");
+    assert_eq!(form(&h).title, "New text file");
+    for c in "todo.txt".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Tab"); // the content
+    for c in "one".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Enter"); // a new line, not the end of the form
+    for c in "two".chars() {
+        h.press(KeyPress::char(c));
+    }
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "Enter in the text is a new line");
+    h.key("Ctrl+S");
+    h.settle().await;
+    assert!(h.app.overlay().is_none());
+    assert_eq!(fs::read_to_string(h.path("left/todo.txt")).unwrap(), "one\ntwo");
+    assert_eq!(h.current(), "todo.txt");
+
+    h.key("Ctrl+Z");
+    h.settle().await;
+    assert!(!h.path("left/todo.txt").exists());
+}
+
+#[tokio::test]
+async fn new_text_file_refuses_an_existing_or_empty_name_and_keeps_the_form() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+Shift+N");
+    h.key("Enter");
+    assert_eq!(
+        form(&h).control("name").and_then(|c| c.error.clone()).as_deref(),
+        Some("Give the file a name")
+    );
+    for c in "a.txt".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "stays open");
+    let error = form(&h).control("name").and_then(|c| c.error.clone()).unwrap();
+    assert!(error.contains("already here"), "{error}");
+    assert_eq!(fs::read_to_string(h.path("left/a.txt")).unwrap(), "alpha\n", "not replaced");
+}
+
+#[tokio::test]
+async fn new_text_file_makes_an_empty_file_when_the_text_is_empty() {
+    let mut h = Harness::new().await;
+    h.key("Ctrl+Shift+N");
+    for c in "empty.md".chars() {
+        h.press(KeyPress::char(c));
+    }
+    h.key("Enter");
+    h.settle().await;
+    assert_eq!(fs::read_to_string(h.path("left/empty.md")).unwrap(), "");
+}

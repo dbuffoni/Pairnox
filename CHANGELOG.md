@@ -2,6 +2,10 @@
 
 ## 0.9.2 (in progress)
 
+- **New text file** (Ctrl+Shift+N): a form with the file name and its text, written in the
+  folder of the active panel. Enter in the text is a new line; Enter in the name or Ctrl+S
+  creates the file, and an existing name is refused (nothing is replaced). Ctrl+Z removes
+  the new file. Terminal and Qt.
 - **Coming back to the window gives the keyboard back to the application** (Qt), so a dialog
   in front takes its keys at once, without a click. The terminal version needs nothing: the
   terminal keeps the keys itself.

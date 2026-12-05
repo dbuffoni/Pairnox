@@ -49,6 +49,7 @@ mod keys;
 mod logins;
 mod mask_form;
 mod message_log;
+mod new_file_form;
 mod option_forms;
 mod palette;
 mod plugin_dialogs;
@@ -602,6 +603,8 @@ pub enum UndoStep {
     MultiRenamed(Vec<(VfsPath, VfsPath)>),
     /// A folder created.
     Created(VfsPath),
+    /// A text file created.
+    CreatedFile(VfsPath),
     /// Items moved by a finished job.
     Moved(Vec<(VfsPath, VfsPath)>),
 }
@@ -732,6 +735,17 @@ impl App {
                 let result = async {
                     let provider = registry.provider_for(&path).await?;
                     provider.remove_dir(&path).await
+                }
+                .await;
+                done(
+                    result.map(|()| format!("Undone: removed {}", path.file_name().unwrap_or(""))),
+                    None,
+                )
+            }),
+            UndoStep::CreatedFile(path) => self.spawn_task(async move {
+                let result = async {
+                    let provider = registry.provider_for(&path).await?;
+                    provider.remove_file(&path).await
                 }
                 .await;
                 done(
@@ -1299,6 +1313,7 @@ impl App {
             Action::Checksum => self.checksum_current(),
             Action::CopyPath => self.ask_copy_path(),
             Action::Export => self.ask_export(),
+            Action::NewFile => self.ask_new_file(),
             Action::Link => self.ask_link(),
             Action::BulkRename => self.bulk_rename(),
             Action::OpenTerminal => self.open_terminal(),

@@ -129,6 +129,8 @@ pub enum FormPurpose {
     Pack(Vec<VfsPath>),
     /// Export the listing.
     Export,
+    /// Make a new text file: its name and content.
+    NewFile,
     /// Import settings.
     Import,
     /// Add or edit a connection.

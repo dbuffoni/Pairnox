@@ -549,6 +549,7 @@ impl App {
                     self.pack_form_key(dialog, paths, press)
                 }
                 crate::dialogs::FormPurpose::Export => self.export_form_key(dialog, press),
+                crate::dialogs::FormPurpose::NewFile => self.new_file_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Import => self.import_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Connection(state) => {
                     self.connection_form_key(dialog, state, press)

@@ -380,6 +380,17 @@ renamed until you confirm; names that already belong to other files stop the
 whole thing, as in multi-rename. In the window, set an editor that waits until
 it is closed (for example `code --wait`) in Settings first.
 
+### New text file
+
+**Ctrl+Shift+N** (*New text file*) opens a form with the **Name** and the text of
+the file; the file is made in the folder of the active panel. Type the name, press
+Tab and write the text (Enter starts a new line; the mouse works in the box).
+**Enter** in the name, or **Ctrl+S** anywhere in the form, creates the file; the
+panel shows it with the cursor on it. A name that is already in the folder is
+refused next to the field, so nothing is ever replaced, and a name with `/` is
+refused too (use New folder for that). An empty text makes an empty file.
+**Ctrl+Z** takes the new file away again. The key can be changed like any other.
+
 ### Links
 
 **Shift+F7** makes a symbolic link (relative or absolute) or a hard link, in the
@@ -1258,6 +1269,7 @@ on the settings screen (Ctrl+,).
 | Shift+F2 | Multi-rename (with a preview) |
 | (F9 only) | Undo last rename |
 | F7 | New folder |
+| Ctrl+Shift+N | New text file |
 | F8, Delete | Delete (to trash) |
 | Shift+F8, Shift+Delete | Delete permanently |
 | Shift+F5 | Pack into archive |

@@ -106,12 +106,13 @@ actions! {
     MultiRename   = "files.multi-rename",   Files, false, "Multi-rename…",            "MultiRen", ["Shift+F2"];
     UndoRename    = "files.undo-rename",    Files, false, "Undo last rename",         "UndoRen", [];
     MakeDir       = "files.mkdir",          Files, true,  "New folder",               "Mkdir", ["F7"];
+    NewFile       = "files.new-file",       Files, false, "New text file…",           "NewFile", ["Ctrl+Shift+N"];
     Delete        = "files.delete",         Files, true,  "Delete (to trash)",        "Delete", ["F8", "Delete"];
     DeleteForever = "files.delete-forever", Files, false, "Delete permanently",       "Erase", ["Shift+F8", "Shift+Delete"];
     Pack          = "files.pack",           Files, true,  "Pack into archive…",       "Pack", ["Shift+F5"];
     Unpack        = "files.unpack",         Files, false, "Unpack archive…",          "Unpack", ["Shift+F6"];
     Properties    = "files.properties",     Files, false, "Properties…", "Props", ["Shift+F4", "Ctrl+E"];
-    Undo          = "files.undo",           Files, false, "Undo rename, new folder, move", "Undo", ["Ctrl+Z"];
+    Undo          = "files.undo",           Files, false, "Undo rename, new folder or file, move", "Undo", ["Ctrl+Z"];
     Checksum      = "files.checksum",       Files, false, "Checksum",                 "Checksum", ["Ctrl+F6", "Ctrl+K"];
     CopyPath      = "files.copy-path",      Files, false, "Copy path to clipboard…",  "CopyPath", ["Ctrl+P"];
     Export        = "files.export",         Files, false, "Export listing…",          "Export", [];
@@ -253,6 +254,9 @@ impl Action {
                 "Takes back the last Multi-rename, when nothing else was undone or renamed after it. Kept while the app is open."
             }
             Action::MakeDir => "Creates a new folder in the active panel.",
+            Action::NewFile => {
+                "Creates a text file in the active panel's folder: type its name and its content, then Ctrl+S (or Enter in the name). An existing name is refused."
+            }
             Action::Delete => {
                 "Deletes the selected items (or the one under the cursor), to the trash when the system has one."
             }
