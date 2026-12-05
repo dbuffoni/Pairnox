@@ -936,11 +936,7 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
             let mut view = viewer_view(viewer, rows);
             if app.context().config.viewer.quick_actual_size && viewer.shows_image() {
                 view.actual_size = true;
-                view.info = format!(
-                    "{}  ·  own size ({})",
-                    view.info,
-                    app.context().keymap.shortcut_text(Action::QuickActualSize)
-                );
+                view.info = format!("{}  ·  own size", view.info);
             }
             view
         }

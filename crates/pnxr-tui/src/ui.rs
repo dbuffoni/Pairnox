@@ -592,8 +592,7 @@ fn draw_quick_view(frame: &mut Frame, app: &App, area: Rect) {
     if let Some(Some(viewer)) = &app.quick_view {
         let mut info = viewer.info();
         if actual && viewer.shows_image() {
-            let key = app.context().keymap.shortcut_text(pnxr_config::Action::QuickActualSize);
-            info = format!("{info}  ·  own size ({key})");
+            info = format!("{info}  ·  own size");
         }
         if !info.is_empty() {
             block = block.title_bottom(Line::styled(format!(" {info} "), dim()));

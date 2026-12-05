@@ -29,6 +29,9 @@
   both. **Enter** keeps the filter, **Esc** clears it, **F1** explains it. The footer
   of the panel shows the options that are on. The same in the terminal interface and
   in the window; the open key can still be changed. Qt pictures added.
+- **Quick view: zoom small pictures** is only a setting (Settings, Viewer, on by default),
+  no longer a second command with Shift+F12 next to *Quick view in other panel*.
+  The saved value is kept; a Shift+F12 binding left in `[keys]` is ignored without a warning.
 
 ## 0.9.1 (in progress)
 
