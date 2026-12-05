@@ -169,7 +169,7 @@ impl App {
         };
         match kind {
             Some(Kind::Check) => self.handle_key(KeyPress::key(Key::Space)),
-            Some(Kind::Text | Kind::Password | Kind::Multi | Kind::Prompt) => {
+            Some(Kind::Text | Kind::Password | Kind::Multi) => {
                 if let Some(Overlay::Form(dialog)) = &mut self.overlay {
                     dialog.form.click_text(line, column);
                 }
