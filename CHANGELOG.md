@@ -1,7 +1,13 @@
 # Changelog
 
-## 0.9.0 (in progress)
+## 0.9.1 (in progress)
 
+- **Release with several panels per side** below. The program, About and the artifacts say 0.9.1
+  (0.9.0 was never published: its release had no files, see the macOS fix below).
+- **The release workflow fails at once on a tag that is not `vX.Y.Z`** (lowercase v),
+  instead of building nothing.
+- **Move panel up / down** commands (no default key) and the plugin manual
+  (`docs/manual/plugins.md`).
 - **`pnxr-sdk` version `2.0.0`.** The major is the scripting API the crate is written
   for, so the `pnxr-sdk = "2"` that `pnxr plugin new --rust` writes matches, and a test
   checks it. Publishing on crates.io is on hold.
