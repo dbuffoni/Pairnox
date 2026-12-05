@@ -29,6 +29,8 @@ pub enum Language {
     Rust,
     /// Python.
     Python,
+    /// Rhai, the language of Pairnox scripts.
+    Rhai,
 }
 
 impl Language {
@@ -48,6 +50,7 @@ impl Language {
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Language::TypeScript,
             "rs" => Language::Rust,
             "py" | "pyw" | "pyi" => Language::Python,
+            "rhai" => Language::Rhai,
             _ => match lower.as_str() {
                 ".bashrc" | ".profile" | ".zshrc" | ".bash_profile" | "pkgbuild" => Language::Bash,
                 _ => return Language::of_shebang(first_line),
@@ -83,6 +86,7 @@ impl Language {
             Language::TypeScript => "TypeScript",
             Language::Rust => "Rust",
             Language::Python => "Python",
+            Language::Rhai => "Rhai",
         }
     }
 
@@ -100,6 +104,7 @@ impl Language {
             decorator: false,
             lifetimes: false,
             dashed: false,
+            calls: false,
         };
         match self {
             Language::Bash => {
@@ -153,6 +158,15 @@ impl Language {
                 multi: &["\"\"\"", "'''"],
                 types: true,
                 decorator: true,
+                ..base
+            },
+            Language::Rhai => Config {
+                keywords: RHAI,
+                line_comments: &["//"],
+                block: Some(("/*", "*/")),
+                quotes: "\"'",
+                multi: &["`"],
+                calls: true,
                 ..base
             },
             // Markup has its own lexer.
@@ -350,6 +364,11 @@ const RUST: &[&str] = &[
     "where", "while", "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8",
     "i16", "i32", "i64", "i128", "isize", "f32", "f64",
 ];
+const RHAI: &[&str] = &[
+    "let", "const", "fn", "if", "else", "switch", "do", "while", "until", "loop", "for", "in",
+    "break", "continue", "return", "throw", "try", "catch", "true", "false", "private", "import",
+    "export", "as", "this", "is", "global",
+];
 const PYTHON: &[&str] = &[
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
@@ -379,6 +398,8 @@ struct Config {
     lifetimes: bool,
     /// Words may contain `-`.
     dashed: bool,
+    /// A word followed by `(` is a function.
+    calls: bool,
 }
 
 /// What a line starts inside of.
@@ -639,6 +660,8 @@ fn lex_code(config: &Config, chars: &[char], mut state: State, out: &mut Out) ->
                 Tone::Keyword
             } else if config.types && c.is_uppercase() {
                 Tone::Name
+            } else if config.calls && chars.get(end) == Some(&'(') {
+                Tone::Function
             } else {
                 Tone::Plain
             };
@@ -870,6 +893,17 @@ mod tests {
     }
 
     #[test]
+    fn rhai_tokens() {
+        let line = "for f in selection { log(f.name, 3); } // done";
+        assert!(has(Language::Rhai, line, "for", Tone::Keyword));
+        assert!(has(Language::Rhai, line, "log", Tone::Function));
+        assert!(has(Language::Rhai, line, "3", Tone::Number));
+        assert!(has(Language::Rhai, line, "// done", Tone::Comment));
+        assert!(has(Language::Rhai, "let s = `a ${b}`;", "`a ${b}`", Tone::Str));
+        assert_eq!(Language::of("a.rhai", ""), Some(Language::Rhai));
+    }
+
+    #[test]
     fn the_text_is_never_changed() {
         let source = "fn \u{e8}()\t{ \"unterminated\n'x\n\n/* open";
         for language in [
@@ -882,6 +916,7 @@ mod tests {
             Language::TypeScript,
             Language::Rust,
             Language::Python,
+            Language::Rhai,
         ] {
             let input = lines(source);
             let out = highlight(language, &input);

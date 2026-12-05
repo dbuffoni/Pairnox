@@ -1606,6 +1606,7 @@ fn rich_style(style: &pnxr_preview::rich::Style) -> Style {
         Tone::Number => out = out.fg(Color::Yellow),
         Tone::Comment => out = out.add_modifier(Modifier::DIM | Modifier::ITALIC),
         Tone::Name => out = out.fg(Color::Cyan),
+        Tone::Function => out = out.fg(Color::Blue),
     }
     out
 }

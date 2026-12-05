@@ -42,6 +42,8 @@ pub enum Tone {
     Comment,
     /// A name that matters: a type, a key, a tag, a variable.
     Name,
+    /// A name that is called: `name(`.
+    Function,
 }
 
 impl Tone {
@@ -54,6 +56,7 @@ impl Tone {
             Tone::Number => "number",
             Tone::Comment => "comment",
             Tone::Name => "name",
+            Tone::Function => "function",
         }
     }
 }

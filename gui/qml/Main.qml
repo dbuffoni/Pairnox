@@ -74,6 +74,7 @@ ApplicationWindow {
     readonly property color numberColor: dark ? "#f0c674" : "#a35f00"
     readonly property color commentColor: dark ? "#8a929c" : "#6b7480"
     readonly property color nameColor: dark ? "#6fd0e0" : "#0b6e80"
+    readonly property color functionColor: dark ? "#7fb2ff" : "#1f5fbf"
     readonly property color removedColor: dark ? "#ff7b72" : "#c62828"
     // The blue of the logo (#1F6BFF), transparent, marks the selected entries.
     readonly property color brandBlue: "#1F6BFF"

@@ -42,7 +42,7 @@ Item {
                 text = "<font color=\"" + viewer.theme.dim + "\">" + text + "</font>"
             const tones = { keyword: viewer.theme.keywordColor, string: viewer.theme.stringColor,
                             number: viewer.theme.numberColor, comment: viewer.theme.commentColor,
-                            name: viewer.theme.nameColor }
+                            name: viewer.theme.nameColor, function: viewer.theme.functionColor }
             for (const tone in tones) {
                 if (style.indexOf(tone) >= 0)
                     text = "<font color=\"" + tones[tone] + "\">" + text + "</font>"
