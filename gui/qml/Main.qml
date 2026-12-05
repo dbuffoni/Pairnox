@@ -11,7 +11,15 @@ import Pairnox
 
 ApplicationWindow {
     // Losing the focus loses the releases: forget the held modifiers.
-    onActiveChanged: if (!active) keys.hold(0)
+    // Coming back, the keyboard goes back to the application (the dialog
+    // in front, if any, is drawn by it and takes its keys), so no click is
+    // needed first.
+    onActiveChanged: {
+        if (active)
+            Qt.callLater(focusKeys)
+        else
+            keys.hold(0)
+    }
     id: window
     width: commander.window_width
     height: commander.window_height
