@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2 (in progress)
+
+- **Plugins window: the old official address is migrated.** Builds before 0.8.11 used
+  `github.com/dbuffoni/Pairnox` as the official plugin repository; a saved entry or
+  catalogue address with it now means the official `pairnox-plugins`, and a repository
+  without `catalog/` or `plugins/` says so and, for the old address, where the plugins went.
+
 ## 0.9.1 (in progress)
 
 - **Release with several panels per side** below. The program, About and the artifacts say 0.9.1
