@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2 (in progress)
+
+- **Ctrl+Shift+Left / Right / Up open in a new panel.** Like Ctrl+Left / Right / Up
+  (folder under the cursor to the left or right, this folder to the other side), but the
+  folder opens in a new panel (tab) of that side instead of replacing the one there.
+  The commands are *Open folder in a new left / right panel* and *Open this folder in a
+  new panel of the other side*; keys can be changed as for any command.
+
 ## 0.9.1 (in progress)
 
 - **Release with several panels per side** below. The program, About and the artifacts say 0.9.1

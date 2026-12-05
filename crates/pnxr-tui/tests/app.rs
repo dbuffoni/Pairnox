@@ -2546,6 +2546,25 @@ async fn ctrl_arrows_open_the_folder_under_the_cursor_in_a_panel() {
 }
 
 #[tokio::test]
+async fn ctrl_shift_arrows_open_in_a_new_panel() {
+    let mut h = Harness::new().await;
+    h.focus("docs");
+    h.key("Ctrl+Shift+Right");
+    h.settle().await;
+    assert_eq!(h.app.workspace().side(SideId::Right).tabs().len(), 2, "a new panel on the right");
+    assert_eq!(h.names(SideId::Right), ["..", "readme.md"]);
+    assert_eq!(h.app.workspace().active_side(), SideId::Left, "the focus stays");
+    h.key("Ctrl+Shift+Left");
+    h.settle().await;
+    assert_eq!(h.app.workspace().side(SideId::Left).tabs().len(), 2);
+    assert_eq!(h.names(SideId::Left), ["..", "readme.md"]);
+    h.key("Ctrl+Shift+Up");
+    h.settle().await;
+    assert_eq!(h.app.workspace().side(SideId::Right).tabs().len(), 3, "same folder, other side");
+    assert_eq!(h.names(SideId::Right), h.names(SideId::Left));
+}
+
+#[tokio::test]
 async fn left_and_right_move_between_folders_when_asked() {
     let mut h = Harness::new().await;
     h.focus("docs");

@@ -145,10 +145,13 @@ impl App {
             return;
         }
         let page = self.page.max(1) as isize;
+        let chord = press.chord;
+        // A key with Ctrl that is a command (Ctrl+Shift+Up opens a new panel)
+        // is that command, not a selection.
+        let command = chord.ctrl && self.context.keymap.action_for(&chord).is_some();
         let panel = self.workspace.active_mut();
         // Shift+arrows (also with Ctrl) select as the cursor moves.
-        let chord = press.chord;
-        if chord.shift && !chord.alt {
+        if chord.shift && !chord.alt && !command {
             match chord.key {
                 Key::Up => return panel.extend_selection(-1),
                 Key::Down => return panel.extend_selection(1),
