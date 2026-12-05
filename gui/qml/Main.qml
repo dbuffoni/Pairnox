@@ -61,6 +61,34 @@ ApplicationWindow {
         pointSize: font.pointSize,
         preferShaping: false
     })
+    // Screen columns of characters `from` to `to` of `text` (a wide
+    // character, as in Japanese or Chinese, takes two).
+    function textCells(text, from, to) {
+        var cells = 0
+        var chars = Array.from(text).slice(from, to)
+        for (var i = 0; i < chars.length; ++i) {
+            var n = chars[i].codePointAt(0)
+            cells += (n >= 0x1100 && n <= 0x115F) || (n >= 0x2E80 && n <= 0xA4CF)
+                  || (n >= 0xAC00 && n <= 0xD7A3) || (n >= 0xF900 && n <= 0xFAFF)
+                  || (n >= 0xFE30 && n <= 0xFE6F) || (n >= 0xFF00 && n <= 0xFF60)
+                  || (n >= 0xFFE0 && n <= 0xFFE6) || (n >= 0x1F300 && n <= 0x1F64F)
+                  || (n >= 0x1F900 && n <= 0x1F9FF) || (n >= 0x20000 && n <= 0x3FFFD) ? 2
+                  : (n >= 0x300 && n <= 0x36F) ? 0 : 1
+        }
+        return cells
+    }
+    // The columns of the selection (characters `from` to `to` of all the
+    // text) that fall on line `row`, as [first column, end column].
+    function rowSelection(text, row, from, to) {
+        var lines = text.split("\n")
+        var begin = 0
+        for (var i = 0; i < row; ++i)
+            begin += Array.from(lines[i]).length + 1
+        var length = Array.from(lines[row]).length
+        var a = Math.max(from - begin, 0)
+        var b = Math.min(to - begin, length)
+        return b > a ? [textCells(lines[row], 0, a), textCells(lines[row], 0, b)] : [0, 0]
+    }
     readonly property color accent: "#c8901a"
     readonly property color errorColor: "#c0392b"
     readonly property bool dark: palette.window.hslLightness < 0.5

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2 (in progress)
+
+- **The mouse works in every text box** (questions, form fields, the AI helper, the
+  multi-line script field, passwords): a click puts the cursor on the character hit (wide
+  characters count two columns), dragging selects, a double click selects the word, and
+  typing or Backspace replaces the selection. Terminal and Qt.
+
 ## 0.9.1 (in progress)
 
 - **Release with several panels per side** below. The program, About and the artifacts say 0.9.1

@@ -64,6 +64,8 @@ impl Pointer {
                     self.last_spot = None;
                 }
             }
+            MouseEventKind::Drag(MouseButton::Left) => app.drag_at(event.column, event.row),
+            MouseEventKind::Up(MouseButton::Left) => app.drag_end(),
             MouseEventKind::ScrollUp => app.scroll_overlay(-WHEEL_LINES),
             MouseEventKind::ScrollDown => app.scroll_overlay(WHEEL_LINES),
             _ => {}

@@ -230,6 +230,8 @@ pub enum OverlayView {
         text: String,
         /// Cursor position in characters.
         cursor: usize,
+        /// The selected characters (start, end); equal when none.
+        selection: (usize, usize),
         /// Lines below the field (multi-rename: the new names).
         preview: Vec<String>,
         /// How many rows the window keeps for `preview`, so it does not
@@ -1026,6 +1028,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             prompt: dialog.prompt.clone(),
             text: dialog.shown().text().to_owned(),
             cursor: dialog.shown().cursor(),
+            selection: dialog.shown().selection().unwrap_or((0, 0)),
             preview: dialog.preview.clone(),
             preview_rows: dialog.purpose.preview_rows(),
             is_path: dialog.purpose.is_path(),

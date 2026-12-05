@@ -533,6 +533,17 @@ Item {
                 clip: true
                 // How far the text moves left so that the cursor stays in.
                 readonly property real shift: Math.min(0, width - 14 - beforeCursor.advanceWidth)
+                Rectangle {
+                    // The selected characters.
+                    readonly property var span: dialogs.view.selection
+                    visible: span[1] > span[0]
+                    x: 4 + fieldBox.shift + dialogs.theme.textCells(dialogs.view.text, 0, span[0]) * cellWidth.advanceWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: dialogs.theme.textCells(dialogs.view.text, span[0], span[1]) * cellWidth.advanceWidth
+                    height: dialogs.theme.rowHeight
+                    color: palette.highlight
+                    opacity: 0.55
+                }
                 Text {
                     id: field
                     anchors.verticalCenter: parent.verticalCenter
@@ -554,11 +565,16 @@ Item {
                     height: dialogs.theme.rowHeight
                     color: palette.text
                 }
-                // A click puts the cursor at the nearest character.
+                // A click puts the cursor at the nearest character; dragging
+                // selects, a double click selects the word.
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: (mouse) => dialogs.theme.app.input_click(
-                        Math.max(0, Math.round((mouse.x - 4 - fieldBox.shift) / cellWidth.advanceWidth)))
+                    function column(mouse) {
+                        return Math.max(0, Math.round((mouse.x - 4 - fieldBox.shift) / cellWidth.advanceWidth))
+                    }
+                    onPressed: (mouse) => dialogs.theme.app.input_click(column(mouse))
+                    onPositionChanged: (mouse) => dialogs.theme.app.input_drag(column(mouse))
+                    onDoubleClicked: (mouse) => dialogs.theme.app.input_word(column(mouse))
                 }
                 TextMetrics { id: cellWidth; font: dialogs.theme.fixedFont; text: "M" }
             }
@@ -734,11 +750,34 @@ Item {
                                         textFormat: Text.PlainText
                                     }
                                     TextMetrics { id: fieldCell; font: dialogs.theme.fixedFont; text: "M" }
+                                    // The selected characters, row by row.
+                                    Repeater {
+                                        model: ctl.selection[1] > ctl.selection[0] ? ctl.text.split("\n") : []
+                                        delegate: Rectangle {
+                                            readonly property var span: dialogs.theme.rowSelection(
+                                                ctl.text, index, ctl.selection[0], ctl.selection[1])
+                                            visible: span[1] > span[0]
+                                            x: 4 + span[0] * fieldCell.advanceWidth
+                                            y: 3 + index * dialogs.theme.rowHeight
+                                            width: (span[1] - span[0]) * fieldCell.advanceWidth
+                                            height: dialogs.theme.rowHeight
+                                            color: palette.highlight
+                                            opacity: 0.55
+                                        }
+                                    }
+                                    // A press puts the cursor there, dragging selects, a
+                                    // double click selects the word.
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: (mouse) => dialogs.theme.app.form_click(ctl.id,
-                                            Math.max(0, Math.floor((mouse.y - 3) / dialogs.theme.rowHeight)),
-                                            Math.max(0, Math.round((mouse.x - 4) / fieldCell.advanceWidth)))
+                                        function row(mouse) {
+                                            return Math.max(0, Math.floor((mouse.y - 3) / dialogs.theme.rowHeight))
+                                        }
+                                        function column(mouse) {
+                                            return Math.max(0, Math.round((mouse.x - 4) / fieldCell.advanceWidth))
+                                        }
+                                        onPressed: (mouse) => dialogs.theme.app.form_click(ctl.id, row(mouse), column(mouse))
+                                        onPositionChanged: (mouse) => dialogs.theme.app.form_drag(ctl.id, row(mouse), column(mouse))
+                                        onDoubleClicked: (mouse) => dialogs.theme.app.form_word(ctl.id, row(mouse), column(mouse))
                                     }
                                     TextMetrics {
                                         id: upToCursor

@@ -148,18 +148,40 @@ impl App {
         }
     }
 
-    /// A click in the one-line field of a question: the cursor goes to
-    /// character `column`.
-    pub fn input_click(&mut self, column: usize) {
+    /// A click in the one-line field of a question: the cursor goes to the
+    /// character `cells` columns after character `skip`.
+    pub fn input_click(&mut self, skip: usize, cells: usize) {
         if let Some(Overlay::Input(dialog)) = &mut self.overlay {
-            dialog.field.set_cursor(column);
+            let at = Self::field_position(&dialog.shown(), skip, cells);
+            dialog.field.set_cursor(at);
         }
     }
 
-    /// A click on the control `id` of a form, `line` and `column` characters
-    /// into its text: the focus goes there; a box is flipped; a text field
-    /// puts its cursor there.
-    pub fn form_click(&mut self, id: &str, line: usize, column: usize) {
+    /// The mouse dragged over the field of a question, button held.
+    pub fn input_drag(&mut self, skip: usize, cells: usize) {
+        if let Some(Overlay::Input(dialog)) = &mut self.overlay {
+            let at = Self::field_position(&dialog.shown(), skip, cells);
+            dialog.field.drag_to(at);
+        }
+    }
+
+    /// A double click in the field of a question: selects the word.
+    pub fn input_word(&mut self, skip: usize, cells: usize) {
+        if let Some(Overlay::Input(dialog)) = &mut self.overlay {
+            let at = Self::field_position(&dialog.shown(), skip, cells);
+            dialog.field.select_word_at(at);
+        }
+    }
+
+    fn field_position(field: &crate::TextField, skip: usize, cells: usize) -> usize {
+        let text: Vec<char> = field.text().chars().collect();
+        crate::input::char_at_cells(&text, skip, cells)
+    }
+
+    /// A click on the control `id` of a form, `line` lines and `cells`
+    /// columns (after character `skip` of the line) into its text: the focus
+    /// goes there; a box is flipped; a text field puts its cursor there.
+    pub fn form_click(&mut self, id: &str, line: usize, skip: usize, cells: usize) {
         let kind = {
             let Some(Overlay::Form(dialog)) = &mut self.overlay else { return };
             if !dialog.form.focus_control(id) {
@@ -171,10 +193,29 @@ impl App {
             Some(Kind::Check) => self.handle_key(KeyPress::key(Key::Space)),
             Some(Kind::Text | Kind::Password | Kind::Multi) => {
                 if let Some(Overlay::Form(dialog)) = &mut self.overlay {
-                    dialog.form.click_text(line, column);
+                    dialog.form.click_text(line, skip, cells);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The mouse dragged over the text control `id` of a form, button held:
+    /// the text from where the press was to here is selected.
+    pub fn form_drag(&mut self, id: &str, line: usize, skip: usize, cells: usize) {
+        if let Some(Overlay::Form(dialog)) = &mut self.overlay
+            && dialog.form.focused_id() == Some(id)
+        {
+            dialog.form.drag_text(line, skip, cells);
+        }
+    }
+
+    /// A double click on the text control `id` of a form: selects the word.
+    pub fn form_word(&mut self, id: &str, line: usize, skip: usize, cells: usize) {
+        if let Some(Overlay::Form(dialog)) = &mut self.overlay
+            && dialog.form.focus_control(id)
+        {
+            dialog.form.word_text(line, skip, cells);
         }
     }
 
@@ -368,6 +409,47 @@ impl App {
         self.hits.push(hit);
     }
 
+    /// The mouse moved to the cell `(x, y)` with the button still held after
+    /// a press in a text field: extends the selection there (outside the
+    /// field too: above or left of it counts as its start).
+    pub fn drag_at(&mut self, x: u16, y: u16) {
+        let Some(mut hit) = self.drag_from.clone() else { return };
+        // The rows of a multi-line field are hit areas of their own: the one
+        // nearest to the pointer (in the same field) is the line.
+        if let Target::Text { id, .. } = &hit.target {
+            let same =
+                |h: &&Hit| matches!(&h.target, Target::Text { id: other, .. } if other == id);
+            let rows = self.hits.iter().filter(same);
+            if let Some(row) = rows.min_by_key(|h| {
+                if y < h.y {
+                    h.y - y
+                } else if y >= h.y + h.height {
+                    y - (h.y + h.height - 1)
+                } else {
+                    0
+                }
+            }) {
+                hit = row.clone();
+            }
+        }
+        let dx = usize::from(x.saturating_sub(hit.x));
+        let dy =
+            usize::from(y.saturating_sub(hit.y)).min(usize::from(hit.height.saturating_sub(1)));
+        // Past the right edge is the end of what is shown.
+        let dx =
+            if x >= hit.x.saturating_add(hit.width) { usize::from(hit.width) + 1000 } else { dx };
+        match hit.target {
+            Target::Text { id, skip, top } => self.form_drag(&id, top + dy, skip, dx),
+            Target::Input { skip } => self.input_drag(skip, dx),
+            _ => {}
+        }
+    }
+
+    /// The button was let go: a drag in a field is over.
+    pub fn drag_end(&mut self) {
+        self.drag_from = None;
+    }
+
     /// A click at the cell `(x, y)` while a window is open; `double` when it
     /// is the second of a double click. Returns whether anything was there.
     pub fn click_at(&mut self, x: u16, y: u16, double: bool) -> bool {
@@ -375,13 +457,28 @@ impl App {
             return false;
         };
         let (dx, dy) = (usize::from(x - hit.x), usize::from(y - hit.y));
+        // A button held and moved goes on selecting in the field it began in.
+        self.drag_from =
+            matches!(hit.target, Target::Text { .. } | Target::Input { .. }).then(|| hit.clone());
         match hit.target {
-            Target::Text { id, skip, top } => self.form_click(&id, top + dy, skip + dx),
-            Target::Check(id) => self.form_click(&id, 0, 0),
+            Target::Text { id, skip, top } => {
+                if double {
+                    self.form_word(&id, top + dy, skip, dx);
+                } else {
+                    self.form_click(&id, top + dy, skip, dx);
+                }
+            }
+            Target::Check(id) => self.form_click(&id, 0, 0, 0),
             Target::Option(id) => self.form_step(&id, dx < 2),
             Target::Tab(tab) => self.form_tab(tab),
             Target::FormRows { id, first } => self.form_row(&id, first + dy, double),
-            Target::Input { skip } => self.input_click(skip + dx),
+            Target::Input { skip } => {
+                if double {
+                    self.input_word(skip, dx);
+                } else {
+                    self.input_click(skip, dx);
+                }
+            }
             Target::List { what, first, per } => {
                 self.pick_list(what, first + dy / usize::from(per.max(1)), double);
             }
