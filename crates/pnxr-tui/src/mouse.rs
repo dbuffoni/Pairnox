@@ -81,11 +81,30 @@ impl Pointer {
             self.in_window(app, event);
             return;
         }
-        if matches!(event.kind, MouseEventKind::Down(MouseButton::Left))
-            && app.bar_click_at(event.column, event.row)
-        {
-            self.pressed = None;
-            return;
+        // A drag that began in the field of the quick filter bar goes on there.
+        match event.kind {
+            MouseEventKind::Drag(MouseButton::Left) if app.is_dragging() => {
+                app.drag_at(event.column, event.row);
+                return;
+            }
+            MouseEventKind::Up(MouseButton::Left) if app.is_dragging() => {
+                app.drag_end();
+                return;
+            }
+            _ => {}
+        }
+        if matches!(event.kind, MouseEventKind::Down(MouseButton::Left)) {
+            let now = Instant::now();
+            let double = matches!(
+                self.last_spot,
+                Some((x, y, at))
+                    if x == event.column && y == event.row && now.duration_since(at) < DOUBLE_CLICK
+            );
+            if app.bar_click_at(event.column, event.row, double) {
+                self.last_spot = (!double).then_some((event.column, event.row, now));
+                self.pressed = None;
+                return;
+            }
         }
         let found = match app.pane_at(event.column, event.row) {
             Some(area) => {

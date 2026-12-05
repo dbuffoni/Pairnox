@@ -246,11 +246,15 @@ Rectangle {
                 TextMetrics { id: barCell; font: panel.theme.fixedFont; text: "M" }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: (mouse) => {
-                        panel.theme.app.filter_click(Math.max(0,
-                            Math.round((mouse.x - 4 - barField.shift) / barCell.advanceWidth)))
+                    function column(mouse) {
+                        return Math.max(0, Math.round((mouse.x - 4 - barField.shift) / barCell.advanceWidth))
+                    }
+                    onPressed: (mouse) => {
+                        panel.theme.app.filter_click(column(mouse))
                         panel.theme.focusKeys()
                     }
+                    onPositionChanged: (mouse) => panel.theme.app.filter_drag(column(mouse))
+                    onDoubleClicked: (mouse) => panel.theme.app.filter_word(column(mouse))
                 }
             }
             // The regular expression option.

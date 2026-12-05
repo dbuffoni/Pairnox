@@ -150,14 +150,37 @@ impl App {
         self.apply_filter_bar();
     }
 
-    /// A click in the field of the bar: the cursor goes to `column`.
-    pub fn filter_click(&mut self, column: usize) {
+    /// A click in the field of the bar: the cursor goes to the character
+    /// `cells` columns after character `skip`.
+    pub fn filter_click(&mut self, skip: usize, cells: usize) {
         if self.filter_bar().is_none() {
             return;
         }
         if let Some(bar) = &mut self.filter_bar {
-            bar.field.set_cursor(column);
+            let at = Self::bar_position(&bar.field, skip, cells);
+            bar.field.set_cursor(at);
         }
+    }
+
+    /// The mouse dragged over the field of the bar, button held: selects.
+    pub fn filter_drag(&mut self, skip: usize, cells: usize) {
+        if let Some(bar) = &mut self.filter_bar {
+            let at = Self::bar_position(&bar.field, skip, cells);
+            bar.field.drag_to(at);
+        }
+    }
+
+    /// A double click in the field of the bar: selects the word.
+    pub fn filter_word(&mut self, skip: usize, cells: usize) {
+        if let Some(bar) = &mut self.filter_bar {
+            let at = Self::bar_position(&bar.field, skip, cells);
+            bar.field.select_word_at(at);
+        }
+    }
+
+    fn bar_position(field: &crate::TextField, skip: usize, cells: usize) -> usize {
+        let text: Vec<char> = field.text().chars().collect();
+        crate::input::char_at_cells(&text, skip, cells)
     }
 
     /// A key while the bar is open. Returns whether the bar took it.

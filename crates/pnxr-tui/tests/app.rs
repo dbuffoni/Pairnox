@@ -650,7 +650,7 @@ async fn quick_filter_bar_is_clicked_with_the_mouse() {
         .find(|hit| matches!(&hit.target, pnxr_frontend::Target::BarOption(_)))
         .map(|hit| (hit.x, hit.y))
         .expect("the options can be clicked");
-    assert!(h.app.bar_click_at(spot.0, spot.1));
+    assert!(h.app.bar_click_at(spot.0, spot.1, false));
     assert!(h.screen().contains("[x] Regex"));
 }
 

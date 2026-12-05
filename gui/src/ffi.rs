@@ -93,6 +93,14 @@ pub mod qobject {
         #[qinvokable]
         fn filter_click(self: Pin<&mut Commander>, column: i32);
 
+        /// The mouse dragged over the field of the quick filter bar: selects.
+        #[qinvokable]
+        fn filter_drag(self: Pin<&mut Commander>, column: i32);
+
+        /// A double click in the field of the quick filter bar: selects the word.
+        #[qinvokable]
+        fn filter_word(self: Pin<&mut Commander>, column: i32);
+
         /// A click on an option of the quick filter bar (0 regex, 1 type).
         #[qinvokable]
         fn filter_option(self: Pin<&mut Commander>, option: i32);

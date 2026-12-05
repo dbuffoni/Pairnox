@@ -448,8 +448,14 @@ impl App {
         match hit.target {
             Target::Text { id, skip, top } => self.form_drag(&id, top + dy, skip, dx),
             Target::Input { skip } => self.input_drag(skip, dx),
+            Target::BarField { skip } => self.filter_drag(skip, dx),
             _ => {}
         }
+    }
+
+    /// Whether a button is held after a press in a text field.
+    pub fn is_dragging(&self) -> bool {
+        self.drag_from.is_some()
     }
 
     /// The button was let go: a drag in a field is over.
@@ -459,13 +465,21 @@ impl App {
 
     /// A click at the cell `(x, y)` on the quick filter bar (drawn without
     /// any window open). Returns whether the bar took it.
-    pub fn bar_click_at(&mut self, x: u16, y: u16) -> bool {
+    pub fn bar_click_at(&mut self, x: u16, y: u16, double: bool) -> bool {
         let Some(hit) = self.hits.iter().find(|h| h.contains(x, y)).cloned() else {
             return false;
         };
         let dx = usize::from(x - hit.x);
         match hit.target {
-            Target::BarField { skip } => self.filter_click(skip + dx),
+            Target::BarField { skip } => {
+                // A button held and moved goes on selecting in the field.
+                self.drag_from = Some(hit.clone());
+                if double {
+                    self.filter_word(skip, dx);
+                } else {
+                    self.filter_click(skip, dx);
+                }
+            }
             Target::BarOption(option) => self.filter_option(option),
             _ => return false,
         }
@@ -501,7 +515,7 @@ impl App {
                     self.input_click(skip, dx);
                 }
             }
-            Target::BarField { skip } => self.filter_click(skip + dx),
+            Target::BarField { skip } => self.filter_click(skip, dx),
             Target::BarOption(option) => self.filter_option(option),
             Target::List { what, first, per } => {
                 self.pick_list(what, first + dy / usize::from(per.max(1)), double);
