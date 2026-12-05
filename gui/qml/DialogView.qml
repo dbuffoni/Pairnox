@@ -785,7 +785,6 @@ Item {
                                             return touch
                                         }
                                     }
-                                    }
                                     TextMetrics { id: fieldCell; font: dialogs.theme.fixedFont; text: "M" }
                                     // The selected characters, row by row.
                                     Repeater {
