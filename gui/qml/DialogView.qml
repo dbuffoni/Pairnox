@@ -755,7 +755,21 @@ Item {
                                     // same text laid out by an editor that is never shown.
                                     TextEdit {
                                         id: ghost
-                                        // Shown only to paint the selection of a wrapping text.
+                                        visible: false
+                                        enabled: false
+                                        x: 4
+                                        y: 3
+                                        width: parent.width - 8
+                                        text: ctl.text
+                                        font: dialogs.theme.fixedFont
+                                        textFormat: TextEdit.PlainText
+                                        wrapMode: TextEdit.WrapAnywhere
+                                        cursorPosition: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
+                                    }
+                                    // The same layout again, shown only to paint the selection
+                                    // of a wrapping text (its own cursor is never used).
+                                    TextEdit {
+                                        id: marker
                                         visible: ctl.wrap
                                         enabled: false
                                         color: "transparent"
@@ -769,7 +783,6 @@ Item {
                                         font: dialogs.theme.fixedFont
                                         textFormat: TextEdit.PlainText
                                         wrapMode: TextEdit.WrapAnywhere
-                                        cursorPosition: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
                                         function mark() {
                                             var chars = Array.from(ctl.text)
                                             if (ctl.selection[1] > ctl.selection[0])
