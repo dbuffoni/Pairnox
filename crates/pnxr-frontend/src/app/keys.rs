@@ -169,7 +169,10 @@ impl App {
             Some(Key::Down) => return panel.move_cursor(1),
             Some(Key::PageUp) => return panel.move_cursor(-page),
             Some(Key::PageDown) => return panel.move_cursor(page),
-            Some(Key::Home) => return panel.set_cursor(0),
+            // Home is the command "Go to home folder"; Ctrl+Home is the top.
+            None if chord.ctrl && !chord.alt && !chord.shift && chord.key == Key::Home => {
+                return panel.set_cursor(0);
+            }
             Some(Key::End) => return panel.set_cursor(usize::MAX),
             Some(Key::Esc) if panel.filter_active() => return panel.clear_filter(),
             // The differences marked by Compare go away with Esc, in both

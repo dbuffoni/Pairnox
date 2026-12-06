@@ -113,7 +113,7 @@ impl Harness {
 
     /// Moves the cursor of the focused panel to `name`.
     fn focus(&mut self, name: &str) {
-        self.press(KeyPress::key(Key::Home));
+        self.key("Ctrl+Home");
         for _ in 0..100 {
             if self.current() == name {
                 return;
@@ -5752,4 +5752,18 @@ async fn new_text_file_makes_an_empty_file_when_the_text_is_empty() {
     h.key("Enter");
     h.settle().await;
     assert_eq!(fs::read_to_string(h.path("left/empty.md")).unwrap(), "");
+}
+
+#[tokio::test]
+async fn home_goes_to_the_home_folder_and_ctrl_home_to_the_top() {
+    let mut h = Harness::new().await;
+    h.key("Down");
+    h.key("Ctrl+Home");
+    assert_eq!(h.app.workspace().active().cursor(), 0, "Ctrl+Home is the top of the list");
+    let before = h.app.workspace().active().location().clone();
+    h.key("Home");
+    h.settle_until(|app| app.workspace().active().location() != &before).await;
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = std::env::var(var).unwrap();
+    assert!(h.app.workspace().active().location().to_string().ends_with(&home), "{home}");
 }

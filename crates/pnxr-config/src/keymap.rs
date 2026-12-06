@@ -130,6 +130,7 @@ actions! {
     Open          = "nav.open",             Navigate, false, "Open / enter",          "Open", ["Enter"];
     Parent        = "nav.parent",           Navigate, false, "Parent folder",         "Up", ["Backspace"];
     SwitchPanel   = "nav.switch-panel",     Navigate, true,  "Other panel",           "Panel", ["Tab"];
+    Home          = "nav.home",             Navigate, false, "Go to home folder",     "Home", ["Home"];
     GoTo          = "nav.goto",             Navigate, true,  "Go to location…",       "GoTo", ["Ctrl+L"];
     Back          = "nav.back",             Navigate, false, "Back",                  "Back", ["Ctrl+O"];
     Forward       = "nav.forward",          Navigate, false, "Forward",               "Forward", ["Ctrl+Y"];
@@ -306,6 +307,9 @@ impl Action {
             }
             Action::Parent => "Goes up to the parent folder.",
             Action::SwitchPanel => "Moves the focus to the other panel.",
+            Action::Home => {
+                "Goes to the home folder (the user profile on Windows). On a remote connection, to its root. Ctrl+Home moves the cursor to the top of the list."
+            }
             Action::GoTo => {
                 "Goes to any location: a path, ~/..., or a URI such as sftp://host/dir."
             }

@@ -552,6 +552,20 @@ pub fn check_ops(
     problems.into_iter().collect()
 }
 
+/// The longest operation of this program that `name` starts with, if any. The
+/// `pnxr-op/NAME` markers in a compiled plugin sit next to other strings with
+/// no terminator, so a scan can read a few letters of the next string after
+/// the name (`listg`). A name that starts with no operation is kept as read:
+/// it is an operation of a later Pairnox.
+pub fn known_prefix(name: &str) -> Option<String> {
+    spec()
+        .operations
+        .iter()
+        .map(|op| snake_case(&op.name))
+        .filter(|op| name.starts_with(op.as_str()))
+        .max_by_key(String::len)
+}
+
 /// The operations of `ops` (snake case names, as a compiled plugin declares
 /// them) that this program does not offer as the plugin expects, one line each:
 /// an operation this program does not have (the plugin is for a later
@@ -563,6 +577,9 @@ pub fn unavailable_ops(api: Option<u32>, ops: impl IntoIterator<Item = String>) 
     let written_for = api.and_then(spec_for);
     let mut found = BTreeSet::new();
     for name in ops {
+        // A name published with letters of the next string glued on
+        // (`read_bytespnxr`) is the operation it starts with.
+        let name = known_prefix(&name).unwrap_or(name);
         let here = current.operations.iter().find(|op| snake_case(&op.name) == name);
         let Some(here) = here else {
             found.insert(format!("{name}() is not in this Pairnox"));

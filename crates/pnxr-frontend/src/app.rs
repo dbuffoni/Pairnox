@@ -1347,6 +1347,21 @@ impl App {
                 self.load_opt(request);
             }
             Action::SwitchPanel => self.workspace.switch_side(),
+            Action::Home => {
+                let here = self.workspace.active().location().clone();
+                let target = if here.is_local() {
+                    resolve_location("~", &here)
+                } else {
+                    Ok(here.with_path("/"))
+                };
+                match target {
+                    Ok(path) => {
+                        let request = self.workspace.active_mut().navigate(path);
+                        self.load(request);
+                    }
+                    Err(e) => self.set_error(e),
+                }
+            }
             Action::GoTo => {
                 let here = display_location(self.workspace.active().location());
                 self.ask(
