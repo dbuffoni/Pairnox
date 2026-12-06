@@ -40,6 +40,7 @@ mod archives;
 mod checksums;
 mod connection_form;
 mod diskwork;
+mod elevate;
 mod events;
 mod features;
 mod fkeys;
@@ -1342,6 +1343,7 @@ impl App {
                     None => {}
                 }
             }
+            Action::RetryElevated => self.retry_elevated(),
             Action::Parent => {
                 let request = self.workspace.active_mut().parent();
                 self.load_opt(request);
@@ -1884,6 +1886,7 @@ impl App {
                     self.give_function_key(&id, &name, chord);
                 }
             }
+            ConfirmPurpose::Elevate(spec) => self.run_elevated(*spec),
             ConfirmPurpose::Delete { paths, trash } => {
                 self.workspace.active_mut().clear_selection();
                 self.basket_forget(&paths);

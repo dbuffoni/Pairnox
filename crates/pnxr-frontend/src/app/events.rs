@@ -328,10 +328,16 @@ impl App {
                         }
                         JobState::Failed => {
                             let reason = job.and_then(|j| j.errors.first()).cloned();
-                            self.set_error(format!(
-                                "Failed: {title}: {}",
-                                reason.unwrap_or_else(|| "see the transfer queue".into())
-                            ));
+                            match reason {
+                                Some(reason) if super::elevate::is_denied(&reason) => {
+                                    let key = self.context.keymap.shortcut_text(Action::RetryElevated);
+                                    self.set_error(super::elevate::denied_message(&title, &reason, &key));
+                                }
+                                reason => self.set_error(format!(
+                                    "Failed: {title}: {}",
+                                    reason.unwrap_or_else(|| "see the transfer queue".into())
+                                )),
+                            }
                         }
                         _ => self.set_status(format!("Cancelled: {title}")),
                     }

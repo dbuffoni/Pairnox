@@ -72,6 +72,12 @@ for theme in dark light; do
     shot ai-helper $theme $size "+ Ctrl+A"
     shot ai-helper-long $theme $size "+ Ctrl+A a l l Space t h e Space j p e g Space p h o t o s Space t a k e n Space l a s t Space s u m m e r Space a n d Space k e e p Space t h e Space o l d e s t Space c o p y Space a l l Space t h e Space j p e g Space p h o t o s Space t a k e n Space l a s t Space s u m m e r Space a n d Space k e e p Space t h e Space o l d e s t Space c o p y Space a l l Space t h e Space j p e g Space p h o t o s Space t a k e n Space l a s t Space s u m m e r Space a n d Space k e e p Space t h e Space o l d e s t Space c o p y"
     cfgdir="$home/cfg"
+    # 0.9.3: the AI prompt for a script (hint, example, provider line), and Home.
+    cfgdir="$home/cfg-ai"
+    shot script-ai-prompt $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A"
+    shot script-ai-prompt-text $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A d o Space s o m e t h i n g"
+    cfgdir="$home/cfg"
+    shot home-key $theme $size "Down Home"
     # 0.9.2: the zoom of small pictures is a setting only.
     shot settings-zoom $theme $size "Ctrl+, z o o m"
     # 0.9.2: New text file (name and content).

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.3 (in progress)
+
+- **Home goes to the home folder.** The key Home is now the command *Go to home folder*
+  (the user profile on Windows; the root of a remote connection). The cursor jump to the first
+  entry moved to **Ctrl+Home**; Shift+Home still selects up to the top. Keys can be changed.
+- **Plugins window: "requires newer Pairnox" no longer shows for plugins that run.** Operation
+  names read from a plugin with letters of the next string glued on (`read_bytespnxr`) are
+  resolved to the operation they start with, and the footer of the row now says why a plugin
+  is flagged.
+- **The AI prompt dialog is small and guided** (terminal and Qt): a line saying what to
+  describe, a dim example in the box, the provider and model that will answer, and no
+  "Tab: next" when there is nothing to tab to.
+- **The AI says so when it cannot write a script.** A request without meaning, or a script that
+  only logs a message, shows "not enough information" and puts nothing in the editor. The model
+  may ask up to three closed questions first; each ends with "None of these, I'll rewrite the
+  request", which goes back to the prompt with the text kept. Esc leaves without a trace.
+- **Permission denied: retry as administrator** (Linux, copy, move and delete of local files).
+  The error names the key (**Ctrl+Shift+E**); it shows what will run, then runs a separate
+  `pnxr` through `pkexec` (graphical session) or `sudo -n` (password already given in a
+  terminal). The app itself is never elevated. Files created belong to root.
+
 ## 0.9.2 (in progress)
 
 - **New text file** (Ctrl+Shift+N): a form with the file name and its text, written in the

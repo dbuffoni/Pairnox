@@ -111,6 +111,7 @@ actions! {
     DeleteForever = "files.delete-forever", Files, false, "Delete permanently",       "Erase", ["Shift+F8", "Shift+Delete"];
     Pack          = "files.pack",           Files, true,  "Pack into archive…",       "Pack", ["Shift+F5"];
     Unpack        = "files.unpack",         Files, false, "Unpack archive…",          "Unpack", ["Shift+F6"];
+    RetryElevated = "files.retry-elevated", Files, false, "Retry the failed operation as administrator", "Elevate", ["Ctrl+Shift+E"];
     Properties    = "files.properties",     Files, false, "Properties…", "Props", ["Shift+F4", "Ctrl+E"];
     Undo          = "files.undo",           Files, false, "Undo rename, new folder or file, move", "Undo", ["Ctrl+Z"];
     Checksum      = "files.checksum",       Files, false, "Checksum",                 "Checksum", ["Ctrl+F6", "Ctrl+K"];
@@ -304,6 +305,9 @@ impl Action {
             Action::SelectAll => "Selects every item of the active panel.",
             Action::Open => {
                 "Enters the folder or archive under the cursor, or opens the file with the system's program."
+            }
+            Action::RetryElevated => {
+                "After an operation failed with permission denied: runs it again with administrator rights (the system asks for the password). Only copy, move and delete of local files, on Linux."
             }
             Action::Parent => "Goes up to the parent folder.",
             Action::SwitchPanel => "Moves the focus to the other panel.",

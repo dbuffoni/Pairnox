@@ -465,6 +465,8 @@ impl InputDialog {
 /// What a [`ConfirmDialog`] is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmPurpose {
+    /// Run this failed job again with administrator rights.
+    Elevate(Box<pnxr_transfer::JobSpec>),
     /// Delete these paths, to the trash or permanently.
     Delete {
         /// Items to delete.
