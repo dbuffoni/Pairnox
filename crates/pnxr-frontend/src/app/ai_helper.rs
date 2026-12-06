@@ -4,7 +4,7 @@
 //! caller's target (Ctrl+U there undoes it); the dialog applies nothing.
 
 use super::*;
-use crate::dialogs::{AiHelper, AiTarget, FormDialog, FormPurpose};
+use crate::dialogs::{AiHelper, AiTarget, FormDialog, FormPurpose, ScriptState};
 use crate::form::{Control, Form, FormEvent};
 use crate::masks::{AiAnswer, AiMask, AiSearch, AiTemplate};
 use pnxr_config::AppPaths;
@@ -28,7 +28,22 @@ impl App {
         if !self.ai_ready(AiThen::Helper(Box::new(target.clone()))) {
             return;
         }
-        let (title, has_content) = match &target {
+        let (title, has_content) = Self::ai_title(&target);
+        let helper = AiHelper {
+            target,
+            asking: None,
+            history: None,
+            asked: Vec::new(),
+            original: String::new(),
+            refine: None,
+        };
+        self.show_ai_helper(helper, &title, has_content, "");
+    }
+
+    /// The title of the helper for `target`, and whether the form holds
+    /// something to refine.
+    fn ai_title(target: &AiTarget) -> (String, bool) {
+        let (title, has_content) = match target {
             AiTarget::Mask(form) => ("Select by mask with AI", Self::mask_has_content(form)),
             AiTarget::Rename(form, _) => {
                 ("Multi-rename with AI", form.value("template") != "{name}.{ext}")
@@ -46,8 +61,7 @@ impl App {
                 state.file.is_some() || !form.value("code").trim().is_empty(),
             ),
         };
-        let helper = AiHelper { target, asking: None, history: None };
-        self.show_ai_helper(helper, title, has_content, "");
+        (title.to_owned(), has_content)
     }
 
     /// The form the helper was opened from, to go back to.
@@ -82,7 +96,32 @@ impl App {
         if has_content {
             controls.push(Control::option("mode", "Mode", &MODES, 0));
         }
-        controls.push(Control::wrapped("request", "Ask", request));
+        let (hint, example) = match &helper.target {
+            AiTarget::Mask(_) => (
+                "Describe which names to select.",
+                "e.g. every jpg picture from 2024, not the thumbnails",
+            ),
+            AiTarget::Rename(..) => (
+                "Describe how the names should change.",
+                "e.g. put the date first and replace spaces with dashes",
+            ),
+            AiTarget::Search(_) => (
+                "Describe what to look for.",
+                "e.g. text files bigger than 1 MB changed this week",
+            ),
+            AiTarget::Script(..) => (
+                "Describe what the script should do.",
+                "e.g. add the file date at the start of the names",
+            ),
+        };
+        let provider = self.context.config.ai.default_provider();
+        controls.push(Control::read_only("hint", "", hint));
+        controls.push(Control::wrapped("request", "", request).placeholder(example));
+        controls.push(Control::read_only(
+            "provider",
+            "",
+            &format!("Provider: {} / {}", provider.name, provider.model),
+        ));
         controls.push(Control::read_only("status", "", ""));
         let verb = if has_content { "run" } else { "generate" };
         let mut form = Form::new(title, verb, controls);
@@ -203,7 +242,13 @@ impl App {
         helper.asking = Some(token);
         helper.history = None;
         dialog.form.set_line("status", &crate::hints::status("asking…", "Esc: cancel"));
-        let refine = dialog.form.control("mode").is_none_or(|c| c.value() == "Refine");
+        let refine = helper
+            .refine
+            .unwrap_or_else(|| dialog.form.control("mode").is_none_or(|c| c.value() == "Refine"));
+        helper.refine = Some(refine);
+        if helper.asked.is_empty() {
+            helper.original = request.clone();
+        }
         let mut args = vec!["ai".to_owned()];
         let names: Vec<String>;
         let kind;
@@ -277,6 +322,14 @@ impl App {
                             }));
                         }
                     }
+                }
+                if !helper.asked.is_empty() {
+                    let asked: Vec<serde_json::Value> = helper
+                        .asked
+                        .iter()
+                        .map(|(q, a)| serde_json::json!({ "question": q, "answer": a }))
+                        .collect();
+                    args.extend(["--asked".to_owned(), serde_json::Value::Array(asked).to_string()]);
                 }
                 args.push(request);
                 names = Vec::new();
@@ -370,7 +423,16 @@ impl App {
                 self.set_status(format!("AI: {}", answer.explanation.trim()));
             }
             (Ok(AiAnswer::Script(answer)), AiTarget::Script(target, state)) => {
-                self.fill_script_from_ai(*target, *state, &answer);
+                if !answer.error.trim().is_empty() {
+                    self.ai_not_enough(*target, *state, answer.error.trim());
+                } else if !answer.question.trim().is_empty() {
+                    self.ai_ask_question(helper, &answer);
+                } else if answer.unsupported.trim().is_empty() && is_placeholder(&answer.code) {
+                    // Never put a non-answer in the editor.
+                    self.ai_not_enough(*target, *state, "");
+                } else {
+                    self.fill_script_from_ai(*target, *state, &answer);
+                }
             }
             (Ok(_), _) => {
                 helper.asking = None;
@@ -392,12 +454,100 @@ impl App {
         }
     }
 
+    /// The model has too little to go on: say so and close the helper; nothing
+    /// is put in the editor and nothing is saved.
+    fn ai_not_enough(&mut self, form: Form, state: ScriptState, reason: &str) {
+        let mut lines = vec!["There is not enough information to write a script.".to_owned()];
+        if !reason.is_empty() && !reason.eq_ignore_ascii_case(&lines[0]) {
+            lines.push(String::new());
+            lines.push(reason.to_owned());
+        }
+        lines.push(String::new());
+        lines.push("Ctrl+A to describe it again, Enter to close.".to_owned());
+        let mut message = MessageDialog::new("Not enough information", lines);
+        message.back_stash = true;
+        self.stash = Some(self.script_back(form, state));
+        self.overlay = Some(Overlay::Message(message));
+    }
+
+    /// The model asks a closed question: a small list of answers, with the
+    /// fixed last one that goes back to the request.
+    fn ai_ask_question(&mut self, mut helper: AiHelper, answer: &crate::masks::AiScript) {
+        helper.asking = None;
+        let options: Vec<String> = answer
+            .options
+            .iter()
+            .map(|o| o.trim().to_owned())
+            .filter(|o| !o.is_empty())
+            .take(5)
+            .collect();
+        let mut items: Vec<String> =
+            options.iter().enumerate().map(|(n, o)| format!("{}. {o}", n + 1)).collect();
+        items.push(format!("{}. {NONE_OF_THESE}", items.len() + 1));
+        let question = answer.question.trim().to_owned();
+        let mut dialog = ChooseDialog::new(
+            &question,
+            items,
+            ChoosePurpose::AiQuestion { question: question.clone(), options, helper: Box::new(helper) },
+        );
+        dialog.footer = crate::hints::pick(false, "cancel");
+        self.overlay = Some(Overlay::Choose(dialog));
+    }
+
+    /// An answer to a clarifying question was chosen.
+    pub(super) fn ai_question_chosen(
+        &mut self,
+        question: String,
+        options: Vec<String>,
+        mut helper: AiHelper,
+        cursor: usize,
+    ) {
+        let title_and_content = Self::ai_title(&helper.target);
+        let original = helper.original.clone();
+        match options.get(cursor) {
+            Some(choice) => {
+                helper.asked.push((question, choice.clone()));
+                let (title, has_content) = title_and_content;
+                self.show_ai_helper(helper.clone(), &title, has_content, &original);
+                if let Some(Overlay::Form(dialog)) = self.overlay.take() {
+                    self.overlay = self.run_ai_helper(dialog, helper, original);
+                }
+            }
+            None => {
+                // "None of these": back to the prompt, the text kept.
+                helper.asked.clear();
+                helper.refine = None;
+                let (title, has_content) = title_and_content;
+                self.show_ai_helper(helper, &title, has_content, &original);
+            }
+        }
+    }
+
+    /// Where Esc goes from a question: the form the helper was opened from.
+    pub(super) fn ai_helper_target_back(&mut self, target: AiTarget) -> Overlay {
+        match target {
+            AiTarget::Script(form, state) => self.script_back(*form, *state),
+            target => Self::helper_back(target),
+        }
+    }
+
     /// Ctrl+U in a form the AI filled: back to how it was.
     pub(super) fn undo_ai(&mut self, form: &Form) -> Option<Form> {
         let before = form.undo.as_ref()?;
         self.set_status("AI fill undone");
         Some((**before).clone())
     }
+}
+
+/// The last answer of every question.
+const NONE_OF_THESE: &str = "None of these, I'll rewrite the request";
+
+/// A script that only logs: nothing to put in the editor.
+fn is_placeholder(code: &str) -> bool {
+    code.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("//"))
+        .all(|l| l.starts_with("log(") || l.starts_with("print(") || l.starts_with("debug("))
 }
 
 fn ai_help_lines() -> Vec<String> {

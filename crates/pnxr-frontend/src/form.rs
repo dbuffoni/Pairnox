@@ -99,6 +99,8 @@ pub struct Control {
     /// A multi-line text that wraps long lines and where Enter accepts the
     /// form (a request written in words), not a new line.
     pub wrap: bool,
+    /// A dim example shown while a text control is empty.
+    pub placeholder: String,
     /// What each row of a list stands for (its place among all the items).
     pub ids: Vec<usize>,
     /// The items of a list the user left out (by place among all the items).
@@ -123,6 +125,7 @@ impl Control {
             width: 0,
             hidden: false,
             wrap: false,
+            placeholder: String::new(),
             ids: Vec::new(),
             left_out: Vec::new(),
         }
@@ -168,6 +171,12 @@ impl Control {
     /// A list of rows (the rows come with [`Form::set_rows`]).
     pub fn list(id: &'static str, label: &str) -> Self {
         Control::new(id, label, Kind::List)
+    }
+
+    /// A dim example shown while the text is empty.
+    pub fn placeholder(mut self, example: &str) -> Self {
+        self.placeholder = example.to_owned();
+        self
     }
 
     /// A text field of `columns` characters that does not stretch.
@@ -577,7 +586,12 @@ impl Form {
         }
         let multi = self.controls.get(self.focus).is_some_and(|c| c.kind == Kind::Multi && !c.wrap);
         let verb = if multi { "new line" } else { self.verb.as_str() };
-        crate::hints::form(verb, &extra, self.control_hint())
+        let hint = crate::hints::form(verb, &extra, self.control_hint());
+        // With one control to fill in there is nothing for Tab to go to.
+        if self.focusable().len() <= 1 {
+            return hint.replace(&format!("{}Tab: next", crate::hints::SEP), "");
+        }
+        hint
     }
 
     /// Applies a key.
@@ -768,6 +782,7 @@ impl Form {
             error: c.error.clone().unwrap_or_default(),
             width: c.width,
             wrap: c.wrap,
+            placeholder: c.placeholder.clone(),
             lines,
             more_above: top,
             more_below: if c.kind == Kind::List {
@@ -834,6 +849,8 @@ pub struct ControlView {
     pub width: usize,
     /// A multi-line text that wraps long lines.
     pub wrap: bool,
+    /// A dim example shown while the text is empty.
+    pub placeholder: String,
     /// The rows of a list that show now.
     pub lines: Vec<LineView>,
     /// Rows of the list above and below the ones shown.

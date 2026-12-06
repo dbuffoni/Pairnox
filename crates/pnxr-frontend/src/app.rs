@@ -1967,6 +1967,9 @@ impl App {
             ChoosePurpose::AiProviders(names) => self.ai_provider_chosen(&names, cursor),
             ChoosePurpose::AiPresets(presets) => self.ai_preset_chosen(&presets, cursor),
             ChoosePurpose::AiProvider(name) => self.ai_provider_row(&name, cursor),
+            ChoosePurpose::AiQuestion { question, options, helper } => {
+                self.ai_question_chosen(question, options, *helper, cursor)
+            }
             ChoosePurpose::MessageLog(lines) => {
                 if let Some(line) = lines.get(cursor).cloned() {
                     self.copy_text(line, "the message");

@@ -206,6 +206,12 @@ pub struct AiHelper {
     pub asking: Option<u64>,
     /// Which earlier request is shown (Up and Down).
     pub history: Option<usize>,
+    /// The clarifying questions answered so far (question, answer).
+    pub asked: Vec<(String, String)>,
+    /// The request as first written, kept while questions are asked.
+    pub original: String,
+    /// Refine (true) or Clean and generate, kept while questions are asked.
+    pub refine: Option<bool>,
 }
 
 /// What typed S3 keys are used for.
@@ -590,6 +596,16 @@ pub enum ChoosePurpose {
     Scripts(Vec<std::path::PathBuf>),
     /// The plugins of the repositories (Enter installs or updates).
     PluginStore(Vec<crate::app::StoreRow>),
+    /// A clarifying question of the AI: the answers (the last one is always
+    /// "None of these"), and the helper to go on with.
+    AiQuestion {
+        /// The question asked.
+        question: String,
+        /// The answers offered by the model (the fixed last row is not here).
+        options: Vec<String>,
+        /// The helper that asked, to go on with.
+        helper: Box<AiHelper>,
+    },
     /// The AI providers (their names).
     AiProviders(Vec<String>),
     /// The ready-made providers to add.

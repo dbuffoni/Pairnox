@@ -368,6 +368,16 @@ impl App {
                     Some(Key::PageDown) => dialog.move_cursor(page),
                     Some(Key::Home) => dialog.cursor = 0,
                     Some(Key::End) => dialog.move_cursor(isize::MAX),
+                    // A digit picks that answer of a clarifying question.
+                    _ if matches!(dialog.purpose, ChoosePurpose::AiQuestion { .. })
+                        && press.text.is_some_and(|c| {
+                            c.to_digit(10).is_some_and(|d| d >= 1 && (d as usize) <= dialog.items.len())
+                        }) =>
+                    {
+                        dialog.cursor = press.text.and_then(|c| c.to_digit(10)).unwrap_or(1) as usize - 1;
+                        self.chosen(dialog);
+                        return self.overlay.take();
+                    }
                     Some(Key::Enter) => {
                         self.chosen(dialog);
                         return None;
@@ -378,6 +388,9 @@ impl App {
                         }
                         if let Some(cancel) = self.search_cancel.take() {
                             cancel.cancel();
+                        }
+                        if let ChoosePurpose::AiQuestion { helper, .. } = dialog.purpose {
+                            return Some(self.ai_helper_target_back(helper.target));
                         }
                         if let ChoosePurpose::InsertPlaceholder { form, paths, .. } = dialog.purpose
                         {
