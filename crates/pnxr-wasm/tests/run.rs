@@ -216,6 +216,14 @@ fn the_operations_a_module_can_call_are_found_in_its_data() {
     let info = pnxr_wasm::validate(&bytes).unwrap();
     assert_eq!(info.ops, ["list", "read_text"]);
     assert_eq!(pnxr_wasm::used_ops(b"no markers"), Vec::<String>::new());
+    // Strings run together in a module's data: the letters of the next string
+    // after a name are not part of it.
+    assert_eq!(
+        pnxr_wasm::used_ops(b"pnxr-op/listg pnxr-op/read_bytespnxr-op/renameerror"),
+        vec!["list", "read_bytes", "rename"]
+    );
+    // An operation this program does not have is kept, so it is reported.
+    assert_eq!(pnxr_wasm::used_ops(b"pnxr-op/zzz_future"), vec!["zzz_future"]);
 }
 
 #[test]
