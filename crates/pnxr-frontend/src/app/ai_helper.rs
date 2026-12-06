@@ -105,10 +105,9 @@ impl App {
                 "Describe how the names should change.",
                 "e.g. put the date first and replace spaces with dashes",
             ),
-            AiTarget::Search(_) => (
-                "Describe what to look for.",
-                "e.g. text files bigger than 1 MB changed this week",
-            ),
+            AiTarget::Search(_) => {
+                ("Describe what to look for.", "e.g. text files bigger than 1 MB changed this week")
+            }
             AiTarget::Script(..) => (
                 "Describe what the script should do.",
                 "e.g. add the file date at the start of the names",
@@ -329,7 +328,10 @@ impl App {
                         .iter()
                         .map(|(q, a)| serde_json::json!({ "question": q, "answer": a }))
                         .collect();
-                    args.extend(["--asked".to_owned(), serde_json::Value::Array(asked).to_string()]);
+                    args.extend([
+                        "--asked".to_owned(),
+                        serde_json::Value::Array(asked).to_string(),
+                    ]);
                 }
                 args.push(request);
                 names = Vec::new();
@@ -488,7 +490,11 @@ impl App {
         let mut dialog = ChooseDialog::new(
             &question,
             items,
-            ChoosePurpose::AiQuestion { question: question.clone(), options, helper: Box::new(helper) },
+            ChoosePurpose::AiQuestion {
+                question: question.clone(),
+                options,
+                helper: Box::new(helper),
+            },
         );
         dialog.footer = crate::hints::pick(false, "cancel");
         self.overlay = Some(Overlay::Choose(dialog));

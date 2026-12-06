@@ -5233,7 +5233,12 @@ async fn ctrl_a_in_the_mask_form_opens_the_ai_helper_and_fills_the_form() {
     h.key("+");
     h.key("Ctrl+A");
     let screen = h.screen();
-    assert!(screen.contains("Select by mask with AI") && screen.contains("Describe which names to select.") && screen.contains("Provider:"), "{screen}");
+    assert!(
+        screen.contains("Select by mask with AI")
+            && screen.contains("Describe which names to select.")
+            && screen.contains("Provider:"),
+        "{screen}"
+    );
     // Nothing is filled in yet: no Mode, only the request.
     assert!(!screen.contains("Clean and generate"), "{screen}");
     save_screen("form-ai-helper-empty", &screen);
@@ -5307,7 +5312,11 @@ async fn ctrl_a_in_multi_rename_asks_the_ai_for_the_template() {
     h.key("Shift+F2");
     h.key("Ctrl+A");
     let screen = h.screen();
-    assert!(screen.contains("Multi-rename with AI") && screen.contains("Describe how the names should change."), "{screen}");
+    assert!(
+        screen.contains("Multi-rename with AI")
+            && screen.contains("Describe how the names should change."),
+        "{screen}"
+    );
     // The template is still the default: no Mode, only the request.
     assert!(!screen.contains("Clean and generate"), "{screen}");
     save_screen("form-rename-ai-helper", &screen);
@@ -5790,11 +5799,7 @@ async fn the_script_ai_says_when_it_cannot_and_asks_closed_questions() {
     // Random characters: an error, the editor stays as it was.
     h.type_text("qwzxv");
     h.key("Enter");
-    let code_before = match h.app.overlay() {
-        Some(Overlay::Form(_)) => true,
-        _ => false,
-    };
-    assert!(code_before);
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))));
     h.app.handle_event(AppEvent::AiHelperDone {
         token: 1,
         result: ai_script(serde_json::json!({ "error": "The request has no meaning." })),

@@ -330,8 +330,11 @@ impl App {
                             let reason = job.and_then(|j| j.errors.first()).cloned();
                             match reason {
                                 Some(reason) if super::elevate::is_denied(&reason) => {
-                                    let key = self.context.keymap.shortcut_text(Action::RetryElevated);
-                                    self.set_error(super::elevate::denied_message(&title, &reason, &key));
+                                    let key =
+                                        self.context.keymap.shortcut_text(Action::RetryElevated);
+                                    self.set_error(super::elevate::denied_message(
+                                        &title, &reason, &key,
+                                    ));
                                 }
                                 reason => self.set_error(format!(
                                     "Failed: {title}: {}",

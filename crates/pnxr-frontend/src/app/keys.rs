@@ -371,10 +371,12 @@ impl App {
                     // A digit picks that answer of a clarifying question.
                     _ if matches!(dialog.purpose, ChoosePurpose::AiQuestion { .. })
                         && press.text.is_some_and(|c| {
-                            c.to_digit(10).is_some_and(|d| d >= 1 && (d as usize) <= dialog.items.len())
+                            c.to_digit(10)
+                                .is_some_and(|d| d >= 1 && (d as usize) <= dialog.items.len())
                         }) =>
                     {
-                        dialog.cursor = press.text.and_then(|c| c.to_digit(10)).unwrap_or(1) as usize - 1;
+                        dialog.cursor =
+                            press.text.and_then(|c| c.to_digit(10)).unwrap_or(1) as usize - 1;
                         self.chosen(dialog);
                         return self.overlay.take();
                     }

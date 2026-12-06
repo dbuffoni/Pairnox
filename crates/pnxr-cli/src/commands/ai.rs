@@ -148,9 +148,10 @@ mod engine {
     /// A script that does nothing: empty, only comments, or only `log(...)`
     /// and `print(...)` lines. A model's way of saying "I could not".
     pub fn is_placeholder(code: &str) -> bool {
-        code.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).all(|l| {
-            l.starts_with("log(") || l.starts_with("print(") || l.starts_with("debug(")
-        })
+        code.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .all(|l| l.starts_with("log(") || l.starts_with("print(") || l.starts_with("debug("))
     }
 
     /// What a draft prints when there is no script to show: the app tells the
@@ -1286,6 +1287,9 @@ mod engine {
                 summary: String::new(),
                 unsupported: String::new(),
                 alternative: String::new(),
+                question: String::new(),
+                options: Vec::new(),
+                error: String::new(),
                 files: files
                     .iter()
                     .map(|(p, c)| AnswerFile { path: (*p).into(), content: (*c).into() })

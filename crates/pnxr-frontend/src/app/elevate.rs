@@ -66,9 +66,7 @@ impl App {
         self.jobs
             .iter()
             .rev()
-            .find(|j| {
-                j.state == JobState::Failed && j.errors.first().is_some_and(|e| is_denied(e))
-            })
+            .find(|j| j.state == JobState::Failed && j.errors.first().is_some_and(|e| is_denied(e)))
             .map(|j| j.spec.clone())
     }
 
@@ -84,7 +82,11 @@ impl App {
             return self.set_error("Retry as administrator is only available on Linux for now");
         }
         let mut lines = vec![
-            format!("{} {} item(s) with administrator rights?", spec.kind.doing(), spec.sources.len()),
+            format!(
+                "{} {} item(s) with administrator rights?",
+                spec.kind.doing(),
+                spec.sources.len()
+            ),
             String::new(),
         ];
         for source in spec.sources.iter().take(6) {
@@ -135,12 +137,15 @@ impl App {
             })
             .await;
             let (message, error) = match finished {
-                Ok((Ok(out), _)) if out.status.success() => (format!("Done as administrator: {title}"), false),
+                Ok((Ok(out), _)) if out.status.success() => {
+                    (format!("Done as administrator: {title}"), false)
+                }
                 Ok((Ok(out), sudo)) => {
                     let text = String::from_utf8_lossy(&out.stderr);
                     let text = text.trim();
                     let why = if sudo && text.contains("password is required") {
-                        "sudo needs your password: run `sudo -v` in a terminal, then try again".to_owned()
+                        "sudo needs your password: run `sudo -v` in a terminal, then try again"
+                            .to_owned()
                     } else if out.status.code() == Some(126) || out.status.code() == Some(127) {
                         "the password prompt was cancelled or the password was wrong".to_owned()
                     } else if text.is_empty() {
