@@ -34,6 +34,7 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
             force,
             draft,
             current,
+            asked,
         } => {
             let request = engine::Request {
                 description: description.join(" "),
@@ -46,6 +47,7 @@ pub async fn ai(context: &AppContext, args: AiArgs) -> CmdResult {
                 force,
                 draft,
                 current,
+                asked,
             };
             engine::new(context, request).await
         }
@@ -105,6 +107,19 @@ mod engine {
         pub draft: bool,
         /// A script to change (draft only).
         pub current: Option<String>,
+        /// The clarifying questions already answered (draft only): a JSON list
+        /// of `{question, answer}`.
+        pub asked: Option<String>,
+    }
+
+    /// The most clarifying questions a draft may ask before it must answer.
+    pub const MAX_QUESTIONS: usize = 3;
+
+    /// A question and what the user chose.
+    #[derive(Deserialize)]
+    struct Asked {
+        question: String,
+        answer: String,
     }
 
     /// What Claude answers each time (structured output).
@@ -119,6 +134,30 @@ mod engine {
         /// The closest thing a script can do instead.
         #[serde(default)]
         alternative: String,
+        /// Not empty: one closed question to ask the user before writing.
+        #[serde(default)]
+        question: String,
+        /// The answers to choose from (2 to 5).
+        #[serde(default)]
+        options: Vec<String>,
+        /// Not empty: there is not enough information to write a script, and why.
+        #[serde(default)]
+        error: String,
+    }
+
+    /// A script that does nothing: empty, only comments, or only `log(...)`
+    /// and `print(...)` lines. A model's way of saying "I could not".
+    pub fn is_placeholder(code: &str) -> bool {
+        code.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .all(|l| l.starts_with("log(") || l.starts_with("print(") || l.starts_with("debug("))
+    }
+
+    /// What a draft prints when there is no script to show: the app tells the
+    /// user (it never puts a placeholder in the editor).
+    fn print_error(reason: &str) {
+        crate::out!("{}", json!({ "error": reason.trim() }));
     }
 
     #[derive(Deserialize)]
@@ -225,8 +264,16 @@ mod engine {
             }
             _ => None,
         };
-        let mut messages =
-            vec![json!({ "role": "user", "content": first_message(&request, current.as_deref()) })];
+        let asked: Vec<Asked> = match &request.asked {
+            Some(text) => {
+                serde_json::from_str(text).map_err(|e| format!("--asked is not readable: {e}"))?
+            }
+            None => Vec::new(),
+        };
+        let mut messages = vec![json!({
+            "role": "user",
+            "content": first_message(&request, current.as_deref(), &asked),
+        })];
         let mut last: Option<(String, String, Vec<String>)> = None;
         for attempt in 1..=request.tries {
             if !request.draft {
@@ -234,6 +281,32 @@ mod engine {
             }
             let content = client.ask(&system_prompt(), &messages, answer_schema()).await?;
             let answer: Answer = parse_answer(&content)?;
+            if request.draft {
+                if !answer.error.trim().is_empty() {
+                    print_error(&answer.error);
+                    return Ok(ExitCode::SUCCESS);
+                }
+                if !answer.question.trim().is_empty() {
+                    let options: Vec<&str> =
+                        answer.options.iter().map(|o| o.trim()).filter(|o| !o.is_empty()).collect();
+                    // The limit is the program's: a fourth question is an error.
+                    if asked.len() >= MAX_QUESTIONS || options.len() < 2 {
+                        print_error("There is not enough information to write the script.");
+                    } else {
+                        crate::out!(
+                            "{}",
+                            json!({ "question": answer.question.trim(), "options": options })
+                        );
+                    }
+                    return Ok(ExitCode::SUCCESS);
+                }
+                let nothing = answer.unsupported.trim().is_empty()
+                    && answer.files.iter().all(|f| is_placeholder(&f.content));
+                if nothing {
+                    print_error("There is not enough information to write a script.");
+                    return Ok(ExitCode::SUCCESS);
+                }
+            }
             if request.draft && !answer.unsupported.trim().is_empty() {
                 // Not a script's job: no test loop.
                 crate::out!(
@@ -339,7 +412,21 @@ mod engine {
         .into())
     }
 
-    fn first_message(request: &Request, current: Option<&str>) -> String {
+    fn first_message(request: &Request, current: Option<&str>, asked: &[Asked]) -> String {
+        let mut text = first_request(request, current);
+        if !asked.is_empty() {
+            text.push_str("\n\nQuestions already asked, and the user's answers:\n");
+            for (n, a) in asked.iter().enumerate() {
+                text.push_str(&format!("{}. {} -> {}\n", n + 1, a.question, a.answer));
+            }
+            if asked.len() >= MAX_QUESTIONS {
+                text.push_str("No more questions: write the script, or answer with `error`.\n");
+            }
+        }
+        text
+    }
+
+    fn first_request(request: &Request, current: Option<&str>) -> String {
         if let Some(code) = current {
             return format!(
                 "Change this script as asked, keeping its header comment lines \
@@ -375,6 +462,12 @@ mod engine {
              command, a column in the panels, watching for changes), do not write code: answer \
              with `unsupported` (why) and `alternative` (the closest a script can do) and no \
              files.\n\
+             When the request is too vague to write a working script, do not invent one and do \
+             not write a script that only logs a message: answer with `error` (a short reason \
+             for the user) and no files; random characters or a request with no meaning are \
+             always an `error`. When the request is understandable but incomplete, you may ask \
+             one closed question (`question` and 2 to 5 `options`, no files); at most three \
+             questions in all, then write the script or answer with `error`.\n\
              Paths are relative, without folders other than the plugin's own. Use only the \
              API below and Rhai. Print a short line about what was done.\n\n\
              <guide>\n{}\n</guide>\n\n<api file=\"api.rhai\">\n{}\n</api>",
@@ -390,6 +483,9 @@ mod engine {
                 "summary": { "type": "string" },
                 "unsupported": { "type": "string" },
                 "alternative": { "type": "string" },
+                "question": { "type": "string" },
+                "options": { "type": "array", "items": { "type": "string" } },
+                "error": { "type": "string" },
                 "files": {
                     "type": "array",
                     "items": {
@@ -1191,6 +1287,9 @@ mod engine {
                 summary: String::new(),
                 unsupported: String::new(),
                 alternative: String::new(),
+                question: String::new(),
+                options: Vec::new(),
+                error: String::new(),
                 files: files
                     .iter()
                     .map(|(p, c)| AnswerFile { path: (*p).into(), content: (*c).into() })

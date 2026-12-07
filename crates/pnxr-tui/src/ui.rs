@@ -1383,7 +1383,9 @@ fn draw_multi(
     spots: &mut Vec<(usize, usize, usize, usize, Target)>,
 ) {
     let height = if control.wrap {
-        usize::from(screen_height).saturating_sub(14).clamp(3, 6)
+        // Two rows, growing with the text up to the room there is.
+        let room = usize::from(screen_height).saturating_sub(14).clamp(2, 6);
+        control.text.chars().count().div_ceil(inner_width.saturating_sub(2).max(8)).clamp(2, room)
     } else {
         usize::from(screen_height).saturating_sub(12).clamp(4, 14)
     };
@@ -1450,7 +1452,16 @@ fn draw_multi(
             control.selection.1 > begins && control.selection.0 <= begins + chars.len()
         });
         let mut spans = vec![Span::raw(" ")];
-        spans.extend(field_spans(&chars, 0, width, sel, Style::new().bg(Color::DarkGray)));
+        if n == 0 && control.text.is_empty() && !control.placeholder.is_empty() {
+            let mut example: Vec<char> = control.placeholder.chars().take(width).collect();
+            example.resize(width, ' ');
+            spans.push(Span::styled(
+                example.into_iter().collect::<String>(),
+                dim().bg(Color::DarkGray),
+            ));
+        } else {
+            spans.extend(field_spans(&chars, 0, width, sel, Style::new().bg(Color::DarkGray)));
+        }
         lines.push(Line::from(spans));
     }
     if control.focused {

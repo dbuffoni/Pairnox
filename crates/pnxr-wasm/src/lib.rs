@@ -77,7 +77,7 @@ pub fn used_ops(bytes: &[u8]) -> Vec<String> {
                 .map(|b| *b as char)
                 .collect();
             if !name.is_empty() {
-                let name = known_prefix(&name).unwrap_or(name);
+                let name = pnxr_api::known_prefix(&name).unwrap_or(name);
                 at += marker.len() + name.len();
                 found.insert(name);
                 continue;
@@ -86,20 +86,6 @@ pub fn used_ops(bytes: &[u8]) -> Vec<String> {
         at += 1;
     }
     found.into_iter().collect()
-}
-
-/// The marker strings sit next to other strings in the module's data with no
-/// terminator, so the scan can read a few letters of the next string after the
-/// name (`listg`). When the name starts with an operation this program has,
-/// the longest such operation is the name. A name that starts with none is
-/// kept as read: it is an operation of a later Pairnox.
-fn known_prefix(name: &str) -> Option<String> {
-    pnxr_api::spec()
-        .operations
-        .iter()
-        .map(|op| pnxr_api::snake_case(&op.name))
-        .filter(|op| name.starts_with(op.as_str()))
-        .max_by_key(String::len)
 }
 
 /// What each call of the module can see and use.

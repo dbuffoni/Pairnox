@@ -38,6 +38,8 @@ pub struct StoreRow {
     pub update: bool,
     /// It needs a newer Pairnox than this one.
     pub newer: bool,
+    /// Why it needs a newer Pairnox, one line each.
+    pub newer_because: Vec<String>,
     /// One line about it.
     pub description: String,
     /// The titles of its commands.
@@ -150,6 +152,12 @@ fn store_footer(row: Option<&StoreRow>, query: &str) -> String {
             crate::hints::keys(&keys, "close")
         }
     };
+    // Why a plugin is flagged, so it can be told apart at once from a real
+    // "needs a newer Pairnox".
+    let keys = match row.filter(|r| r.newer && !r.newer_because.is_empty()) {
+        Some(r) => crate::hints::status(&r.newer_because.join("; "), &keys),
+        None => keys,
+    };
     if query.is_empty() { keys } else { crate::hints::status(&format!("Filter: {query}_"), &keys) }
 }
 
@@ -211,6 +219,7 @@ mod live {
             installed: row.installed.clone(),
             update: row.update,
             newer: row.entry.needs_newer,
+            newer_because: row.entry.newer_because.clone(),
             description: row.entry.description.clone(),
             commands: row.entry.commands.clone(),
             permissions: row.entry.permissions.clone(),
@@ -806,6 +815,7 @@ mod tests {
             installed: installed.map(str::to_owned),
             update,
             newer,
+            newer_because: Vec::new(),
             description: String::new(),
             commands: Vec::new(),
             permissions: Vec::new(),

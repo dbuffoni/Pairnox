@@ -1158,6 +1158,7 @@ mod tests {
         file("too-new", r#","min_pnxr":"99.0.0""#);
         file("future-op", r#","api":3,"ops":["read_text","teleport"]"#);
         file("api-number-only", r#","api":3,"ops":["read_text"]"#);
+        file("glued-name", r#","api":2,"ops":["read_bytespnxr"]"#);
         let spec = RepositorySpec::new("https://example.org/plugins.git", None);
         let (entries, problems) = scan(dir.path(), &spec);
         assert!(problems.is_empty(), "{problems:?}");
@@ -1168,6 +1169,7 @@ mod tests {
             by("future-op").needs_newer && by("future-op").newer_because[0].contains("teleport")
         );
         assert!(!by("api-number-only").needs_newer, "the api number is not a gate");
+        assert!(!by("glued-name").needs_newer, "letters of the next string are not an operation");
     }
 
     #[test]

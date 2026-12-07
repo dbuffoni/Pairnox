@@ -699,6 +699,10 @@ pub enum AiAction {
         /// With --draft: a script to change, as the starting point.
         #[arg(long, value_name = "FILE", requires = "draft")]
         current: Option<String>,
+        /// With --draft: the clarifying questions already answered, as a JSON
+        /// list of `{"question": "...", "answer": "..."}` (at most 3).
+        #[arg(long, value_name = "JSON", requires = "draft")]
+        asked: Option<String>,
     },
     /// Have Claude write the multi-rename rule (template, find/replace or
     /// regex, case, counter) for a description, and preview the new names

@@ -40,6 +40,7 @@ mod archives;
 mod checksums;
 mod connection_form;
 mod diskwork;
+mod elevate;
 mod events;
 mod features;
 mod fkeys;
@@ -1342,11 +1343,27 @@ impl App {
                     None => {}
                 }
             }
+            Action::RetryElevated => self.retry_elevated(),
             Action::Parent => {
                 let request = self.workspace.active_mut().parent();
                 self.load_opt(request);
             }
             Action::SwitchPanel => self.workspace.switch_side(),
+            Action::Home => {
+                let here = self.workspace.active().location().clone();
+                let target = if here.is_local() {
+                    resolve_location("~", &here)
+                } else {
+                    Ok(here.with_path("/"))
+                };
+                match target {
+                    Ok(path) => {
+                        let request = self.workspace.active_mut().navigate(path);
+                        self.load(request);
+                    }
+                    Err(e) => self.set_error(e),
+                }
+            }
             Action::GoTo => {
                 let here = display_location(self.workspace.active().location());
                 self.ask(
@@ -1869,6 +1886,7 @@ impl App {
                     self.give_function_key(&id, &name, chord);
                 }
             }
+            ConfirmPurpose::Elevate(spec) => self.run_elevated(*spec),
             ConfirmPurpose::Delete { paths, trash } => {
                 self.workspace.active_mut().clear_selection();
                 self.basket_forget(&paths);
@@ -1952,6 +1970,9 @@ impl App {
             ChoosePurpose::AiProviders(names) => self.ai_provider_chosen(&names, cursor),
             ChoosePurpose::AiPresets(presets) => self.ai_preset_chosen(&presets, cursor),
             ChoosePurpose::AiProvider(name) => self.ai_provider_row(&name, cursor),
+            ChoosePurpose::AiQuestion { question, options, helper } => {
+                self.ai_question_chosen(question, options, *helper, cursor)
+            }
             ChoosePurpose::MessageLog(lines) => {
                 if let Some(line) = lines.get(cursor).cloned() {
                     self.copy_text(line, "the message");

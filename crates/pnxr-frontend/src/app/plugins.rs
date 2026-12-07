@@ -618,8 +618,7 @@ pub(super) async fn run_pnxr(
 /// The `pnxr` program: `PNXR_PROGRAM` if set, else this program when it is
 /// `pnxr` (the terminal UI), else the one next to it, else the one on the
 /// `PATH`.
-#[cfg(feature = "scripting")]
-fn pnxr_program() -> PathBuf {
+pub(super) fn pnxr_program() -> PathBuf {
     if let Some(program) = std::env::var_os("PNXR_PROGRAM") {
         return program.into();
     }

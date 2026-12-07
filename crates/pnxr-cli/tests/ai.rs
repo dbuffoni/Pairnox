@@ -388,7 +388,7 @@ fn searches_are_filled_and_checked() {
 fn a_draft_prints_json_and_saves_nothing() {
     let answer = json!({
         "summary": "Prints the names.",
-        "files": [{ "path": "names.rhai", "content": "log(\"x\");" }]
+        "files": [{ "path": "names.rhai", "content": "let n = 1 + 1;\nlog(`${n}`);" }]
     });
     let (url, _) = fake_api(vec![answer]);
     let dir = TempDir::new().unwrap();
@@ -515,4 +515,51 @@ fn a_draft_that_never_passes_returns_the_last_version() {
     assert_eq!(value["passed"], false);
     assert!(value["code"].as_str().unwrap().contains("\"b\""));
     assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+/// The last JSON line a draft printed.
+fn draft_json(url: &str, dir: &TempDir, extra: &[&str]) -> Value {
+    let mut args = vec!["ai", "new", "--draft"];
+    args.extend(extra);
+    args.push("do");
+    args.push("something");
+    let out = pnxr(dir, url).args(args).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let line = text.lines().rev().find(|l| l.trim_start().starts_with('{')).unwrap_or(&text);
+    serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {text}"))
+}
+
+#[test]
+fn a_draft_with_not_enough_information_is_an_error_not_a_script() {
+    let answer = json!({ "summary": "", "files": [], "error": "Nothing here says what to do." });
+    let (url, _) = fake_api(vec![answer]);
+    let dir = TempDir::new().unwrap();
+    let value = draft_json(&url, &dir, &[]);
+    assert_eq!(value["error"], "Nothing here says what to do.");
+    assert!(value.get("code").is_none());
+}
+
+#[test]
+fn a_placeholder_script_is_an_error() {
+    let answer = script_answer("// Report that nothing was asked.\nlog(\"No changes made.\");");
+    let (url, _) = fake_api(vec![answer]);
+    let dir = TempDir::new().unwrap();
+    let value = draft_json(&url, &dir, &[]);
+    assert!(value["error"].as_str().unwrap().contains("not enough information"), "{value}");
+}
+
+#[test]
+fn a_draft_can_ask_a_closed_question_up_to_three_times() {
+    let ask = json!({ "summary": "", "files": [], "question": "Which files?",
+        "options": ["Pictures", "Documents"] });
+    let (url, _) = fake_api(vec![ask.clone(), ask.clone()]);
+    let dir = TempDir::new().unwrap();
+    let value = draft_json(&url, &dir, &[]);
+    assert_eq!(value["question"], "Which files?");
+    assert_eq!(value["options"], json!(["Pictures", "Documents"]));
+    // The fourth question is turned into an error by the program.
+    let asked = r#"[{"question":"a","answer":"b"},{"question":"c","answer":"d"},{"question":"e","answer":"f"}]"#;
+    let value = draft_json(&url, &dir, &["--asked", asked]);
+    assert!(value["error"].is_string() && value.get("question").is_none(), "{value}");
 }

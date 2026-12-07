@@ -113,7 +113,7 @@ impl Harness {
 
     /// Moves the cursor of the focused panel to `name`.
     fn focus(&mut self, name: &str) {
-        self.press(KeyPress::key(Key::Home));
+        self.key("Ctrl+Home");
         for _ in 0..100 {
             if self.current() == name {
                 return;
@@ -5233,7 +5233,12 @@ async fn ctrl_a_in_the_mask_form_opens_the_ai_helper_and_fills_the_form() {
     h.key("+");
     h.key("Ctrl+A");
     let screen = h.screen();
-    assert!(screen.contains("Select by mask with AI") && screen.contains("Ask"), "{screen}");
+    assert!(
+        screen.contains("Select by mask with AI")
+            && screen.contains("Describe which names to select.")
+            && screen.contains("Provider:"),
+        "{screen}"
+    );
     // Nothing is filled in yet: no Mode, only the request.
     assert!(!screen.contains("Clean and generate"), "{screen}");
     save_screen("form-ai-helper-empty", &screen);
@@ -5307,7 +5312,11 @@ async fn ctrl_a_in_multi_rename_asks_the_ai_for_the_template() {
     h.key("Shift+F2");
     h.key("Ctrl+A");
     let screen = h.screen();
-    assert!(screen.contains("Multi-rename with AI") && screen.contains("Ask"), "{screen}");
+    assert!(
+        screen.contains("Multi-rename with AI")
+            && screen.contains("Describe how the names should change."),
+        "{screen}"
+    );
     // The template is still the default: no Mode, only the request.
     assert!(!screen.contains("Clean and generate"), "{screen}");
     save_screen("form-rename-ai-helper", &screen);
@@ -5752,4 +5761,102 @@ async fn new_text_file_makes_an_empty_file_when_the_text_is_empty() {
     h.key("Enter");
     h.settle().await;
     assert_eq!(fs::read_to_string(h.path("left/empty.md")).unwrap(), "");
+}
+
+#[tokio::test]
+async fn home_goes_to_the_home_folder_and_ctrl_home_to_the_top() {
+    let mut h = Harness::new().await;
+    h.key("Down");
+    h.key("Ctrl+Home");
+    assert_eq!(h.app.workspace().active().cursor(), 0, "Ctrl+Home is the top of the list");
+    let before = h.app.workspace().active().location().clone();
+    h.key("Home");
+    h.settle_until(|app| app.workspace().active().location() != &before).await;
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = std::env::var(var).unwrap();
+    assert!(h.app.workspace().active().location().to_string().ends_with(&home), "{home}");
+}
+
+fn ai_script(value: serde_json::Value) -> Result<AiAnswer, String> {
+    Ok(AiAnswer::Script(serde_json::from_value(value).unwrap()))
+}
+
+#[tokio::test]
+async fn the_script_ai_says_when_it_cannot_and_asks_closed_questions() {
+    let mut h = with_ai_key().await;
+    h.app.perform(Action::AiScript);
+    h.key("Ctrl+N");
+    h.key("Ctrl+A");
+    let screen = h.screen();
+    assert!(
+        screen.contains("Create a script with AI")
+            && screen.contains("Describe what the script should do.")
+            && screen.contains("e.g. add the file date")
+            && screen.contains("Provider:"),
+        "{screen}"
+    );
+    save_screen("script-ai-prompt-empty", &screen);
+    // Random characters: an error, the editor stays as it was.
+    h.type_text("qwzxv");
+    h.key("Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))));
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 1,
+        result: ai_script(serde_json::json!({ "error": "The request has no meaning." })),
+    });
+    let screen = h.screen();
+    assert!(
+        screen.contains("not enough information") && screen.contains("The request has no meaning."),
+        "{screen}"
+    );
+    save_screen("script-ai-error", &screen);
+    h.key("Enter");
+    assert!(!h.screen().contains("not enough information"), "{}", h.screen());
+    // A placeholder answer is an error too.
+    h.key("Ctrl+A");
+    h.type_text("do something");
+    h.key("Enter");
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 2,
+        result: ai_script(serde_json::json!({
+            "name": "x.rhai",
+            "code": "// nothing\nlog(\"No changes made\");",
+            "passed": true
+        })),
+    });
+    assert!(h.screen().contains("not enough information"), "{}", h.screen());
+    h.key("Enter");
+    // A question: numbered answers and the fixed last one.
+    h.key("Ctrl+A");
+    h.type_text("rename my photos");
+    h.key("Enter");
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 3,
+        result: ai_script(serde_json::json!({
+            "question": "Which photos?", "options": ["JPEG", "RAW"]
+        })),
+    });
+    let screen = h.screen();
+    assert!(
+        screen.contains("Which photos?")
+            && screen.contains("1. JPEG")
+            && screen.contains("2. RAW")
+            && screen.contains("3. None of these, I'll rewrite the request"),
+        "{screen}"
+    );
+    save_screen("script-ai-question", &screen);
+    // The last answer goes back to the prompt with the text kept.
+    h.key("3");
+    let screen = h.screen();
+    assert!(screen.contains("rename my photos") && screen.contains("Describe what"), "{screen}");
+    // Esc leaves the helper without a trace.
+    h.key("Enter");
+    h.app.handle_event(AppEvent::AiHelperDone {
+        token: 4,
+        result: ai_script(serde_json::json!({
+            "question": "Which photos?", "options": ["JPEG", "RAW"]
+        })),
+    });
+    h.key("Esc");
+    assert!(!h.screen().contains("Which photos?"), "{}", h.screen());
 }

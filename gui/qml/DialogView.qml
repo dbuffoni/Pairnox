@@ -735,11 +735,22 @@ Item {
                                     visible: ctl.kind === "text" || ctl.kind === "password" || ctl.kind === "multi"
                                     Layout.fillWidth: ctl.width === 0
                                     Layout.preferredWidth: ctl.width > 0 ? (ctl.width + 1) * dialogs.theme.rowHeight * 0.6 : -1
-                                    implicitHeight: (ctl.kind === "multi" ? (ctl.wrap ? 4 : 6) : 1) * dialogs.theme.rowHeight + 6
+                                    implicitHeight: (ctl.kind === "multi" ? (ctl.wrap ? 3 : 6) : 1) * dialogs.theme.rowHeight + 6
                                     color: palette.base
                                     border.color: ctl.error !== "" ? "#d04040"
                                                  : ctl.focused ? palette.highlight : dialogs.theme.lineColor
                                     clip: true
+                                    Text {
+                                        // The dim example of an empty field.
+                                        visible: ctl.text === "" && ctl.placeholder !== ""
+                                        x: 4
+                                        y: 3
+                                        text: ctl.placeholder
+                                        font: dialogs.theme.fixedFont
+                                        color: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.5)
+                                        width: parent.width - 8
+                                        elide: Text.ElideRight
+                                    }
                                     Text {
                                         id: fieldText
                                         x: 4

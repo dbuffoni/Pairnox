@@ -288,4 +288,13 @@ pub struct AiScript {
     /// What to do instead.
     #[serde(default)]
     pub hint: String,
+    /// Not empty: there is not enough information to write a script, and why.
+    #[serde(default)]
+    pub error: String,
+    /// A closed question to ask before writing the script.
+    #[serde(default)]
+    pub question: String,
+    /// Its answers.
+    #[serde(default)]
+    pub options: Vec<String>,
 }
