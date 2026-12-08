@@ -36,6 +36,7 @@ Item {
             case "choose": return choose
             case "message": return message
             case "viewer": return viewer
+            case "text": return textWindow
             case "jobs": return jobs
             case "settings": return settings
             case "form": return form
@@ -48,7 +49,7 @@ Item {
     // as the arrow keys do.
     WheelHandler {
         enabled: dialogs.view !== null
-                 && ["commands", "choose", "jobs", "settings", "form", "viewer"].indexOf(dialogs.view.kind) >= 0
+                 && ["commands", "choose", "jobs", "settings", "form", "viewer", "text"].indexOf(dialogs.view.kind) >= 0
         onWheel: (event) => dialogs.theme.app.scroll_overlay(event.angleDelta.y > 0 ? -3 : 3)
     }
 
@@ -1244,6 +1245,20 @@ Item {
             height: dialogs.height
             color: palette.base
             ViewerView {
+                anchors.fill: parent
+                anchors.margins: 8
+                view: dialogs.view
+            }
+        }
+    }
+
+    Component {
+        id: textWindow
+        Rectangle {
+            width: dialogs.width
+            height: dialogs.height
+            color: palette.base
+            TextWindowView {
                 anchors.fill: parent
                 anchors.margins: 8
                 view: dialogs.view

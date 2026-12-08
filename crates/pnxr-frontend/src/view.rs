@@ -311,7 +311,7 @@ pub enum OverlayView {
     /// F3: the viewer.
     Viewer(ViewerView),
     /// The text window (F4, New text file).
-    Text(Box<crate::textwin::TextView>),
+    Text(Box<TextWindowView>),
     /// Ctrl+J: the transfer queue.
     Jobs {
         /// The keys shown under the list.
@@ -404,6 +404,24 @@ pub struct CommandRow {
     /// Its function key with the short name of its button (`Shift+F5 Pack`),
     /// empty when none.
     pub fkey: String,
+}
+
+/// The text window: what the text view holds, with its colours as pieces a
+/// window draws.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TextWindowView {
+    /// The text view.
+    #[serde(flatten)]
+    pub view: crate::textwin::TextView,
+    /// The visible rows with their colours (empty when there are none).
+    pub tinted: Vec<RichLineView>,
+}
+
+impl TextWindowView {
+    fn of(view: crate::textwin::TextView) -> Self {
+        let tinted = view.spans.iter().map(RichLineView::of).collect();
+        TextWindowView { view, tinted }
+    }
 }
 
 /// The viewer or quick view.
@@ -1085,7 +1103,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             logo_url_light: dialog.logo.then(|| crate::about::logo_urls().map(|u| u.1)).flatten(),
         },
         Overlay::Viewer(viewer) => OverlayView::Viewer(viewer_view(viewer, viewer_rows)),
-        Overlay::Text(_) => OverlayView::Text(Box::new(app.text_view.clone()?)),
+        Overlay::Text(_) => OverlayView::Text(Box::new(TextWindowView::of(app.text_view.clone()?))),
         Overlay::Jobs(view) => OverlayView::Jobs {
             hint: crate::hints::jobs(app.jobs.iter().any(|job| job.state.is_final())),
             rows: app
