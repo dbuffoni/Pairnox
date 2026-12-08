@@ -99,7 +99,7 @@ Item {
                     y: index * win.lineHeight
                     width: body.width
                     height: win.lineHeight
-                    readonly property real left: win.view.gutter * win.cell
+                    readonly property real textX: win.view.gutter * win.cell
                     Text {
                         visible: win.view.numbers.length > index
                         text: win.view.numbers.length > index ? win.escaped(win.view.numbers[index]) : ""
@@ -111,14 +111,14 @@ Item {
                     Rectangle {
                         readonly property var sel: win.view.selections[index]
                         visible: sel !== null && sel !== undefined
-                        x: parent.left + (sel ? sel[0] : 0) * win.cell
+                        x: parent.textX + (sel ? sel[0] : 0) * win.cell
                         width: sel ? Math.max(1, sel[1] - sel[0]) * win.cell : 0
                         height: parent.height
                         color: palette.highlight
                         opacity: 0.45
                     }
                     Text {
-                        x: parent.left
+                        x: parent.textX
                         anchors.verticalCenter: parent.verticalCenter
                         readonly property bool tinted: win.view.tinted.length > index
                                                        && win.view.tinted[index].spans.length > 0
