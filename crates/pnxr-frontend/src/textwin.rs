@@ -93,6 +93,28 @@ pub enum Outcome {
     Paste,
 }
 
+/// The list of words offered while typing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Popup {
+    /// What is offered: the word and a few words about it.
+    pub items: Vec<(String, String)>,
+    /// The one chosen.
+    pub selected: usize,
+    /// How many characters before the cursor the word starts.
+    pub prefix: usize,
+}
+
+/// One offered word as the window draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CompletionRow {
+    /// The word.
+    pub label: String,
+    /// What it is.
+    pub detail: String,
+    /// The one chosen.
+    pub selected: bool,
+}
+
 /// The window.
 #[derive(Debug, Clone)]
 pub struct TextWindow {
@@ -149,6 +171,13 @@ pub struct TextWindow {
     pub problem: Option<String>,
     /// A hash of the text that was last checked.
     pub checked: u64,
+    /// Words to offer while typing (a name and what it is): the functions of
+    /// a script.
+    pub vocabulary: Vec<(String, String)>,
+    /// Offer words by themselves after two characters.
+    pub auto_complete: bool,
+    /// The words offered now.
+    pub popup: Option<Popup>,
     /// A save is running.
     pub saving: bool,
     /// Close the window when the save that is running succeeds (Esc, then
@@ -198,6 +227,9 @@ impl TextWindow {
             notice: String::new(),
             notice_error: false,
             embedded: false,
+            vocabulary: Vec::new(),
+            auto_complete: true,
+            popup: None,
             problem: None,
             checked: 0,
             saving: false,
@@ -459,9 +491,106 @@ impl TextWindow {
             }
             _ => {}
         }
+        if self.mode == Mode::Edit && self.popup.is_some() && self.popup_key(press) {
+            self.follow_cursor();
+            return Outcome::Stay;
+        }
         let out = if self.mode == Mode::View { self.view_key(press) } else { self.edit_key(press) };
+        if self.mode == Mode::Edit && !self.vocabulary.is_empty() {
+            self.refresh_popup(press);
+        }
         self.follow_cursor();
         out
+    }
+
+    /// A key while words are offered: Up and Down choose, Tab and Enter
+    /// take the word, Esc puts the list away. `true` when it was one of them.
+    fn popup_key(&mut self, press: &KeyPress) -> bool {
+        let Some(popup) = self.popup.as_mut() else { return false };
+        match press.plain() {
+            Some(Key::Up) => popup.selected = popup.selected.saturating_sub(1),
+            Some(Key::Down) => popup.selected = (popup.selected + 1).min(popup.items.len() - 1),
+            Some(Key::Tab | Key::Enter) => {
+                if let Some(popup) = self.popup.take()
+                    && let Some((word, _)) = popup.items.get(popup.selected)
+                {
+                    for _ in 0..popup.prefix {
+                        self.buffer.backspace();
+                    }
+                    self.buffer.insert(word);
+                }
+            }
+            Some(Key::Esc) => self.popup = None,
+            _ => return false,
+        }
+        true
+    }
+
+    /// The word being typed: what to offer for it, after the key.
+    fn refresh_popup(&mut self, press: &KeyPress) {
+        let c = press.chord;
+        let forced = c.ctrl && c.key == Key::Space;
+        let typed = press.text.is_some_and(|t| is_word_char(t) && !c.ctrl);
+        if !(forced
+            || (self.auto_complete && typed)
+            || (self.popup.is_some() && c.key == Key::Backspace))
+        {
+            self.popup = None;
+            return;
+        }
+        let at = self.buffer.cursor();
+        let line = self.buffer.lines().get(at.line).cloned().unwrap_or_default();
+        let before: Vec<char> = line.chars().take(at.col).collect();
+        let prefix: String = before
+            .iter()
+            .rev()
+            .take_while(|c| is_word_char(**c))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if prefix.chars().count() < if forced { 1 } else { 2 } {
+            self.popup = None;
+            return;
+        }
+        let lower = prefix.to_lowercase();
+        let mut items: Vec<(String, String)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        // The words of the language and its functions, then those of the text.
+        let own = self.own_words();
+        for (word, detail) in self.vocabulary.iter().chain(own.iter()) {
+            if word.to_lowercase().starts_with(&lower)
+                && *word != prefix
+                && seen.insert(word.clone())
+            {
+                items.push((word.clone(), detail.clone()));
+            }
+        }
+        items.truncate(6);
+        self.popup = (!items.is_empty()).then(|| Popup {
+            items,
+            selected: 0,
+            prefix: prefix.chars().count(),
+        });
+    }
+
+    /// The names the text defines itself (variables and functions).
+    fn own_words(&self) -> Vec<(String, String)> {
+        let mut words: Vec<String> = Vec::new();
+        for line in self.buffer.lines() {
+            let mut rest = line.trim_start();
+            for key in ["let ", "const ", "fn "] {
+                if let Some(after) = rest.strip_prefix(key) {
+                    rest = after;
+                    let name: String = rest.chars().take_while(|c| is_word_char(*c)).collect();
+                    if name.chars().count() >= 3 && !words.contains(&name) {
+                        words.push(name);
+                    }
+                    break;
+                }
+            }
+        }
+        words.into_iter().map(|w| (w, "in this script".to_owned())).collect()
     }
 
     fn view_key(&mut self, press: &KeyPress) -> Outcome {
@@ -857,6 +986,21 @@ impl TextWindow {
                 ((first + self.rows) * 100 / total).min(100)
             },
             keys: crate::hints::text_window(editing, self.prompt.is_some(), self.is_new()),
+            completion: self
+                .popup
+                .as_ref()
+                .map(|p| {
+                    p.items
+                        .iter()
+                        .enumerate()
+                        .map(|(n, (label, detail))| CompletionRow {
+                            label: label.clone(),
+                            detail: detail.clone(),
+                            selected: n == p.selected,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 
@@ -913,6 +1057,13 @@ pub struct TextView {
     pub percent: usize,
     /// The keys of this mode.
     pub keys: String,
+    /// The words offered while typing.
+    pub completion: Vec<CompletionRow>,
+}
+
+/// A letter, digit or underscore: what a name is made of.
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
 }
 
 /// Screen cells of a character.

@@ -1290,6 +1290,7 @@ fn draw_form(frame: &mut Frame, view: &FormView) -> Vec<Hit> {
                 if let Some([row, col]) = code.view.caret {
                     cursor = Some((1 + code.view.gutter + col, at + row));
                 }
+                lines.extend(completion_lines(&code.view));
                 let (text, style) = if !code.view.prompt.is_empty() {
                     (code.view.prompt.clone(), bold())
                 } else if code.view.notice_error {
@@ -1762,6 +1763,20 @@ fn draw_viewer(frame: &mut Frame, viewer: &Viewer, area: Rect) -> usize {
     frame.render_widget(block, area);
     draw_content(frame, viewer, inner, false);
     inner.height as usize
+}
+
+/// The words offered while typing, one row each, the chosen one reversed.
+fn completion_lines(view: &pnxr_frontend::textwin::TextView) -> Vec<Line<'static>> {
+    view.completion
+        .iter()
+        .map(|row| {
+            let style = if row.selected { highlight() } else { Style::new() };
+            Line::from(vec![
+                Span::styled(format!(" {:<18}", row.label), style),
+                Span::styled(format!(" {}", row.detail), if row.selected { style } else { dim() }),
+            ])
+        })
+        .collect()
 }
 
 /// The visible rows of a text view: line numbers, colours, the selection.

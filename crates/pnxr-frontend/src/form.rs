@@ -719,7 +719,7 @@ impl Form {
     /// is asked) and F1 are the form's.
     fn code_key(&mut self, press: &KeyPress) -> FormEvent {
         let Some(code) = self.controls[self.focus].code.as_mut() else { return FormEvent::None };
-        if code.window.prompt.is_none() {
+        if code.window.prompt.is_none() && code.window.popup.is_none() {
             match press.plain() {
                 Some(Key::Esc) => return FormEvent::Cancel,
                 Some(Key::F(1)) => return FormEvent::Help,

@@ -5377,6 +5377,29 @@ async fn the_script_form_edits_code_and_shows_what_is_wrong() {
     assert!(!screen.contains("Syntax"), "the problem is gone: {screen}");
 }
 
+/// Words are offered after two characters; Tab takes the chosen one.
+#[tokio::test]
+async fn the_script_editor_offers_words_while_typing() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::AiScript);
+    h.key("Ctrl+N");
+    h.key("Ctrl+End");
+    h.key("Enter");
+    h.type_text("sel");
+    let screen = h.screen();
+    assert!(screen.contains("selection"), "the word is offered: {screen}");
+    h.key("Tab");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the form") };
+    assert!(form.form.value("code").ends_with("\nselection"), "{}", form.form.value("code"));
+    // Esc puts the list away first, and only then leaves the form.
+    h.key("Enter");
+    h.type_text("pa");
+    h.key("Esc");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "the list goes, the form stays");
+    h.key("Esc");
+    assert!(!matches!(h.app.overlay(), Some(Overlay::Form(_))), "the next Esc leaves");
+}
+
 /// The Scripts dialog: a script is created on a form, found in the
 /// command list by its title, renamed without losing its keys, and removed
 /// to `.removed` with them.

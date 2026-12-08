@@ -147,6 +147,37 @@ Item {
             }
         }
 
+        // The words offered while typing (a script): the chosen one marked.
+        Column {
+            Layout.fillWidth: true
+            visible: win.view !== null && win.view.completion.length > 0
+            Repeater {
+                model: win.view ? win.view.completion : []
+                delegate: Rectangle {
+                    width: parent.width
+                    height: win.lineHeight
+                    color: modelData.selected ? palette.highlight : palette.base
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 4
+                        spacing: 12
+                        Text {
+                            text: modelData.label
+                            width: 20 * win.cell
+                            font: win.textFont
+                            color: modelData.selected ? palette.highlightedText : palette.text
+                        }
+                        Text {
+                            text: modelData.detail
+                            font: win.textFont
+                            elide: Text.ElideRight
+                            color: modelData.selected ? palette.highlightedText : win.theme.dim
+                        }
+                    }
+                }
+            }
+        }
+
         // The question, or the news.
         Label {
             Layout.fillWidth: true

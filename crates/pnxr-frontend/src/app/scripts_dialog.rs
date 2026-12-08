@@ -235,6 +235,9 @@ impl App {
             FormKey::Save,
         ]);
         form.focus = 0;
+        if let Some(window) = form.code_window("code") {
+            window.vocabulary = script_vocabulary();
+        }
         form
     }
 
@@ -531,6 +534,30 @@ impl App {
         }
         Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) })
     }
+}
+
+/// The words the script editor offers: the language's keywords, the names
+/// a script starts with and every function it can call.
+fn script_vocabulary() -> Vec<(String, String)> {
+    let mut words: Vec<(String, String)> = [
+        "let", "const", "fn", "if", "else", "switch", "for", "in", "while", "loop", "break",
+        "continue", "return", "throw", "try", "catch", "true", "false",
+    ]
+    .iter()
+    .map(|w| ((*w).to_owned(), "keyword".to_owned()))
+    .collect();
+    for (name, what) in [
+        ("args", "the arguments of the command"),
+        ("context", "where the script was started"),
+        ("panel", "the active panel"),
+        ("other", "the other panel"),
+        ("selection", "the marked items, or the one under the cursor"),
+    ] {
+        words.push((name.to_owned(), what.to_owned()));
+    }
+    #[cfg(feature = "scripting")]
+    words.extend(pnxr_script::vocabulary().iter().cloned());
+    words
 }
 
 /// Checks the script as typed (when it changed since the last check) and
