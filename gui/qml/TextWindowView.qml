@@ -147,7 +147,8 @@ Item {
         Label {
             Layout.fillWidth: true
             elide: Text.ElideRight
-            font: win.textFont
+            font.family: win.textFont.family
+            font.pointSize: win.textFont.pointSize
             visible: text !== ""
             text: !win.view ? "" : win.view.prompt !== "" ? win.view.prompt : win.view.notice
             font.bold: win.view !== null && win.view.prompt !== ""
