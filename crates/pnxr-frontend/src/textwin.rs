@@ -503,6 +503,13 @@ impl TextWindow {
         out
     }
 
+    /// Writes `text` at the cursor (a name chosen from a list).
+    pub fn insert_text(&mut self, text: &str) {
+        self.buffer.insert(text);
+        self.popup = None;
+        self.follow_cursor();
+    }
+
     /// A key while words are offered: Up and Down choose, Tab and Enter
     /// take the word, Esc puts the list away. `true` when it was one of them.
     fn popup_key(&mut self, press: &KeyPress) -> bool {

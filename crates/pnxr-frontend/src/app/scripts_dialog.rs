@@ -229,11 +229,10 @@ impl App {
             .on_tab(TAB_TEST),
             Control::list("log", "").on_tab(TAB_TEST),
         ];
-        let mut form = Form::new(title, "save", controls).with_tabs(&TABS).with_keys(&[
-            FormKey::Ai,
-            FormKey::Test,
-            FormKey::Save,
-        ]);
+        let mut form = Form::new(title, "save", controls)
+            .with_tabs(&TABS)
+            .with_keys(&[FormKey::Ai, FormKey::Test, FormKey::Save])
+            .with_extra(&["Ctrl+L: functions"]);
         form.focus = 0;
         if let Some(window) = form.code_window("code") {
             window.vocabulary = script_vocabulary();
@@ -276,6 +275,13 @@ impl App {
         if event == FormEvent::Changed {
             check_code(&mut dialog.form);
         }
+        if press.chord.ctrl
+            && press.chord.key == Key::Char('l')
+            && dialog.form.code_window("code").is_some()
+        {
+            let form = FormDialog { purpose: FormPurpose::Script(state), ..dialog };
+            return self.open_functions(form, String::new(), 0);
+        }
         match event {
             FormEvent::Cancel => {
                 self.open_scripts();
@@ -310,6 +316,84 @@ impl App {
             FormEvent::Changed | FormEvent::None | FormEvent::Key(_) => {}
         }
         Some(Overlay::Form(FormDialog { purpose: FormPurpose::Script(state), ..dialog }))
+    }
+
+    /// Ctrl+L: the list of functions, filtered by `query`.
+    fn open_functions(
+        &mut self,
+        form: FormDialog,
+        query: String,
+        cursor: usize,
+    ) -> Option<Overlay> {
+        let lower = query.to_lowercase();
+        let words: Vec<(String, String)> = script_vocabulary()
+            .into_iter()
+            .filter(|(name, what)| {
+                lower.is_empty()
+                    || name.to_lowercase().contains(&lower)
+                    || what.to_lowercase().contains(&lower)
+            })
+            .collect();
+        let mut items: Vec<String> =
+            words.iter().map(|(name, what)| format!("{name:<22} {what}")).collect();
+        if items.is_empty() {
+            items.push("No function matches.".into());
+        }
+        let footer = hints::manager("insert", &["Backspace: erase"]);
+        let footer = if query.is_empty() {
+            footer
+        } else {
+            hints::status(&format!("Filter: {query}_"), &footer)
+        };
+        let mut dialog = ChooseDialog::new(
+            "Functions a script can call",
+            items,
+            ChoosePurpose::ScriptFunctions { form: Box::new(form), words },
+        );
+        dialog.footer = footer;
+        dialog.cursor = cursor.min(dialog.items.len().saturating_sub(1));
+        dialog.query = Some(query);
+        Some(Overlay::Choose(dialog))
+    }
+
+    /// Keys of the function list; `None`: not one of its keys.
+    pub(super) fn functions_key(
+        &mut self,
+        dialog: &mut ChooseDialog,
+        press: &KeyPress,
+    ) -> Option<bool> {
+        let ChoosePurpose::ScriptFunctions { form, .. } = &dialog.purpose else { return None };
+        let mut query = dialog.query.clone().unwrap_or_default();
+        let ctrl = press.chord.ctrl && !press.chord.alt;
+        match (press.plain(), press.text) {
+            (Some(Key::Backspace), _) => {
+                query.pop();
+            }
+            (_, Some(c)) if !ctrl && !press.chord.alt && !c.is_control() => query.push(c),
+            _ => return None,
+        }
+        let form = (**form).clone();
+        self.overlay = self.open_functions(form, query, 0);
+        if let Some(Overlay::Choose(next)) = self.overlay.take() {
+            *dialog = next;
+        }
+        Some(true)
+    }
+
+    /// Enter in the function list: the name goes into the code, and the
+    /// script form comes back.
+    pub(super) fn function_chosen(
+        &mut self,
+        mut form: Box<FormDialog>,
+        words: &[(String, String)],
+        cursor: usize,
+    ) {
+        if let Some((name, _)) = words.get(cursor)
+            && let Some(window) = form.form.code_window("code")
+        {
+            window.insert_text(name);
+        }
+        self.overlay = Some(Overlay::Form(*form));
     }
 
     fn ai_ready_for_script(&mut self) -> bool {

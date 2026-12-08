@@ -5400,6 +5400,25 @@ async fn the_script_editor_offers_words_while_typing() {
     assert!(!matches!(h.app.overlay(), Some(Overlay::Form(_))), "the next Esc leaves");
 }
 
+/// Ctrl+L lists the functions; typing filters them; Enter writes the name.
+#[tokio::test]
+async fn the_script_editor_has_a_catalogue_of_functions() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::AiScript);
+    h.key("Ctrl+N");
+    h.key("Ctrl+End");
+    h.key("Enter");
+    h.key("Ctrl+L");
+    assert!(h.screen().contains("Functions a script can call"), "{}", h.screen());
+    h.type_text("selection");
+    h.key("Enter");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("back in the form") };
+    assert!(form.form.value("code").ends_with("\nselection"), "{}", form.form.value("code"));
+    h.key("Ctrl+L");
+    h.key("Esc");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "Esc goes back to the code");
+}
+
 /// The Scripts dialog: a script is created on a form, found in the
 /// command list by its title, renamed without losing its keys, and removed
 /// to `.removed` with them.

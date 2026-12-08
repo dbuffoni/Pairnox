@@ -1962,6 +1962,9 @@ impl App {
                 Some(JumpRow::Header) | None => {}
             },
             ChoosePurpose::Scripts(files) => self.script_chosen(files, cursor),
+            ChoosePurpose::ScriptFunctions { form, words } => {
+                self.function_chosen(form, &words, cursor)
+            }
             ChoosePurpose::BookmarkTarget(targets) => {
                 if let Some(target) = targets.get(cursor) {
                     self.open_in_other(target);

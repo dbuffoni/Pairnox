@@ -408,6 +408,9 @@ impl App {
                             self.show_rename_form(*form, paths);
                             return self.overlay.take();
                         }
+                        if let ChoosePurpose::ScriptFunctions { form, .. } = dialog.purpose {
+                            return Some(Overlay::Form(*form));
+                        }
                         if let ChoosePurpose::SavedMasks { form, back, .. } = dialog.purpose {
                             self.show_form_for(*form, *back);
                             return self.overlay.take();

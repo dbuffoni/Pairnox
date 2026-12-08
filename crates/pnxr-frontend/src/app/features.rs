@@ -604,6 +604,9 @@ impl App {
         if let Some(handled) = self.results_key(dialog, press) {
             return Some(handled);
         }
+        if let Some(handled) = self.functions_key(dialog, press) {
+            return Some(handled);
+        }
         if let Some(handled) = self.scripts_key(dialog, press) {
             return Some(handled);
         }

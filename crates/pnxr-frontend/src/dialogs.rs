@@ -659,8 +659,16 @@ pub enum ChoosePurpose {
         /// The rows' font families.
         names: Vec<String>,
     },
-    /// Ready-made masks; the choice opens the selection question for
-    /// `purpose` with the mask in it.
+    /// Ctrl+L in the script editor: the functions a script can call, filtered
+    /// by what is typed; Enter writes the chosen name into the code.
+    ScriptFunctions {
+        /// The script form it came from: the chosen function goes into its
+        /// code.
+        form: Box<FormDialog>,
+        /// The functions and words shown (name and what it is).
+        words: Vec<(String, String)>,
+    },
+    /// Ready-made masks (see below).
     SavedMasks {
         /// The form it came from, to go back to.
         form: Box<crate::form::Form>,
