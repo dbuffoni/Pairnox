@@ -160,12 +160,13 @@ impl App {
                 return w.say("Give the file a name", true);
             }
         };
-        if create && w.is_new() {
-            if let Err(e) = self.check_new_name(&target) {
-                w.in_name = true;
-                w.saving = false;
-                return w.say(e, true);
-            }
+        if create
+            && w.is_new()
+            && let Err(e) = self.check_new_name(&target)
+        {
+            w.in_name = true;
+            w.saving = false;
+            return w.say(e, true);
         }
         let expected = if overwrite { None } else { w.fingerprint.clone() };
         w.saving = true;

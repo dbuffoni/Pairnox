@@ -1752,7 +1752,11 @@ async fn f10_quits() {
 
 #[tokio::test]
 async fn edit_hands_the_file_to_the_editor() {
-    let mut h = Harness::with_settings(|c| c.general.editor = "my-editor --wait".into()).await;
+    let mut h = Harness::with_settings(|c| {
+        c.general.external_editor = true;
+        c.general.editor = "my-editor --wait".into();
+    })
+    .await;
     h.focus("a.txt");
     h.key("F4");
     let external = h.app.take_external().expect("editor requested");
@@ -1762,7 +1766,7 @@ async fn edit_hands_the_file_to_the_editor() {
 
 #[tokio::test]
 async fn a_desktop_window_does_not_use_terminal_editors() {
-    let mut h = Harness::new().await;
+    let mut h = Harness::with_settings(|c| c.general.external_editor = true).await;
     h.app.graphical = true;
     h.focus("a.txt");
     h.key("F4");
@@ -3075,7 +3079,11 @@ async fn links_are_made_in_the_other_panel() {
 
 #[tokio::test]
 async fn renaming_in_the_editor_previews_then_renames() {
-    let mut h = Harness::with_settings(|c| c.general.editor = "my-editor --wait".into()).await;
+    let mut h = Harness::with_settings(|c| {
+        c.general.external_editor = true;
+        c.general.editor = "my-editor --wait".into();
+    })
+    .await;
     h.focus("a.txt");
     h.key("Insert");
     h.focus("notes.txt");
@@ -3101,7 +3109,11 @@ async fn renaming_in_the_editor_previews_then_renames() {
 
 #[tokio::test]
 async fn names_from_the_editor_are_checked() {
-    let mut h = Harness::with_settings(|c| c.general.editor = "my-editor --wait".into()).await;
+    let mut h = Harness::with_settings(|c| {
+        c.general.external_editor = true;
+        c.general.editor = "my-editor --wait".into();
+    })
+    .await;
     h.focus("a.txt");
     h.key("Insert");
     h.focus("notes.txt");
@@ -5773,6 +5785,7 @@ async fn new_text_file_makes_an_empty_file_when_the_text_is_empty() {
 #[tokio::test]
 async fn f4_edits_in_the_window_and_saves_with_a_check_for_changes() {
     let mut h = Harness::new().await;
+    h.focus("a.txt");
     h.key("F4");
     h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Text(_)))).await;
     assert_eq!(text_window(&h).mode, pnxr_frontend::textwin::Mode::Edit);
@@ -5793,6 +5806,7 @@ async fn f4_edits_in_the_window_and_saves_with_a_check_for_changes() {
 #[tokio::test]
 async fn f4_in_the_viewer_edits_and_h_shows_hex() {
     let mut h = Harness::new().await;
+    h.focus("a.txt");
     h.key("F3");
     h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Viewer(v)) if v.data.is_some()))
         .await;

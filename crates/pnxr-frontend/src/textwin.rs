@@ -250,6 +250,13 @@ impl TextWindow {
 
     /// The bytes to write, or why they cannot be written.
     pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        // A new file with no text is an empty file, not one empty line.
+        if self.is_new()
+            && self.buffer.lines().iter().all(String::is_empty)
+            && self.buffer.line_count() == 1
+        {
+            return Ok(Vec::new());
+        }
         textcodec::encode(self.buffer.lines(), self.encoding, self.ending, self.final_newline)
             .map_err(|e| e.to_string())
     }

@@ -345,20 +345,6 @@ pub fn input_help(purpose: &InputPurpose) -> Option<Help> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rows_have_their_own_help() {
-        let a = choose_help(&ChoosePurpose::SyncMode, 0).unwrap();
-        let b = choose_help(&ChoosePurpose::SyncMode, 1).unwrap();
-        assert_ne!(a.0, b.0);
-        assert!(a.1.iter().any(|l| l.contains("DELETED")));
-        assert!(choose_help(&ChoosePurpose::LinkKind(vec![]), 2).unwrap().0.contains("Hard"));
-    }
-}
-
 /// F1 in the text window: its keys.
 pub fn text_window_lines() -> Vec<String> {
     lines(&[
@@ -380,4 +366,18 @@ pub fn text_window_lines() -> Vec<String> {
         "If the file changed on disk meanwhile, saving asks: overwrite, reload,",
         "save under another name, or cancel.",
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_have_their_own_help() {
+        let a = choose_help(&ChoosePurpose::SyncMode, 0).unwrap();
+        let b = choose_help(&ChoosePurpose::SyncMode, 1).unwrap();
+        assert_ne!(a.0, b.0);
+        assert!(a.1.iter().any(|l| l.contains("DELETED")));
+        assert!(choose_help(&ChoosePurpose::LinkKind(vec![]), 2).unwrap().0.contains("Hard"));
+    }
 }

@@ -473,8 +473,6 @@ impl Viewer {
         }
     }
 
-    /// The name of the current mode: `text`, `hex`, `image`, `document`,
-    /// `pdf` or `model`.
     /// The hex dump is showing.
     pub fn is_hex(&self) -> bool {
         self.hex
@@ -489,6 +487,8 @@ impl Viewer {
             && self.path.scheme() == "file"
     }
 
+    /// The name of the current mode: `hex`, `pdf`, `model`, `document`, `image` or
+    /// `text`.
     pub fn mode(&self) -> &'static str {
         if self.hex {
             "hex"

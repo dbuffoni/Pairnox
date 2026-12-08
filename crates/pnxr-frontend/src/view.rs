@@ -1085,10 +1085,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             logo_url_light: dialog.logo.then(|| crate::about::logo_urls().map(|u| u.1)).flatten(),
         },
         Overlay::Viewer(viewer) => OverlayView::Viewer(viewer_view(viewer, viewer_rows)),
-        Overlay::Text(_) => match &app.text_view {
-            Some(view) => OverlayView::Text(Box::new(view.clone())),
-            None => return None,
-        },
+        Overlay::Text(_) => OverlayView::Text(Box::new(app.text_view.clone()?)),
         Overlay::Jobs(view) => OverlayView::Jobs {
             hint: crate::hints::jobs(app.jobs.iter().any(|job| job.state.is_final())),
             rows: app
