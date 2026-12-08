@@ -399,7 +399,7 @@ impl Form {
         if let Some(c) = self.control_mut(id) {
             if let Some(code) = &mut c.code {
                 let (language, tab) = (code.window.language, code.window.tab_width);
-                code.window = Box::new(crate::textwin::TextWindow::embedded(text, language, tab));
+                *code.window = crate::textwin::TextWindow::embedded(text, language, tab);
             } else {
                 c.field = TextField::new(text);
             }
