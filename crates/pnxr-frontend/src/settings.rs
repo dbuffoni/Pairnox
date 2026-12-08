@@ -92,6 +92,8 @@ pub enum Field {
     UseTrash,
     /// F4 opens the file in another program.
     ExternalEditor,
+    /// The script editor offers words by itself.
+    ScriptCompletion,
     /// Editor command for F4, for both interfaces.
     Editor,
     /// Editor command for F4 in the window.
@@ -230,10 +232,11 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 43] = [
+    pub const ALL: [Field; 44] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::ExternalEditor,
+        Field::ScriptCompletion,
         Field::Editor,
         Field::GuiEditor,
         Field::TerminalEditor,
@@ -280,8 +283,8 @@ impl Field {
     pub fn section(self) -> &'static str {
         use Field::*;
         match self {
-            ConfirmDelete | UseTrash | ExternalEditor | Editor | GuiEditor | TerminalEditor
-            | Terminal => "General",
+            ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | Editor | GuiEditor
+            | TerminalEditor | Terminal => "General",
             ShowHidden | HideDsStore | StackedPanels | MinRows | Sort | Descending | HumanSizes
             | ArrowNavigation | Icons => "Panels",
             StartupLeft | StartupRight | StartupFallback => "Startup",
@@ -311,6 +314,10 @@ impl Field {
             Editor => (
                 "The editor for F4, in the window and in the terminal.",
                 "A command, for example `codium --wait`. {file} and {line} may be used; without {file} the file is added at the end. Empty: $VISUAL, then $EDITOR, then the system's. The two settings below override it for one interface. Enter lists known editors.",
+            ),
+            ScriptCompletion => (
+                "The script editor offers functions and names after two characters.",
+                "Off, the list opens only with Ctrl+Space. Tab takes the chosen word, Esc puts the list away.",
             ),
             ExternalEditor => (
                 "Edit files in another program instead of the built-in editor.",
@@ -472,6 +479,7 @@ impl Field {
             ConfirmDelete => "Ask before deleting",
             UseTrash => "Delete to the recycle bin",
             Editor => "Editor, both interfaces (empty: $EDITOR or the system's)",
+            ScriptCompletion => "Script editor offers words while typing",
             ExternalEditor => "F4 opens another program (off: the built-in editor)",
             GuiEditor => "Editor in the window (empty: the shared one, or the desktop's)",
             TerminalEditor => "Editor in the terminal (empty: the shared one, $EDITOR, vi)",
@@ -520,9 +528,11 @@ impl Field {
     pub fn kind(self) -> FieldKind {
         use Field::*;
         match self {
-            ConfirmDelete | UseTrash | ExternalEditor | ShowHidden | HideDsStore
-            | StackedPanels | Descending | HumanSizes | ArrowNavigation | GitStatus | Icons
-            | Wrap | QuickActualSize | VerifyRemoteFast | KeepStats => FieldKind::Toggle,
+            ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | ShowHidden
+            | HideDsStore | StackedPanels | Descending | HumanSizes | ArrowNavigation
+            | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast | KeepStats => {
+                FieldKind::Toggle
+            }
             Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages | StartupLeft
             | StartupRight => FieldKind::Choice,
             Terminal | GitExecutable | StartupFallback => FieldKind::Text,
@@ -551,6 +561,7 @@ impl Field {
             ConfirmDelete => on(g.confirm_delete),
             UseTrash => on(g.use_trash),
             ExternalEditor => on(g.external_editor),
+            ScriptCompletion => on(g.script_autocomplete),
             Editor => g.editor.clone(),
             GuiEditor => g.gui_editor.clone(),
             TerminalEditor => g.terminal_editor.clone(),
@@ -604,6 +615,7 @@ impl Field {
             ConfirmDelete => g.confirm_delete ^= true,
             UseTrash => g.use_trash ^= true,
             ExternalEditor => g.external_editor ^= true,
+            ScriptCompletion => g.script_autocomplete ^= true,
             ShowHidden => p.show_hidden ^= true,
             HideDsStore => p.hide_ds_store ^= true,
             StackedPanels => p.stacked ^= true,

@@ -265,6 +265,10 @@ impl App {
         mut state: Box<ScriptState>,
         press: KeyPress,
     ) -> Option<Overlay> {
+        let auto = self.context.config.general.script_autocomplete;
+        if let Some(window) = dialog.form.code_window("code") {
+            window.auto_complete = auto;
+        }
         let event = dialog.form.key(&press);
         if let Some(text) = dialog.form.take_copied() {
             self.copy_text(text, "the selection");

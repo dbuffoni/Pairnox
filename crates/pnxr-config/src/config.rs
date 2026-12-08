@@ -43,6 +43,8 @@ pub struct GeneralSettings {
     /// F4 opens the file in another program instead of the built-in
     /// editor.
     pub external_editor: bool,
+    /// The script editor offers words by itself while typing.
+    pub script_autocomplete: bool,
     /// External editor command for "Edit" (`$EDITOR` when empty).
     pub editor: String,
     /// Editor of the window; empty: `editor` if it suits a window, else the
@@ -62,6 +64,7 @@ impl Default for GeneralSettings {
             confirm_delete: true,
             use_trash: true,
             external_editor: false,
+            script_autocomplete: true,
             editor: String::new(),
             gui_editor: String::new(),
             terminal_editor: String::new(),
