@@ -4759,7 +4759,7 @@ fn dialog_hint(h: &mut Harness) -> Option<String> {
         | OverlayView::Message { hint, .. } => hint,
         OverlayView::Choose { footer, .. } => footer,
         OverlayView::Viewer(view) => view.keys,
-        OverlayView::Text(view) => view.keys,
+        OverlayView::Text(view) => view.view.keys,
         OverlayView::Settings(view) => view.hint,
         OverlayView::Form(view) => view.hint,
     })
