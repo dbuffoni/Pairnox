@@ -258,7 +258,7 @@ default; the destination can be edited before you confirm.
 | Key | Command |
 |---|---|
 | F3 | View the file ([the viewer](#the-viewer)) |
-| F4 | Edit the file in your editor |
+| F4 | Edit the file in the built-in text window (Ctrl+S saves, Esc leaves, F1 lists the keys); with the setting *F4 opens another program* it starts your editor |
 | F5 | Copy |
 | F6 | Move |
 | F2 | Rename |
