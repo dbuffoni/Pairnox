@@ -92,9 +92,9 @@ for theme in dark light; do
     shot help-search $theme $size "Ctrl+F2 F1"
     shot settings-fonts $theme $size "Ctrl+, d i a l o g"
     # 0.9.4: the text window (edit, new text file, help).
-    shot text-edit $theme $size "Down Down F4 h e l l o"
+    shot text-edit $theme $size "Ctrl+Shift+N n o t e s . t x t Tab # Space t o d o Enter Esc"
     shot text-new $theme $size "Ctrl+Shift+N t o d o . t x t Tab o n e"
-    shot text-help $theme $size "Down Down F4 F1"
+    shot text-help $theme $size "Ctrl+Shift+N F1"
     shot properties $theme $size "Down Down Ctrl+E"
     shot copy $theme $size "Down Down F5"
     # 0.8.10: the startup settings and the bookmark that cannot be removed.
