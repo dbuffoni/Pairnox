@@ -78,6 +78,14 @@ pub struct FontsView {
     pub size: u32,
     /// Family of the fixed-width text.
     pub fixed_family: String,
+    /// Family of code, logs and long text in dialogs.
+    pub dialog_family: String,
+    /// Size of that text in points; 0 follows the size of the text.
+    pub dialog_size: u32,
+    /// Family of the quick view text.
+    pub quick_family: String,
+    /// Size of the quick view text in points; 0 follows the size of the text.
+    pub quick_size: u32,
 }
 
 /// One side of the window.
@@ -296,9 +304,14 @@ pub enum OverlayView {
         logo_url_light: Option<String>,
         /// The text has columns: show it in the fixed-width font.
         fixed: bool,
+        /// A help window: the text read into blocks, drawn with the common
+        /// help format (empty for any other message).
+        help: Vec<crate::help_page::HelpBlock>,
     },
     /// F3: the viewer.
     Viewer(ViewerView),
+    /// The text window (F4, New text file).
+    Text(Box<TextWindowView>),
     /// Ctrl+J: the transfer queue.
     Jobs {
         /// The keys shown under the list.
@@ -391,6 +404,24 @@ pub struct CommandRow {
     /// Its function key with the short name of its button (`Shift+F5 Pack`),
     /// empty when none.
     pub fkey: String,
+}
+
+/// The text window: what the text view holds, with its colours as pieces a
+/// window draws.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TextWindowView {
+    /// The text view.
+    #[serde(flatten)]
+    pub view: crate::textwin::TextView,
+    /// The visible rows with their colours (empty when there are none).
+    pub tinted: Vec<RichLineView>,
+}
+
+impl TextWindowView {
+    pub(crate) fn of(view: crate::textwin::TextView) -> Self {
+        let tinted = view.spans.iter().map(RichLineView::of).collect();
+        TextWindowView { view, tinted }
+    }
 }
 
 /// The viewer or quick view.
@@ -540,6 +571,15 @@ impl Screen {
         if let Some(Overlay::Viewer(viewer)) = &mut app.overlay {
             viewer.layout(columns);
         }
+        if let Some(Overlay::Form(dialog)) = &mut app.overlay {
+            dialog
+                .form
+                .set_code_size(viewer_rows.saturating_sub(12).max(4), columns.saturating_sub(4));
+        }
+        app.text_view = match &mut app.overlay {
+            Some(Overlay::Text(w)) => Some(w.view(viewer_rows, columns)),
+            _ => None,
+        };
         if let Some(Some(viewer)) = &mut app.quick_view {
             // The quick view is half the window wide.
             viewer.layout(columns / 2);
@@ -665,6 +705,11 @@ impl Screen {
                 family: app.usable_font(&app.context().config.appearance.font_family),
                 size: app.context().config.appearance.font_size,
                 fixed_family: app.usable_font(&app.context().config.appearance.fixed_font_family),
+                dialog_family: app.usable_font(&app.context().config.appearance.dialog_font_family),
+                dialog_size: app.context().config.appearance.dialog_font_size,
+                quick_family: app
+                    .usable_font(&app.context().config.appearance.quick_view_font_family),
+                quick_size: app.context().config.appearance.quick_view_font_size,
             },
         }
     }
@@ -1058,10 +1103,12 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             scroll_hint: crate::hints::with_scroll(&app.with_back(dialog.hint())),
             busy: dialog.busy,
             fixed: dialog.fixed,
+            help: if dialog.help { crate::help_page::parse(&dialog.lines) } else { Vec::new() },
             logo_url: dialog.logo.then(|| crate::about::logo_urls().map(|u| u.0)).flatten(),
             logo_url_light: dialog.logo.then(|| crate::about::logo_urls().map(|u| u.1)).flatten(),
         },
         Overlay::Viewer(viewer) => OverlayView::Viewer(viewer_view(viewer, viewer_rows)),
+        Overlay::Text(_) => OverlayView::Text(Box::new(TextWindowView::of(app.text_view.clone()?))),
         Overlay::Jobs(view) => OverlayView::Jobs {
             hint: crate::hints::jobs(app.jobs.iter().any(|job| job.state.is_final())),
             rows: app

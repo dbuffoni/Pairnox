@@ -92,6 +92,22 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if let Some(Some(viewer)) = &mut app.quick_view {
         viewer.layout((width / 2).saturating_sub(2));
     }
+    // The text window takes the whole screen: its box, a line for the name
+    // of a new file, and the line at the bottom for questions and news.
+    app.text_view = match &mut app.overlay {
+        Some(Overlay::Text(w)) => {
+            let height = frame.area().height as usize;
+            let rows = height.saturating_sub(3 + usize::from(w.is_new()));
+            Some(w.view(rows, width.saturating_sub(2)))
+        }
+        _ => None,
+    };
+    if let Some(Overlay::Form(dialog)) = &mut app.overlay {
+        dialog.form.set_code_size(
+            (frame.area().height as usize).saturating_sub(12).max(4),
+            width.saturating_sub(6),
+        );
+    }
     // A line for the transfers, only while there are some.
     let progress = jobs_progress(&app.jobs, app);
     let [panels, transfers, status, keys] = Layout::vertical([
@@ -167,7 +183,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Overlay::Confirm(dialog) => {
                 let hint = app.with_back(dialog.hint());
                 let mut scroll = app.dialog_scroll;
-                draw_text(frame, &dialog.title, &dialog.lines, false, &hint, &mut scroll);
+                draw_text(frame, &dialog.title, &dialog.lines, false, false, &hint, &mut scroll);
                 app.dialog_scroll = scroll;
             }
             Overlay::Choose(dialog) => {
@@ -179,7 +195,22 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Overlay::Message(dialog) if !dialog.is_log() => {
                 let hint = app.with_back(dialog.hint());
                 let mut scroll = app.dialog_scroll;
-                draw_text(frame, &dialog.title, &dialog.lines, dialog.logo, &hint, &mut scroll);
+                if dialog.help {
+                    // The common help format: key table and paragraphs.
+                    let width = box_width(frame.area()).saturating_sub(4) as usize;
+                    let page = pnxr_frontend::help_page::render_text(&dialog.lines, width);
+                    draw_text(frame, &dialog.title, &page, false, true, &hint, &mut scroll);
+                } else {
+                    draw_text(
+                        frame,
+                        &dialog.title,
+                        &dialog.lines,
+                        dialog.logo,
+                        false,
+                        &hint,
+                        &mut scroll,
+                    );
+                }
                 app.dialog_scroll = scroll;
             }
             Overlay::Message(dialog) => {
@@ -191,6 +222,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 let log_rows = (dialog.busy || dialog.lines.len() > 10)
                     .then(|| frame.area().height.saturating_sub(6).min(22) as usize);
                 draw_box_fixed(frame, &dialog.title, lines, log_rows);
+            }
+            Overlay::Text(_) => {
+                if let Some(view) = &app.text_view {
+                    draw_text_window(frame, view, frame.area());
+                }
             }
             Overlay::Viewer(viewer) => {
                 let page = draw_viewer(frame, viewer, frame.area());
@@ -805,13 +841,18 @@ fn draw_text(
     title: &str,
     text: &[String],
     logo: bool,
+    prewrapped: bool,
     hint: &str,
     scroll: &mut usize,
 ) {
     let screen = frame.area();
     let inner_width = box_width(screen).saturating_sub(4) as usize;
-    let mut body: Vec<Line> =
-        text.iter().flat_map(|l| wrap_message(l, inner_width)).map(Line::raw).collect();
+    // A help page is already laid out for this width.
+    let mut body: Vec<Line> = if prewrapped {
+        text.iter().map(|l| Line::raw(l.as_str())).collect()
+    } else {
+        text.iter().flat_map(|l| wrap_message(l, inner_width)).map(Line::raw).collect()
+    };
     let room_for =
         |hint: &[String]| (screen.height.saturating_sub(4) as usize).saturating_sub(hint.len() + 1);
     let mut keys = wrap_keys(hint, inner_width);
@@ -1240,6 +1281,26 @@ fn draw_form(frame: &mut Frame, view: &FormView) -> Vec<Hit> {
         let groups: Vec<&[ControlView]> =
             if natural <= inner_width { vec![row.as_slice()] } else { row.chunks(1).collect() };
         for group in groups {
+            if let [control] = group
+                && control.kind == "code"
+                && let Some(code) = &control.code
+            {
+                let at = lines.len();
+                lines.extend(text_view_lines(&code.view));
+                if let Some([row, col]) = code.view.caret {
+                    cursor = Some((1 + code.view.gutter + col, at + row));
+                }
+                lines.extend(completion_lines(&code.view));
+                let (text, style) = if !code.view.prompt.is_empty() {
+                    (code.view.prompt.clone(), bold())
+                } else if code.view.notice_error {
+                    (code.view.notice.clone(), Style::new().fg(Color::Red))
+                } else {
+                    (format!("{}   {}", code.view.status, code.view.notice), dim())
+                };
+                lines.push(Line::styled(format!(" {text}"), style));
+                continue;
+            }
             if let [control] = group
                 && control.kind == "multi"
             {
@@ -1702,6 +1763,106 @@ fn draw_viewer(frame: &mut Frame, viewer: &Viewer, area: Rect) -> usize {
     frame.render_widget(block, area);
     draw_content(frame, viewer, inner, false);
     inner.height as usize
+}
+
+/// The words offered while typing, one row each, the chosen one reversed.
+fn completion_lines(view: &pnxr_frontend::textwin::TextView) -> Vec<Line<'static>> {
+    view.completion
+        .iter()
+        .map(|row| {
+            let style = if row.selected { highlight() } else { Style::new() };
+            Line::from(vec![
+                Span::styled(format!(" {:<18}", row.label), style),
+                Span::styled(format!(" {}", row.detail), if row.selected { style } else { dim() }),
+            ])
+        })
+        .collect()
+}
+
+/// The visible rows of a text view: line numbers, colours, the selection.
+fn text_view_lines(view: &pnxr_frontend::textwin::TextView) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line> = Vec::new();
+    for (row, text) in view.lines.iter().enumerate() {
+        let mut spans: Vec<Span> = Vec::new();
+        if let Some(number) = view.numbers.get(row) {
+            spans.push(Span::styled(number.clone(), dim()));
+        }
+        let selection = view.selections.get(row).copied().flatten();
+        let pieces: Vec<(String, Style)> = match view.spans.get(row) {
+            Some(line) if !line.is_empty() => {
+                line.iter().map(|s| (s.text.clone(), rich_style(&s.style))).collect()
+            }
+            _ => vec![(text.clone(), Style::new())],
+        };
+        let mut x = 0usize;
+        for (piece, style) in pieces {
+            for c in piece.chars() {
+                let w = pnxr_frontend::textwin::cells(c).max(1);
+                let selected = selection.is_some_and(|[a, b]| x >= a && x < b);
+                spans.push(Span::styled(
+                    c.to_string(),
+                    if selected { style.add_modifier(Modifier::REVERSED) } else { style },
+                ));
+                x += w;
+            }
+        }
+        lines.push(Line::from(spans));
+    }
+    lines
+}
+
+/// Draws the text window (View, Edit, New text file) in `area`.
+fn draw_text_window(frame: &mut Frame, view: &pnxr_frontend::textwin::TextView, area: Rect) {
+    frame.render_widget(Clear, area);
+    let mut title = format!(" {} ", view.title);
+    title.push_str(&format!("{}% ", view.percent));
+    let block = Block::bordered()
+        .title(Line::styled(title, bold()))
+        .title_bottom(Line::styled(format!(" {} ", view.keys), dim()))
+        .title_bottom(Line::styled(format!(" {} ", view.status), dim()).right_aligned());
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let mut top = inner.y;
+    if let Some(name) = &view.name {
+        let style = if view.in_name { highlight() } else { Style::new() };
+        let line = Line::from(vec![
+            Span::styled("Name  ", dim()),
+            Span::styled(format!("{name} "), style),
+        ]);
+        frame.render_widget(Paragraph::new(line), Rect::new(inner.x, inner.y, inner.width, 1));
+        top += 1;
+    }
+    let height = inner.height.saturating_sub(top - inner.y + 1);
+    let body = Rect::new(inner.x, top, inner.width, height);
+    let lines = text_view_lines(view);
+    frame.render_widget(Paragraph::new(lines), body);
+    // The line at the bottom: the question, or the news.
+    let last = Rect::new(inner.x, inner.y + inner.height.saturating_sub(1), inner.width, 1);
+    let (text, style) = if !view.prompt.is_empty() {
+        (view.prompt.clone(), bold())
+    } else if view.notice_error {
+        (view.notice.clone(), Style::new().fg(Color::Red))
+    } else {
+        (view.notice.clone(), dim())
+    };
+    frame.render_widget(Paragraph::new(Line::styled(text, style)), last);
+    if view.prompt.is_empty() {
+        if view.in_name {
+            if let Some(name) = &view.name {
+                let x = inner.x + 6 + name.chars().count() as u16;
+                frame.set_cursor_position(Position::new(
+                    x.min(inner.right().saturating_sub(1)),
+                    inner.y,
+                ));
+            }
+        } else if let Some([row, col]) = view.caret {
+            let x = inner.x + view.gutter as u16 + col as u16;
+            let y = top + row as u16;
+            if y < top + height {
+                frame.set_cursor_position(Position::new(x.min(inner.right().saturating_sub(1)), y));
+            }
+        }
+    }
 }
 
 /// Draws what a viewer shows (text, hex, a document or a picture) in `area`.

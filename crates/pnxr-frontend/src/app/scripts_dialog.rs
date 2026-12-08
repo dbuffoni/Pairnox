@@ -203,7 +203,13 @@ impl App {
         let code = scripts::with_meta(source, &Meta::default());
         let title = if source.is_empty() { "New script" } else { "Edit script" };
         let controls = vec![
-            Control::multi("code", "", code.trim_start_matches('\n')).on_tab(TAB_CODE),
+            Control::code(
+                "code",
+                code.trim_start_matches('\n'),
+                Some(pnxr_preview::syntax::Language::Rhai),
+                4,
+            )
+            .on_tab(TAB_CODE),
             Control::text("name", "File name   ", name).on_tab(1),
             Control::text("title", "Title       ", &meta.title).on_tab(1),
             Control::text("description", "Description ", &meta.description).on_tab(1),
@@ -223,12 +229,14 @@ impl App {
             .on_tab(TAB_TEST),
             Control::list("log", "").on_tab(TAB_TEST),
         ];
-        let mut form = Form::new(title, "save", controls).with_tabs(&TABS).with_keys(&[
-            FormKey::Ai,
-            FormKey::Test,
-            FormKey::Save,
-        ]);
+        let mut form = Form::new(title, "save", controls)
+            .with_tabs(&TABS)
+            .with_keys(&[FormKey::Ai, FormKey::Test, FormKey::Save])
+            .with_extra(&["Ctrl+L: functions"]);
         form.focus = 0;
+        if let Some(window) = form.code_window("code") {
+            window.vocabulary = script_vocabulary();
+        }
         form
     }
 
@@ -256,13 +264,31 @@ impl App {
         mut state: Box<ScriptState>,
         press: KeyPress,
     ) -> Option<Overlay> {
-        match dialog.form.key(&press) {
+        let auto = self.context.config.general.script_autocomplete;
+        if let Some(window) = dialog.form.code_window("code") {
+            window.auto_complete = auto;
+        }
+        let event = dialog.form.key(&press);
+        if let Some(text) = dialog.form.take_copied() {
+            self.copy_text(text, "the selection");
+        }
+        if event == FormEvent::Changed {
+            check_code(&mut dialog.form);
+        }
+        if press.chord.ctrl
+            && press.chord.key == Key::Char('l')
+            && dialog.form.code_window("code").is_some()
+        {
+            let form = FormDialog { purpose: FormPurpose::Script(state), ..dialog };
+            return self.open_functions(form, String::new(), 0);
+        }
+        match event {
             FormEvent::Cancel => {
                 self.open_scripts();
                 return self.overlay.take();
             }
             FormEvent::Help => {
-                let mut help = MessageDialog::new("Edit a script", script_help_lines());
+                let mut help = MessageDialog::help("Edit a script", script_help_lines());
                 help.back_stash = true;
                 self.stash = Some(Overlay::Form(FormDialog {
                     purpose: FormPurpose::Script(state),
@@ -290,6 +316,84 @@ impl App {
             FormEvent::Changed | FormEvent::None | FormEvent::Key(_) => {}
         }
         Some(Overlay::Form(FormDialog { purpose: FormPurpose::Script(state), ..dialog }))
+    }
+
+    /// Ctrl+L: the list of functions, filtered by `query`.
+    fn open_functions(
+        &mut self,
+        form: FormDialog,
+        query: String,
+        cursor: usize,
+    ) -> Option<Overlay> {
+        let lower = query.to_lowercase();
+        let words: Vec<(String, String)> = script_vocabulary()
+            .into_iter()
+            .filter(|(name, what)| {
+                lower.is_empty()
+                    || name.to_lowercase().contains(&lower)
+                    || what.to_lowercase().contains(&lower)
+            })
+            .collect();
+        let mut items: Vec<String> =
+            words.iter().map(|(name, what)| format!("{name:<22} {what}")).collect();
+        if items.is_empty() {
+            items.push("No function matches.".into());
+        }
+        let footer = hints::manager("insert", &["Backspace: erase"]);
+        let footer = if query.is_empty() {
+            footer
+        } else {
+            hints::status(&format!("Filter: {query}_"), &footer)
+        };
+        let mut dialog = ChooseDialog::new(
+            "Functions a script can call",
+            items,
+            ChoosePurpose::ScriptFunctions { form: Box::new(form), words },
+        );
+        dialog.footer = footer;
+        dialog.cursor = cursor.min(dialog.items.len().saturating_sub(1));
+        dialog.query = Some(query);
+        Some(Overlay::Choose(dialog))
+    }
+
+    /// Keys of the function list; `None`: not one of its keys.
+    pub(super) fn functions_key(
+        &mut self,
+        dialog: &mut ChooseDialog,
+        press: &KeyPress,
+    ) -> Option<bool> {
+        let ChoosePurpose::ScriptFunctions { form, .. } = &dialog.purpose else { return None };
+        let mut query = dialog.query.clone().unwrap_or_default();
+        let ctrl = press.chord.ctrl && !press.chord.alt;
+        match (press.plain(), press.text) {
+            (Some(Key::Backspace), _) => {
+                query.pop();
+            }
+            (_, Some(c)) if !ctrl && !press.chord.alt && !c.is_control() => query.push(c),
+            _ => return None,
+        }
+        let form = (**form).clone();
+        self.overlay = self.open_functions(form, query, 0);
+        if let Some(Overlay::Choose(next)) = self.overlay.take() {
+            *dialog = next;
+        }
+        Some(true)
+    }
+
+    /// Enter in the function list: the name goes into the code, and the
+    /// script form comes back.
+    pub(super) fn function_chosen(
+        &mut self,
+        mut form: Box<FormDialog>,
+        words: &[(String, String)],
+        cursor: usize,
+    ) {
+        if let Some((name, _)) = words.get(cursor)
+            && let Some(window) = form.form.code_window("code")
+        {
+            window.insert_text(name);
+        }
+        self.overlay = Some(Overlay::Form(*form));
     }
 
     fn ai_ready_for_script(&mut self) -> bool {
@@ -519,6 +623,50 @@ impl App {
         Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) })
     }
 }
+
+/// The words the script editor offers: the language's keywords, the names
+/// a script starts with and every function it can call.
+fn script_vocabulary() -> Vec<(String, String)> {
+    let mut words: Vec<(String, String)> = [
+        "let", "const", "fn", "if", "else", "switch", "for", "in", "while", "loop", "break",
+        "continue", "return", "throw", "try", "catch", "true", "false",
+    ]
+    .iter()
+    .map(|w| ((*w).to_owned(), "keyword".to_owned()))
+    .collect();
+    for (name, what) in [
+        ("args", "the arguments of the command"),
+        ("context", "where the script was started"),
+        ("panel", "the active panel"),
+        ("other", "the other panel"),
+        ("selection", "the marked items, or the one under the cursor"),
+    ] {
+        words.push((name.to_owned(), what.to_owned()));
+    }
+    #[cfg(feature = "scripting")]
+    words.extend(pnxr_script::vocabulary().iter().cloned());
+    words
+}
+
+/// Checks the script as typed (when it changed since the last check) and
+/// keeps what is wrong with it under the code.
+#[cfg(feature = "scripting")]
+fn check_code(form: &mut Form) {
+    use std::hash::{Hash, Hasher};
+    let Some(window) = form.code_window("code") else { return };
+    let text = window.text();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    let hash = hasher.finish();
+    if hash == window.checked {
+        return;
+    }
+    window.checked = hash;
+    window.problem = pnxr_script::check("script", &text).err().map(|e| e.to_string());
+}
+
+#[cfg(not(feature = "scripting"))]
+fn check_code(_form: &mut Form) {}
 
 /// The report of a test, one row per line, the failed ones marked.
 fn fill_log(form: &mut Form, lines: &[String], passed: bool) {

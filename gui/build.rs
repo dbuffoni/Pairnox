@@ -14,6 +14,7 @@ fn main() {
         "qml/PanelView.qml",
         "qml/SideView.qml",
         "qml/ViewerView.qml",
+        "qml/TextWindowView.qml",
         "qml/DialogView.qml",
         "qml/Box.qml",
     ]);

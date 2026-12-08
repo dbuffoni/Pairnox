@@ -186,6 +186,7 @@ pub fn dialog() -> MessageDialog {
         busy: false,
         fixed: false,
         reply: None,
+        help: false,
     }
 }
 

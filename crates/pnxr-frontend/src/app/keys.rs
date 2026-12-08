@@ -94,6 +94,15 @@ impl App {
     /// Anywhere else it is ignored, so pasted text never runs commands.
     /// Only the first line is used; the questions are one line.
     pub fn paste(&mut self, text: &str) {
+        if let Some(Overlay::Text(w)) = &mut self.overlay {
+            w.paste(text);
+            return;
+        }
+        if let Some(Overlay::Form(dialog)) = &mut self.overlay
+            && dialog.form.paste_code(text)
+        {
+            return;
+        }
         let accepts = match &self.overlay {
             Some(Overlay::Input(_)) => true,
             None => self.filter_bar().is_some(),
@@ -217,7 +226,7 @@ impl App {
     pub(super) fn conflict_key(&mut self, press: KeyPress) {
         if press.plain() == Some(Key::F(1)) {
             // The question waits behind its help; what was open stays aside.
-            let mut help = MessageDialog::new(CONFLICT_HELP, crate::help::conflict_lines());
+            let mut help = MessageDialog::help(CONFLICT_HELP, crate::help::conflict_lines());
             help.back_stash = true;
             self.stash = self.overlay.take();
             self.overlay = Some(Overlay::Message(help));
@@ -297,7 +306,7 @@ impl App {
                 if key == Some(Key::F(1))
                     && let Some((title, text)) = crate::help::input_help(&dialog.purpose)
                 {
-                    let mut help = MessageDialog::new(&title, text);
+                    let mut help = MessageDialog::help(&title, text);
                     help.then = Some(dialog);
                     help.back = true;
                     return Some(Overlay::Message(help));
@@ -356,7 +365,7 @@ impl App {
                     && let Some((title, text)) =
                         crate::help::choose_help(&dialog.purpose, dialog.cursor)
                 {
-                    let mut help = MessageDialog::new(&title, text);
+                    let mut help = MessageDialog::help(&title, text);
                     help.then_choose = Some(Box::new(dialog));
                     help.back = true;
                     return Some(Overlay::Message(help));
@@ -398,6 +407,9 @@ impl App {
                         {
                             self.show_rename_form(*form, paths);
                             return self.overlay.take();
+                        }
+                        if let ChoosePurpose::ScriptFunctions { form, .. } = dialog.purpose {
+                            return Some(Overlay::Form(*form));
                         }
                         if let ChoosePurpose::SavedMasks { form, back, .. } = dialog.purpose {
                             self.show_form_for(*form, *back);
@@ -455,6 +467,7 @@ impl App {
                 Some(Key::Esc) => None,
                 _ => Some(Overlay::Message(dialog)),
             },
+            Overlay::Text(w) => self.text_key(w, press),
             Overlay::Viewer(mut viewer) => {
                 let page = self.page.max(1);
                 let ipage = page as isize;
@@ -474,7 +487,7 @@ impl App {
                     return None;
                 }
                 if key == Some(Key::F(1)) {
-                    let mut help = MessageDialog::new("Viewer", crate::help::viewer_lines());
+                    let mut help = MessageDialog::help("Viewer", crate::help::viewer_lines());
                     help.back_stash = true;
                     self.stash = Some(Overlay::Viewer(viewer));
                     return Some(Overlay::Message(help));
@@ -491,6 +504,11 @@ impl App {
                     (Some(Key::End), _) => viewer.scroll_by(isize::MAX, page),
                     (_, Some('n')) if viewer.diff.is_some() => viewer.jump_change(1),
                     (_, Some('p')) if viewer.diff.is_some() => viewer.jump_change(-1),
+                    (Some(Key::F(4)), _) if viewer.is_text_file() => {
+                        let path = viewer.path.clone();
+                        self.edit_in_window(path);
+                        return Some(Overlay::Viewer(viewer));
+                    }
                     (Some(Key::F(4)), _) | (_, Some('h')) => viewer.toggle_hex(),
                     (Some(Key::F(2)), _) | (_, Some('w')) => viewer.wrap = !viewer.wrap,
                     _ => {}
@@ -502,7 +520,7 @@ impl App {
                     return None;
                 }
                 if key == Some(Key::F(1)) {
-                    let mut help = MessageDialog::new("Transfer queue", crate::help::jobs_lines());
+                    let mut help = MessageDialog::help("Transfer queue", crate::help::jobs_lines());
                     help.back_stash = true;
                     self.stash = Some(Overlay::Jobs(view));
                     return Some(Overlay::Message(help));
@@ -567,7 +585,6 @@ impl App {
                     self.pack_form_key(dialog, paths, press)
                 }
                 crate::dialogs::FormPurpose::Export => self.export_form_key(dialog, press),
-                crate::dialogs::FormPurpose::NewFile => self.new_file_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Import => self.import_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Connection(state) => {
                     self.connection_form_key(dialog, state, press)

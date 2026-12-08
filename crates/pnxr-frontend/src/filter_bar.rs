@@ -199,7 +199,7 @@ impl App {
             Some(Key::Esc) => return self.close_bar_and_clear(),
             Some(Key::Enter) => return self.close_bar_and_keep(),
             Some(Key::F(1)) => {
-                let help = crate::dialogs::MessageDialog::new(
+                let help = crate::dialogs::MessageDialog::help(
                     "Quick filter",
                     crate::help::filter_bar_lines(
                         &self.context.keymap.shortcut_text(pnxr_config::Action::QuickFilter),

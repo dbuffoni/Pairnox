@@ -37,6 +37,10 @@ jobs:
       APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - name: Stamp the tag's version into Cargo
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: scripts/stamp-version.sh "$GITHUB_REF_NAME"
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:

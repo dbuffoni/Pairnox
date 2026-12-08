@@ -34,6 +34,7 @@ shot() { # NAME THEME SIZE KEYS
     || { echo "FAILED: $1-$2-$3" >&2; failed=1; }
   if grep -q 'qrc:/' "$out/$1-$2-$3.log"; then
     echo "QML warnings in $1-$2-$3" >&2
+    grep -m3 'qrc:/' "$out/$1-$2-$3.log" | cut -c1-300 >&2
     warned=1
   fi
 }
@@ -85,6 +86,16 @@ for theme in dark light; do
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
+    # 0.9.4: the common help format (key caps, readable width), the fonts settings.
+    shot help-script $theme $size "F9 s c r i p t s Enter Ctrl+N F1"
+    shot help-viewer $theme $size "Down Down F3 F1"
+    shot help-search $theme $size "Ctrl+F2 F1"
+    shot settings-fonts $theme $size "Ctrl+, d i a l o g"
+    # 0.9.4: the text window (edit, new text file, help).
+    shot text-edit $theme $size "Ctrl+Shift+N n o t e s . t x t Tab # Space t o d o Enter Esc"
+    shot text-new $theme $size "Ctrl+Shift+N t o d o . t x t Tab o n e"
+    shot script-edit $theme $size "F9 s c r i p t s Enter Ctrl+N l e t Space x Space = Space 1 ; Enter Tab / / Space c o u n t"
+    shot text-help $theme $size "Ctrl+Shift+N F1"
     shot properties $theme $size "Down Down Ctrl+E"
     shot copy $theme $size "Down Down F5"
     # 0.8.10: the startup settings and the bookmark that cannot be removed.

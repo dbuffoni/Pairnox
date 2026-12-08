@@ -7,7 +7,7 @@ name: Qt pictures on every system
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/project-thread-ou6ck0"]
+    branches: ["claude/project-thread-ou6ck0", "claude/project-thread-t0k1ka"]
     paths: [".github/workflows/qt-shots.yml", "scripts/qt-screenshots.sh", "gui/**"]
 
 permissions:

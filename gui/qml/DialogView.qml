@@ -36,6 +36,7 @@ Item {
             case "choose": return choose
             case "message": return message
             case "viewer": return viewer
+            case "text": return textWindow
             case "jobs": return jobs
             case "settings": return settings
             case "form": return form
@@ -48,7 +49,7 @@ Item {
     // as the arrow keys do.
     WheelHandler {
         enabled: dialogs.view !== null
-                 && ["commands", "choose", "jobs", "settings", "form", "viewer"].indexOf(dialogs.view.kind) >= 0
+                 && ["commands", "choose", "jobs", "settings", "form", "viewer", "text"].indexOf(dialogs.view.kind) >= 0
         onWheel: (event) => dialogs.theme.app.scroll_overlay(event.angleDelta.y > 0 ? -3 : 3)
     }
 
@@ -219,7 +220,7 @@ Item {
                              && (line.trim().indexOf("  ") > 0 || line.indexOf(" --") > 1))
         }
         // The widest of those lines, at the normal size.
-        readonly property FontMetrics metrics: FontMetrics { font: dialogs.theme.fixedFont }
+        readonly property FontMetrics metrics: FontMetrics { font: dialogs.theme.dialogFont }
         readonly property real widest: {
             var width = 0 * metrics.height, list = model || []
             for (var i = 0; i < list.length; i++)
@@ -235,9 +236,9 @@ Item {
             readonly property bool columns: textLines.isColumns(modelData)
             Layout.fillWidth: true
             text: modelData
-            font: columns ? Qt.font({ family: dialogs.theme.fixedFont.family,
+            font: columns ? Qt.font({ family: dialogs.theme.dialogFont.family,
                                       preferShaping: false,
-                                      pointSize: dialogs.theme.fixedFont.pointSize
+                                      pointSize: dialogs.theme.dialogFont.pointSize
                                                  * textLines.shrink })
                           : dialogs.theme.font
             wrapMode: Text.Wrap
@@ -682,7 +683,8 @@ Item {
                             delegate: RowLayout {
                                 readonly property var ctl: modelData
                                 readonly property bool stretchy: ctl.width === 0 && (ctl.kind === "text"
-                                    || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly")
+                                    || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly"
+                                    || ctl.kind === "code")
                                 Layout.fillWidth: stretchy
                                 spacing: 6
                                 Label {
@@ -730,12 +732,21 @@ Item {
                                         onClicked: (mouse) => dialogs.theme.app.form_step(ctl.id, mouse.x < 24)
                                     }
                                 }
+                                // Source code: the text window inside the form.
+                                TextWindowView {
+                                    visible: ctl.kind === "code"
+                                    embedded: true
+                                    view: ctl.code
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: ctl.code
+                                        ? (ctl.code.lines.length + 2) * dialogs.theme.dialogRowHeight + 12 : 0
+                                }
                                 // Text, password and multi-line fields.
                                 Rectangle {
                                     visible: ctl.kind === "text" || ctl.kind === "password" || ctl.kind === "multi"
                                     Layout.fillWidth: ctl.width === 0
-                                    Layout.preferredWidth: ctl.width > 0 ? (ctl.width + 1) * dialogs.theme.rowHeight * 0.6 : -1
-                                    implicitHeight: (ctl.kind === "multi" ? (ctl.wrap ? 3 : 6) : 1) * dialogs.theme.rowHeight + 6
+                                    Layout.preferredWidth: ctl.width > 0 ? (ctl.width + 1) * dialogs.theme.dialogRowHeight * 0.6 : -1
+                                    implicitHeight: (ctl.kind === "multi" ? (ctl.wrap ? 3 : 6) : 1) * dialogs.theme.dialogRowHeight + 6
                                     color: palette.base
                                     border.color: ctl.error !== "" ? "#d04040"
                                                  : ctl.focused ? palette.highlight : dialogs.theme.lineColor
@@ -746,7 +757,7 @@ Item {
                                         x: 4
                                         y: 3
                                         text: ctl.placeholder
-                                        font: dialogs.theme.fixedFont
+                                        font: dialogs.theme.dialogFont
                                         color: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.5)
                                         width: parent.width - 8
                                         elide: Text.ElideRight
@@ -756,7 +767,7 @@ Item {
                                         x: 4
                                         y: 3
                                         text: ctl.text
-                                        font: dialogs.theme.fixedFont
+                                        font: dialogs.theme.dialogFont
                                         color: palette.text
                                         textFormat: Text.PlainText
                                         width: ctl.wrap ? parent.width - 8 : implicitWidth
@@ -772,7 +783,7 @@ Item {
                                         y: 3
                                         width: parent.width - 8
                                         text: ctl.text
-                                        font: dialogs.theme.fixedFont
+                                        font: dialogs.theme.dialogFont
                                         textFormat: TextEdit.PlainText
                                         wrapMode: TextEdit.WrapAnywhere
                                         cursorPosition: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
@@ -791,7 +802,7 @@ Item {
                                         y: 3
                                         width: parent.width - 8
                                         text: ctl.text
-                                        font: dialogs.theme.fixedFont
+                                        font: dialogs.theme.dialogFont
                                         textFormat: TextEdit.PlainText
                                         wrapMode: TextEdit.WrapAnywhere
                                         function mark() {
@@ -809,7 +820,7 @@ Item {
                                             return touch
                                         }
                                     }
-                                    TextMetrics { id: fieldCell; font: dialogs.theme.fixedFont; text: "M" }
+                                    TextMetrics { id: fieldCell; font: dialogs.theme.dialogFont; text: "M" }
                                     // The selected characters, row by row.
                                     Repeater {
                                         model: !ctl.wrap && ctl.selection[1] > ctl.selection[0] ? ctl.text.split("\n") : []
@@ -818,9 +829,9 @@ Item {
                                                 ctl.text, index, ctl.selection[0], ctl.selection[1])
                                             visible: span[1] > span[0]
                                             x: 4 + span[0] * fieldCell.advanceWidth
-                                            y: 3 + index * dialogs.theme.rowHeight
+                                            y: 3 + index * dialogs.theme.dialogRowHeight
                                             width: (span[1] - span[0]) * fieldCell.advanceWidth
-                                            height: dialogs.theme.rowHeight
+                                            height: dialogs.theme.dialogRowHeight
                                             color: palette.highlight
                                             opacity: 0.55
                                         }
@@ -839,7 +850,7 @@ Item {
                                                 return [head.split("\n").length - 1,
                                                         Array.from(head.substring(cut + 1)).length]
                                             }
-                                            return [Math.max(0, Math.floor((mouse.y - 3) / dialogs.theme.rowHeight)),
+                                            return [Math.max(0, Math.floor((mouse.y - 3) / dialogs.theme.dialogRowHeight)),
                                                     Math.max(0, Math.round((mouse.x - 4) / fieldCell.advanceWidth))]
                                         }
                                         onPressed: (mouse) => { var w = spot(mouse); dialogs.theme.app.form_click(ctl.id, w[0], w[1]) }
@@ -848,7 +859,7 @@ Item {
                                     }
                                     TextMetrics {
                                         id: upToCursor
-                                        font: dialogs.theme.fixedFont
+                                        font: dialogs.theme.dialogFont
                                         text: {
                                             var before = Array.from(ctl.text).slice(0, ctl.cursor).join("")
                                             return before.substring(before.lastIndexOf("\n") + 1)
@@ -859,9 +870,9 @@ Item {
                                         x: ctl.wrap ? 4 + ghost.cursorRectangle.x : 4 + upToCursor.advanceWidth
                                         y: ctl.wrap ? 3 + ghost.cursorRectangle.y
                                            : 3 + (Array.from(ctl.text).slice(0, ctl.cursor).join("").split("\n").length - 1)
-                                               * dialogs.theme.rowHeight
+                                               * dialogs.theme.dialogRowHeight
                                         width: 2
-                                        height: dialogs.theme.rowHeight
+                                        height: dialogs.theme.dialogRowHeight
                                         color: palette.text
                                     }
                                 }
@@ -1006,7 +1017,7 @@ Item {
             fixedHeight: log ? dialogs.height * 0.7 : 0
             // Output of a program gets the width its lines need, up to the
             // window.
-            FontMetrics { id: outputMetrics; font: dialogs.theme.fixedFont }
+            FontMetrics { id: outputMetrics; font: dialogs.theme.dialogFont }
             readonly property real wanted: {
                 var widest = 0 * outputMetrics.height, list = dialogs.view.lines
                 if (!dialogs.view.fixed)
@@ -1015,7 +1026,50 @@ Item {
                     widest = Math.max(widest, outputMetrics.advanceWidth(list[i]))
                 return widest + 40
             }
-            width: Math.min(maxWidth, Math.max(theme.width * 0.6, 560, wanted))
+            // A help window is laid out by the common help format: paragraphs
+            // of a readable width and a table of key caps.
+            readonly property bool helpMode: !log && dialogs.view.help.length > 0
+            FontMetrics { id: capMetrics; font: dialogs.theme.dialogFont }
+            readonly property real readable: capMetrics.averageCharacterWidth * 78
+            readonly property real capPad: 12
+            readonly property real capGap: 4
+            width: helpMode ? Math.min(maxWidth, Math.max(520, Math.min(theme.width * 0.7, readable + 80)))
+                            : Math.min(maxWidth, Math.max(theme.width * 0.6, 560, wanted))
+            // The parts of a key as separate caps (Ctrl+S: Ctrl, S), or
+            // nothing when the text is a name (a field of a form), which is
+            // shown in bold.
+            function capParts(key) {
+                var words = ["Esc", "Enter", "Tab", "Space", "Delete", "Del", "Home", "End", "Up",
+                             "Down", "Left", "Right", "PgUp", "PgDn", "Ctrl", "Shift", "Alt",
+                             "Backspace", "Insert", "Click", "Wheel"]
+                // Caps at even places, separators (+ / ,) between them.
+                var parts = key.split(/([+,\/])\s*(?=.)/)
+                for (var j = 0; j < parts.length; j += 2) {
+                    var part = parts[j]
+                    if (!(words.indexOf(part) >= 0 || /^F\d{1,2}$/.test(part)
+                          || Array.from(part).length === 1))
+                        return []
+                }
+                return parts
+            }
+            function capsWidth(key) {
+                var parts = capParts(key)
+                if (parts.length === 0)
+                    return capMetrics.advanceWidth(key)
+                var w = 0
+                for (var i = 0; i < parts.length; i++)
+                    w += i % 2 === 0 ? capMetrics.advanceWidth(parts[i]) + capPad + capGap
+                                     : capMetrics.advanceWidth(parts[i]) + capGap
+                return w
+            }
+            // The key column of a table: as wide as its widest key, but
+            // never more than 40% of the page.
+            function keyColumn(rows) {
+                var w = 0
+                for (var i = 0; i < rows.length; i++)
+                    w = Math.max(w, capsWidth(rows[i][0]))
+                return Math.min(Math.ceil(w), (width - 48) * 0.4)
+            }
             // About: the logo above the text.
             Image {
                 visible: !!dialogs.view.logo_url && dialogs.height >= 600
@@ -1061,9 +1115,112 @@ Item {
                     id: messageLines
                     width: messageScroll.width
                     Lines {
-                        model: messageBox.log ? [] : dialogs.view.lines
+                        model: messageBox.log || messageBox.helpMode ? [] : dialogs.view.lines
                         fixed: !!dialogs.view.fixed
                         room: messageScroll.width
+                    }
+                    Repeater {
+                        model: messageBox.helpMode ? dialogs.view.help : []
+                        delegate: ColumnLayout {
+                            id: block
+                            readonly property real keyWidth: modelData.kind === "keys"
+                                ? messageBox.keyColumn(modelData.rows) : 0
+                            Layout.fillWidth: true
+                            Layout.topMargin: index > 0 ? 4 : 0
+                            Layout.rightMargin: 14
+                            spacing: 6
+                            // A blank line of the text: some room.
+                            Item {
+                                visible: modelData.kind === "gap"
+                                Layout.preferredHeight: visible ? 10 : 0
+                            }
+                            Label {
+                                visible: modelData.kind === "text"
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: messageBox.readable
+                                text: modelData.kind === "text" ? modelData.text : ""
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                font: dialogs.theme.dialogFont
+                            }
+                            Rectangle {
+                                visible: modelData.kind === "rule"
+                                Layout.fillWidth: true
+                                height: 1
+                                color: dialogs.theme.dim
+                                opacity: 0.5
+                            }
+                            Repeater {
+                                model: modelData.kind === "keys" ? modelData.rows : []
+                                delegate: RowLayout {
+                                    id: keyRow
+                                    readonly property var caps: messageBox.capParts(modelData[0])
+                                    Layout.fillWidth: true
+                                    Layout.maximumWidth: messageBox.readable
+                                    spacing: 16
+                                    Item {
+                                        Layout.alignment: Qt.AlignTop
+                                        Layout.preferredWidth: block.keyWidth
+                                        implicitHeight: capsRow.height
+                                        Row {
+                                            id: capsRow
+                                            spacing: messageBox.capGap
+                                            Repeater {
+                                                model: keyRow.caps
+                                                delegate: Item {
+                                                    readonly property bool sep: index % 2 === 1
+                                                    width: sep ? sepText.implicitWidth : capBox.width
+                                                    height: sep ? sepText.implicitHeight : capBox.height
+                                                    Label {
+                                                        id: sepText
+                                                        visible: parent.sep
+                                                        text: modelData
+                                                        font: dialogs.theme.dialogFont
+                                                        textFormat: Text.PlainText
+                                                        color: dialogs.theme.dim
+                                                    }
+                                                    Rectangle {
+                                                        id: capBox
+                                                        visible: !parent.sep
+                                                        width: capText.implicitWidth + messageBox.capPad
+                                                        height: capText.implicitHeight + 4
+                                                        radius: 4
+                                                        color: Qt.rgba(dialogs.theme.ink.r, dialogs.theme.ink.g,
+                                                                       dialogs.theme.ink.b, 0.08)
+                                                        border.color: Qt.rgba(dialogs.theme.ink.r, dialogs.theme.ink.g,
+                                                                              dialogs.theme.ink.b, 0.35)
+                                                        Label {
+                                                            id: capText
+                                                            anchors.centerIn: parent
+                                                            text: parent.visible ? modelData : ""
+                                                            font: dialogs.theme.dialogFont
+                                                            textFormat: Text.PlainText
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Label {
+                                                visible: keyRow.caps.length === 0
+                                                text: modelData[0]
+                                                font.family: dialogs.theme.dialogFont.family
+                                                font.pointSize: dialogs.theme.dialogFont.pointSize
+                                                font.bold: true
+                                                textFormat: Text.PlainText
+                                                color: dialogs.theme.headingColor
+                                            }
+                                        }
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.alignment: Qt.AlignTop
+                                        text: modelData[1]
+                                        wrapMode: Text.Wrap
+                                        textFormat: Text.PlainText
+                                        font: dialogs.theme.dialogFont
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1081,7 +1238,7 @@ Item {
                     text: modelData
                     wrapMode: Text.WrapAnywhere
                     textFormat: Text.PlainText
-                    font: dialogs.theme.fixedFont
+                    font: dialogs.theme.dialogFont
                     color: modelData.indexOf("Failed") >= 0 || modelData.indexOf("! ") >= 0
                            || modelData.indexOf("✗") === 0 ? dialogs.theme.errorColor
                            : modelData.indexOf("✓") === 0 ? dialogs.theme.codeColor
@@ -1098,6 +1255,20 @@ Item {
             height: dialogs.height
             color: palette.base
             ViewerView {
+                anchors.fill: parent
+                anchors.margins: 8
+                view: dialogs.view
+            }
+        }
+    }
+
+    Component {
+        id: textWindow
+        Rectangle {
+            width: dialogs.width
+            height: dialogs.height
+            color: palette.base
+            TextWindowView {
                 anchors.fill: parent
                 anchors.margins: 8
                 view: dialogs.view

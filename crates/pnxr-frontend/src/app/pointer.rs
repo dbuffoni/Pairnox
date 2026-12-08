@@ -131,6 +131,10 @@ impl App {
     /// The wheel over a window: moves its cursor, or scrolls it, by `lines`
     /// rows, as the Up and Down keys do.
     pub fn scroll_overlay(&mut self, lines: isize) {
+        if let Some(Overlay::Text(w)) = &mut self.overlay {
+            w.scroll_by(lines);
+            return;
+        }
         // Some windows close at any key (a help the terminal shows whole, a
         // log): the wheel must not.
         let moves = match &self.overlay {

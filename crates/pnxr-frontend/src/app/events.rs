@@ -481,6 +481,7 @@ impl App {
                             busy: false,
                             fixed: false,
                             reply: None,
+                            help: false,
                         }));
                     }
                 }
@@ -499,10 +500,19 @@ impl App {
                         None
                     }
                 });
+                if let Some(Overlay::Viewer(v)) = &mut self.overlay
+                    && !quick
+                    && std::mem::take(&mut v.as_hex)
+                    && !v.is_hex()
+                {
+                    v.toggle_hex();
+                }
                 if let Some(source) = source {
                     self.render_picture(path, quick, source);
                 }
             }
+            AppEvent::TextLoaded { path, result } => self.text_loaded(path, result),
+            AppEvent::TextSaved { path, result, created } => self.text_saved(path, result, created),
             AppEvent::Rendered { path, quick, generation, result } => {
                 match self.viewer_for(&path, quick) {
                     Some(viewer) => viewer.set_rendered(generation, result),

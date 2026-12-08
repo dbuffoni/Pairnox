@@ -23,6 +23,31 @@ pub use pnxr_host::{
 /// assistants (`pnxr run --guide`).
 pub const GUIDE: &str = pnxr_rhai::GUIDE;
 
+/// Checks the syntax of a script without running it; the message names the
+/// line.
+pub fn check(name: &str, source: &str) -> Result<(), ScriptError> {
+    pnxr_rhai::check(name, source)
+}
+
+/// The functions a script can call, each with its signature, for the
+/// editor to offer (built once).
+pub fn vocabulary() -> &'static [(String, String)] {
+    static WORDS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    WORDS.get_or_init(|| {
+        let mut words: Vec<(String, String)> = Vec::new();
+        for signature in pnxr_rhai::signatures() {
+            let name = signature.split('(').next().unwrap_or("").trim().to_owned();
+            if name.is_empty() || name.starts_with("op_") || name.contains(' ') {
+                continue;
+            }
+            if !words.iter().any(|(n, _)| *n == name) {
+                words.push((name, signature));
+            }
+        }
+        words
+    })
+}
+
 /// The version of the scripting API (`"api"` in `plugin.json`).
 pub const API_VERSION: u32 = 2;
 

@@ -10,7 +10,8 @@ comes as:
 Both interfaces work the same way and share every shortcut, so what you learn
 in one works in the other. There are no toolbars or icons: every command is
 in the command list (**F9**), where you find it by typing or by category,
-and on the keyboard. **F1 shows the main shortcuts** at any time.
+and on the keyboard. **F1 shows the main shortcuts** at any time. Every help window has the
+same look: a short introduction, the keys in a table with key caps, and notes.
 
 The pictures in this manual come from `scripts/screenshots.sh`, which drives
 the real window on a demo folder.
@@ -257,7 +258,7 @@ default; the destination can be edited before you confirm.
 | Key | Command |
 |---|---|
 | F3 | View the file ([the viewer](#the-viewer)) |
-| F4 | Edit the file in your editor |
+| F4 | Edit the file in the built-in text window (Ctrl+S saves, Esc leaves, F1 lists the keys); with the setting *F4 opens another program* it starts your editor |
 | F5 | Copy |
 | F6 | Move |
 | F2 | Rename |
@@ -1227,6 +1228,11 @@ with a dot.
     window uses them; the terminal interface uses the terminal's font. Enter
     on a font opens the list of the installed fonts (type to narrow it;
     "(system default)" is the first row); there is no free text to get wrong.
+    Two more settings: **Dialog text font** and its size, for code, logs and
+    long text in dialogs (script editor, viewer, job logs, command output,
+    help), and **Quick view font** and its size, for the quick view. Both
+    start as JetBrainsMono Nerd Font Mono at 10 points; size 0 follows the
+    size of the window's text. The terminal interface ignores the sizes.
 
 The same settings serve the window and the terminal interface: a shortcut
 changed in one works in the other.

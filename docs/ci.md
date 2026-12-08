@@ -94,6 +94,12 @@ hidden and, unsigned, opens its window off screen; any error of
 The full CI tier (nightly) runs it; the release workflow runs it too and
 publishes the files on a `v*` tag.
 
+The version a tag builds is the tag's: every build job of a tag starts with
+`scripts/stamp-version.sh vX.Y.Z`, which writes `X.Y.Z` into the Cargo
+workspace version (and the workspace crates in `Cargo.lock`) in the checkout
+of that build. Nothing is committed, so no bump is needed before tagging;
+builds of `main` and local builds show the version written in `Cargo.toml`.
+
 Without signing secrets the files are named `-unsigned` (macOS: signed ad hoc,
 so it runs on the Mac that built it; other Macs ask in Gatekeeper). Secrets,
 all optional: `WINDOWS_CERT_PFX` (base64 .pfx) and `WINDOWS_CERT_PASSWORD`;

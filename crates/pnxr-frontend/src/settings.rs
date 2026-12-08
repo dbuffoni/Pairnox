@@ -90,6 +90,10 @@ pub enum Field {
     ConfirmDelete,
     /// Delete to the recycle bin.
     UseTrash,
+    /// F4 opens the file in another program.
+    ExternalEditor,
+    /// The script editor offers words by itself.
+    ScriptCompletion,
     /// Editor command for F4, for both interfaces.
     Editor,
     /// Editor command for F4 in the window.
@@ -164,6 +168,14 @@ pub enum Field {
     FontSize,
     /// Fixed-width font family of the window.
     FixedFontFamily,
+    /// Font family of code, logs and long text in dialogs.
+    DialogFontFamily,
+    /// Size of that text.
+    DialogFontSize,
+    /// Font family of the quick view.
+    QuickViewFontFamily,
+    /// Size of the quick view text.
+    QuickViewFontSize,
 }
 
 /// How a [`Field`] is changed.
@@ -220,9 +232,11 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 38] = [
+    pub const ALL: [Field; 44] = [
         Field::ConfirmDelete,
         Field::UseTrash,
+        Field::ExternalEditor,
+        Field::ScriptCompletion,
         Field::Editor,
         Field::GuiEditor,
         Field::TerminalEditor,
@@ -257,6 +271,10 @@ impl Field {
         Field::FontFamily,
         Field::FontSize,
         Field::FixedFontFamily,
+        Field::DialogFontFamily,
+        Field::DialogFontSize,
+        Field::QuickViewFontFamily,
+        Field::QuickViewFontSize,
         Field::GitStatus,
         Field::GitExecutable,
     ];
@@ -265,7 +283,8 @@ impl Field {
     pub fn section(self) -> &'static str {
         use Field::*;
         match self {
-            ConfirmDelete | UseTrash | Editor | GuiEditor | TerminalEditor | Terminal => "General",
+            ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | Editor | GuiEditor
+            | TerminalEditor | Terminal => "General",
             ShowHidden | HideDsStore | StackedPanels | MinRows | Sort | Descending | HumanSizes
             | ArrowNavigation | Icons => "Panels",
             StartupLeft | StartupRight | StartupFallback => "Startup",
@@ -273,7 +292,8 @@ impl Field {
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
             | VerifyRemoteFast | Conflict | BandwidthLimit | Retries | TrashInstant => "Transfers",
             Wrap | QuickActualSize | TabWidth | HexAbove | TerminalImages => "Viewer",
-            FontFamily | FontSize | FixedFontFamily => "Window fonts (not the terminal)",
+            FontFamily | FontSize | FixedFontFamily | DialogFontFamily | DialogFontSize
+            | QuickViewFontFamily | QuickViewFontSize => "Window fonts (not the terminal)",
         }
     }
 
@@ -294,6 +314,14 @@ impl Field {
             Editor => (
                 "The editor for F4, in the window and in the terminal.",
                 "A command, for example `codium --wait`. {file} and {line} may be used; without {file} the file is added at the end. Empty: $VISUAL, then $EDITOR, then the system's. The two settings below override it for one interface. Enter lists known editors.",
+            ),
+            ScriptCompletion => (
+                "The script editor offers functions and names after two characters.",
+                "Off, the list opens only with Ctrl+Space. Tab takes the chosen word, Esc puts the list away.",
+            ),
+            ExternalEditor => (
+                "Edit files in another program instead of the built-in editor.",
+                "Off, F4 opens the text window: find, undo, save with a check that the file did not change. On, F4 starts the editor set below.",
             ),
             GuiEditor => (
                 "The editor for F4 in the window.",
@@ -417,6 +445,22 @@ impl Field {
                 "The font of columns, viewers and code.",
                 "A fixed-width font. Default: JetBrainsMono Nerd Font Mono; if it is not installed the system's monospace font is used.",
             ),
+            DialogFontFamily => (
+                "The font of code, logs and long text in dialogs.",
+                "Used by the script editor, the text viewer, job logs, command output and help. Default: JetBrainsMono Nerd Font Mono; if it is not installed the system's monospace font is used. Enter lists the installed fonts; Delete returns to the default. The terminal interface uses the terminal's font.",
+            ),
+            DialogFontSize => (
+                "The size of that text, in points.",
+                "Default: 10. 0 uses the size of the window's text. Dialogs never show text bigger than they can hold. The terminal interface cannot change the size of its text.",
+            ),
+            QuickViewFontFamily => (
+                "The font of the quick view.",
+                "The side panel that shows the file under the cursor. Default: JetBrainsMono Nerd Font Mono; if it is not installed the system's monospace font is used. Enter lists the installed fonts; Delete returns to the default. The terminal interface uses the terminal's font.",
+            ),
+            QuickViewFontSize => (
+                "The size of the quick view text, in points.",
+                "Default: 10. 0 uses the size of the window's text. The terminal interface cannot change the size of its text.",
+            ),
             GitStatus => (
                 "Mark changed files and show the branch inside Git repositories.",
                 "M changed, ? not tracked, ! ignored; the branch and how far it is from the upstream are in the panel title. Default: yes.",
@@ -435,6 +479,8 @@ impl Field {
             ConfirmDelete => "Ask before deleting",
             UseTrash => "Delete to the recycle bin",
             Editor => "Editor, both interfaces (empty: $EDITOR or the system's)",
+            ScriptCompletion => "Script editor offers words while typing",
+            ExternalEditor => "F4 opens another program (off: the built-in editor)",
             GuiEditor => "Editor in the window (empty: the shared one, or the desktop's)",
             TerminalEditor => "Editor in the terminal (empty: the shared one, $EDITOR, vi)",
             Terminal => "Terminal command, {dir} is the folder (empty: the system's)",
@@ -471,6 +517,10 @@ impl Field {
             FontFamily => "Font",
             FontSize => "Font size in points (0: the system's)",
             FixedFontFamily => "Fixed-width font",
+            DialogFontFamily => "Dialog text font",
+            DialogFontSize => "Dialog text size in points (0: the window's)",
+            QuickViewFontFamily => "Quick view font",
+            QuickViewFontSize => "Quick view size in points (0: the window's)",
         }
     }
 
@@ -478,15 +528,19 @@ impl Field {
     pub fn kind(self) -> FieldKind {
         use Field::*;
         match self {
-            ConfirmDelete | UseTrash | ShowHidden | HideDsStore | StackedPanels | Descending
-            | HumanSizes | ArrowNavigation | GitStatus | Icons | Wrap | QuickActualSize
-            | VerifyRemoteFast | KeepStats => FieldKind::Toggle,
+            ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | ShowHidden
+            | HideDsStore | StackedPanels | Descending | HumanSizes | ArrowNavigation
+            | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast | KeepStats => {
+                FieldKind::Toggle
+            }
             Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages | StartupLeft
             | StartupRight => FieldKind::Choice,
             Terminal | GitExecutable | StartupFallback => FieldKind::Text,
             Editor | GuiEditor | TerminalEditor => FieldKind::Editor,
-            FontFamily | FixedFontFamily => FieldKind::Font,
-            FontSize => FieldKind::Number(0, 48),
+            FontFamily | FixedFontFamily | DialogFontFamily | QuickViewFontFamily => {
+                FieldKind::Font
+            }
+            FontSize | DialogFontSize | QuickViewFontSize => FieldKind::Number(0, 48),
             ParallelJobs => FieldKind::Number(1, 64),
             ParallelFiles => FieldKind::Number(1, 64),
             BandwidthLimit => FieldKind::Number(0, 10_000_000),
@@ -506,6 +560,8 @@ impl Field {
         match self {
             ConfirmDelete => on(g.confirm_delete),
             UseTrash => on(g.use_trash),
+            ExternalEditor => on(g.external_editor),
+            ScriptCompletion => on(g.script_autocomplete),
             Editor => g.editor.clone(),
             GuiEditor => g.gui_editor.clone(),
             TerminalEditor => g.terminal_editor.clone(),
@@ -543,6 +599,10 @@ impl Field {
             FontFamily => config.appearance.font_family.clone(),
             FontSize => config.appearance.font_size.to_string(),
             FixedFontFamily => config.appearance.fixed_font_family.clone(),
+            DialogFontFamily => config.appearance.dialog_font_family.clone(),
+            DialogFontSize => config.appearance.dialog_font_size.to_string(),
+            QuickViewFontFamily => config.appearance.quick_view_font_family.clone(),
+            QuickViewFontSize => config.appearance.quick_view_font_size.to_string(),
         }
     }
 
@@ -554,6 +614,8 @@ impl Field {
         match self {
             ConfirmDelete => g.confirm_delete ^= true,
             UseTrash => g.use_trash ^= true,
+            ExternalEditor => g.external_editor ^= true,
+            ScriptCompletion => g.script_autocomplete ^= true,
             ShowHidden => p.show_hidden ^= true,
             HideDsStore => p.hide_ds_store ^= true,
             StackedPanels => p.stacked ^= true,
@@ -584,7 +646,7 @@ impl Field {
             Conflict => t.conflict = cycle(&CONFLICTS, t.conflict, delta),
             TerminalImages => v.terminal_images = cycle(&IMAGES, v.terminal_images, delta),
             Editor | GuiEditor | TerminalEditor | Terminal | GitExecutable | FontFamily
-            | FixedFontFamily | StartupFallback => {}
+            | FixedFontFamily | DialogFontFamily | QuickViewFontFamily | StartupFallback => {}
             _ => {
                 let current: u64 = self.value(config).parse().unwrap_or(0);
                 let next = current.saturating_add_signed(delta);
@@ -612,6 +674,8 @@ impl Field {
                 Field::MinRows => config.panels.min_rows = n as u16,
                 Field::HexAbove => config.viewer.hex_above_mib = n,
                 Field::FontSize => config.appearance.font_size = n as u32,
+                Field::DialogFontSize => config.appearance.dialog_font_size = n as u32,
+                Field::QuickViewFontSize => config.appearance.quick_view_font_size = n as u32,
                 _ => {}
             }
             return Ok(());
@@ -625,6 +689,10 @@ impl Field {
             Field::StartupFallback => config.startup.fallback = text.to_owned(),
             Field::FontFamily => config.appearance.font_family = text.to_owned(),
             Field::FixedFontFamily => config.appearance.fixed_font_family = text.to_owned(),
+            Field::DialogFontFamily => config.appearance.dialog_font_family = text.to_owned(),
+            Field::QuickViewFontFamily => {
+                config.appearance.quick_view_font_family = text.to_owned()
+            }
             _ => {}
         }
         Ok(())
@@ -1102,7 +1170,24 @@ mod tests {
         assert_eq!(Field::FixedFontFamily.value(&config), "Fira Code");
         let again = Config::from_toml(&config.to_toml(), "test").unwrap();
         assert_eq!(again.appearance, config.appearance);
-        for field in [Field::FontFamily, Field::FontSize, Field::FixedFontFamily] {
+        Field::DialogFontFamily.set(&mut config, "Fira Code").unwrap();
+        Field::DialogFontSize.set(&mut config, "9").unwrap();
+        Field::QuickViewFontFamily.set(&mut config, "Hack").unwrap();
+        Field::QuickViewFontSize.set(&mut config, "99").unwrap();
+        assert_eq!(config.appearance.dialog_font_size, 9);
+        assert_eq!(config.appearance.quick_view_font_size, 48, "clamped");
+        assert_eq!(Field::QuickViewFontFamily.value(&config), "Hack");
+        let again = Config::from_toml(&config.to_toml(), "test").unwrap();
+        assert_eq!(again.appearance, config.appearance);
+        for field in [
+            Field::FontFamily,
+            Field::FontSize,
+            Field::FixedFontFamily,
+            Field::DialogFontFamily,
+            Field::DialogFontSize,
+            Field::QuickViewFontFamily,
+            Field::QuickViewFontSize,
+        ] {
             field.reset(&mut config);
         }
         assert_eq!(config.appearance, Default::default());
@@ -1114,7 +1199,7 @@ mod tests {
         assert_eq!(screen.current(), Row::Option(Field::ConfirmDelete));
         screen.move_cursor(-1);
         assert_eq!(screen.current(), Row::Option(Field::ConfirmDelete), "stays on the first");
-        screen.move_cursor(7);
+        screen.move_cursor(8);
         assert_eq!(screen.current(), Row::Option(Field::ShowHidden), "over the Panels title");
         screen.move_cursor(1000);
         assert_eq!(screen.current(), Row::Command(Command::EditFile));
@@ -1152,7 +1237,11 @@ mod tests {
             [
                 Row::Option(Field::FontFamily),
                 Row::Option(Field::FontSize),
-                Row::Option(Field::FixedFontFamily)
+                Row::Option(Field::FixedFontFamily),
+                Row::Option(Field::DialogFontFamily),
+                Row::Option(Field::DialogFontSize),
+                Row::Option(Field::QuickViewFontFamily),
+                Row::Option(Field::QuickViewFontSize)
             ]
         );
         assert!(matches!(screen.rows[0], Row::Header(_)), "under its header");

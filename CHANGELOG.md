@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.9.4 (in progress)
+
+- **About shows the version of the release.** The release workflows take the version from the
+  tag (`vX.Y.Z`) and write it into the Cargo workspace before building, so a tag no longer
+  needs a version bump committed first (the 0.9.2 and 0.9.3 builds said 0.9.1). Nothing is
+  committed back; local and `main` builds show the version in `Cargo.toml`, now 0.9.4.
+- **Two new font settings** (window only; the terminal uses its own font): **Dialog text font**
+  and size for code, logs and long text in dialogs (viewer, job logs, command output, help,
+  text fields of forms such as the script code), and **Quick view font** and size for the quick
+  view. Both start as JetBrainsMono Nerd Font Mono at 10 points, a little smaller than
+  before; size 0 follows the window's text. Found with `font` in the settings.
+- **Help windows share one look.** Title, a short introduction, the keys in a table (key caps
+  in the window, `[keys]` in the terminal) with the description beside them, notes at the end,
+  at a readable width. Every help text (F1 in forms, the viewer, the queue, a conflict, the
+  filter bar, settings) goes through it, so a new help text only needs the usual lines.
+
+- **One text window for reading, editing and new files.** **F4** on a text file opens it
+  for editing in the program (a setting, *F4 opens another program*, brings back the external
+  editor). Line numbers, colours, find (Ctrl+F, F3), go to line (Ctrl+G), undo and redo,
+  indent and comment, copy and paste, selection. UTF-8, UTF-8 with mark, UTF-16 and Latin-1
+  files are saved the way they were read, up to 4 MiB. Saving checks that the file did not
+  change meanwhile (overwrite, reload, save under another name or cancel). **New text file**
+  uses the same window. In the viewer, F4 now edits and `h` shows the hex dump. Mixed line
+  endings are written as one kind; there is no recovery of unsaved text after a crash.
+- **Script editor.** The code of a script is edited in the same window: line numbers, Rhai
+  colours, the syntax problem under the code as you type, and a list of functions and names
+  after two characters (Tab takes it, Esc puts it away; Ctrl+Space opens it; a setting turns
+  the automatic list off). **Ctrl+L** opens the catalogue of every function a script can
+  call, filtered as you type; Enter writes the name.
+- **image-duplicates 0.2.0** (plugin repository): one command with a dialog for the match,
+  the copy to keep and what to do with the extras (list, move aside or trash); the choices
+  are remembered.
+
 ## 0.9.3 (in progress)
 
 - **Home goes to the home folder.** The key Home is now the command *Go to home folder*

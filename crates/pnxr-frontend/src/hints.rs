@@ -115,6 +115,21 @@ pub fn viewer(mode: &str, diff: bool) -> String {
     parts.join(SEP)
 }
 
+/// The text window (View, Edit, New): the keys that matter now.
+pub fn text_window(editing: bool, asking: bool, is_new: bool) -> String {
+    if asking {
+        return "Esc: cancel".into();
+    }
+    let keys: &[&str] = match (editing, is_new) {
+        (false, _) => &["Ctrl+F: find", "Ctrl+G: line", "F4: edit", "h: hex"],
+        (true, true) => &["Ctrl+S: create", "Tab: name/text", "Ctrl+F: find", "Ctrl+Z: undo"],
+        (true, false) => &["Ctrl+S: save", "Ctrl+F: find", "Ctrl+G: line", "Ctrl+Z: undo"],
+    };
+    let mut parts: Vec<&str> = keys.to_vec();
+    parts.extend(["F1: help", "Esc: close"]);
+    parts.join(SEP)
+}
+
 /// Prompt family (one text field): `verb` is what Enter does, `extra` the
 /// keys it adds (`Ctrl+O: ready-made`, `Ctrl+T: test`, `F1: help`).
 pub fn prompt(verb: &str, extra: &[&str]) -> String {

@@ -90,6 +90,8 @@ pub enum Overlay {
     Message(MessageDialog),
     /// F3: the file viewer.
     Viewer(Viewer),
+    /// A text file in the text window: View (F3), Edit (F4), New.
+    Text(Box<crate::textwin::TextWindow>),
     /// Ctrl+J: the transfer queue.
     Jobs(JobsView),
     /// Ctrl+,: options and shortcuts.
@@ -129,8 +131,6 @@ pub enum FormPurpose {
     Pack(Vec<VfsPath>),
     /// Export the listing.
     Export,
-    /// Make a new text file: its name and content.
-    NewFile,
     /// Import settings.
     Import,
     /// Add or edit a connection.
@@ -659,8 +659,16 @@ pub enum ChoosePurpose {
         /// The rows' font families.
         names: Vec<String>,
     },
-    /// Ready-made masks; the choice opens the selection question for
-    /// `purpose` with the mask in it.
+    /// Ctrl+L in the script editor: the functions a script can call, filtered
+    /// by what is typed; Enter writes the chosen name into the code.
+    ScriptFunctions {
+        /// The script form it came from: the chosen function goes into its
+        /// code.
+        form: Box<FormDialog>,
+        /// The functions and words shown (name and what it is).
+        words: Vec<(String, String)>,
+    },
+    /// Ready-made masks (see below).
     SavedMasks {
         /// The form it came from, to go back to.
         form: Box<crate::form::Form>,
@@ -840,6 +848,9 @@ pub struct MessageDialog {
     pub fixed: bool,
     /// A plugin waits for this message to be closed.
     pub reply: Option<PluginReply>,
+    /// A help window: its text is laid out with the common help format
+    /// (see [`crate::help_page`]).
+    pub help: bool,
 }
 
 impl MessageDialog {
@@ -857,7 +868,13 @@ impl MessageDialog {
             busy: false,
             fixed: false,
             reply: None,
+            help: false,
         }
+    }
+
+    /// A help window: the text is shown with the common help format.
+    pub fn help(title: &str, lines: Vec<String>) -> Self {
+        MessageDialog { help: true, ..MessageDialog::new(title, lines) }
     }
 
     /// Whoever asked for this message (`alert(...)`) waits until it is closed.

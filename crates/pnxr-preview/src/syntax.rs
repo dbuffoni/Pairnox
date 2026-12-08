@@ -29,6 +29,8 @@ pub enum Language {
     Rust,
     /// Python.
     Python,
+    /// Rhai, the language of the scripts.
+    Rhai,
 }
 
 impl Language {
@@ -48,6 +50,7 @@ impl Language {
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Language::TypeScript,
             "rs" => Language::Rust,
             "py" | "pyw" | "pyi" => Language::Python,
+            "rhai" => Language::Rhai,
             _ => match lower.as_str() {
                 ".bashrc" | ".profile" | ".zshrc" | ".bash_profile" | "pkgbuild" => Language::Bash,
                 _ => return Language::of_shebang(first_line),
@@ -83,6 +86,7 @@ impl Language {
             Language::TypeScript => "TypeScript",
             Language::Rust => "Rust",
             Language::Python => "Python",
+            Language::Rhai => "Rhai",
         }
     }
 
@@ -145,6 +149,13 @@ impl Language {
                 quotes: "\"'",
                 types: true,
                 lifetimes: true,
+                ..base
+            },
+            Language::Rhai => Config {
+                keywords: RHAI,
+                line_comments: &["//"],
+                block: Some(("/*", "*/")),
+                quotes: "\"'`",
                 ..base
             },
             Language::Python => Config {
@@ -349,6 +360,39 @@ const RUST: &[&str] = &[
     "ref", "return", "self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
     "where", "while", "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8",
     "i16", "i32", "i64", "i128", "isize", "f32", "f64",
+];
+const RHAI: &[&str] = &[
+    "let",
+    "const",
+    "fn",
+    "private",
+    "if",
+    "else",
+    "switch",
+    "for",
+    "in",
+    "while",
+    "loop",
+    "do",
+    "until",
+    "break",
+    "continue",
+    "return",
+    "throw",
+    "try",
+    "catch",
+    "import",
+    "export",
+    "as",
+    "true",
+    "false",
+    "this",
+    "is_def_var",
+    "is_def_fn",
+    "type_of",
+    "print",
+    "debug",
+    "global",
 ];
 const PYTHON: &[&str] = &[
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
@@ -870,6 +914,19 @@ mod tests {
     }
 
     #[test]
+    fn rhai_scripts_get_keywords_strings_and_comments() {
+        assert_eq!(Language::of("sort.rhai", ""), Some(Language::Rhai));
+        let out = highlight(
+            Language::Rhai,
+            &lines("let n = 3; // count\nfor f in selection { print(`a ${f}`); }"),
+        );
+        assert!(out[0].iter().any(|s| s.text == "let" && s.style.tone == Tone::Keyword));
+        assert!(out[0].iter().any(|s| s.text == "3" && s.style.tone == Tone::Number));
+        assert!(out[0].iter().any(|s| s.text.starts_with("//") && s.style.tone == Tone::Comment));
+        assert!(out[1].iter().any(|s| s.text.contains("`a") && s.style.tone == Tone::Str));
+    }
+
+    #[test]
     fn the_text_is_never_changed() {
         let source = "fn \u{e8}()\t{ \"unterminated\n'x\n\n/* open";
         for language in [
@@ -882,6 +939,7 @@ mod tests {
             Language::TypeScript,
             Language::Rust,
             Language::Python,
+            Language::Rhai,
         ] {
             let input = lines(source);
             let out = highlight(language, &input);

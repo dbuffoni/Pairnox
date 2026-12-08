@@ -33,7 +33,7 @@ impl App {
         match (key, typed) {
             (Some(Key::F(1)), _) => {
                 let (title, lines) = crate::settings::help_for(screen.current());
-                let mut help = MessageDialog::new(&title, lines);
+                let mut help = MessageDialog::help(&title, lines);
                 help.back_to_settings = Some(Box::new(screen));
                 return Some(Overlay::Message(help));
             }
@@ -506,6 +506,7 @@ impl App {
             busy: false,
             fixed: false,
             reply: None,
+            help: false,
         }));
     }
 }
