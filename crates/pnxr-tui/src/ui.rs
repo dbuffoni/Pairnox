@@ -102,6 +102,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         }
         _ => None,
     };
+    if let Some(Overlay::Form(dialog)) = &mut app.overlay {
+        dialog.form.set_code_size(
+            (frame.area().height as usize).saturating_sub(12).max(4),
+            width.saturating_sub(6),
+        );
+    }
     // A line for the transfers, only while there are some.
     let progress = jobs_progress(&app.jobs, app);
     let [panels, transfers, status, keys] = Layout::vertical([
@@ -1276,6 +1282,25 @@ fn draw_form(frame: &mut Frame, view: &FormView) -> Vec<Hit> {
             if natural <= inner_width { vec![row.as_slice()] } else { row.chunks(1).collect() };
         for group in groups {
             if let [control] = group
+                && control.kind == "code"
+                && let Some(code) = &control.code
+            {
+                let at = lines.len();
+                lines.extend(text_view_lines(&code.view));
+                if let Some([row, col]) = code.view.caret {
+                    cursor = Some((1 + code.view.gutter + col, at + row));
+                }
+                let (text, style) = if !code.view.prompt.is_empty() {
+                    (code.view.prompt.clone(), bold())
+                } else if code.view.notice_error {
+                    (code.view.notice.clone(), Style::new().fg(Color::Red))
+                } else {
+                    (format!("{}   {}", code.view.status, code.view.notice), dim())
+                };
+                lines.push(Line::styled(format!(" {text}"), style));
+                continue;
+            }
+            if let [control] = group
                 && control.kind == "multi"
             {
                 draw_multi(
@@ -1739,29 +1764,8 @@ fn draw_viewer(frame: &mut Frame, viewer: &Viewer, area: Rect) -> usize {
     inner.height as usize
 }
 
-/// Draws the text window (View, Edit, New text file) in `area`.
-fn draw_text_window(frame: &mut Frame, view: &pnxr_frontend::textwin::TextView, area: Rect) {
-    frame.render_widget(Clear, area);
-    let mut title = format!(" {} ", view.title);
-    title.push_str(&format!("{}% ", view.percent));
-    let block = Block::bordered()
-        .title(Line::styled(title, bold()))
-        .title_bottom(Line::styled(format!(" {} ", view.keys), dim()))
-        .title_bottom(Line::styled(format!(" {} ", view.status), dim()).right_aligned());
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    let mut top = inner.y;
-    if let Some(name) = &view.name {
-        let style = if view.in_name { highlight() } else { Style::new() };
-        let line = Line::from(vec![
-            Span::styled("Name  ", dim()),
-            Span::styled(format!("{name} "), style),
-        ]);
-        frame.render_widget(Paragraph::new(line), Rect::new(inner.x, inner.y, inner.width, 1));
-        top += 1;
-    }
-    let height = inner.height.saturating_sub(top - inner.y + 1);
-    let body = Rect::new(inner.x, top, inner.width, height);
+/// The visible rows of a text view: line numbers, colours, the selection.
+fn text_view_lines(view: &pnxr_frontend::textwin::TextView) -> Vec<Line<'static>> {
     let mut lines: Vec<Line> = Vec::new();
     for (row, text) in view.lines.iter().enumerate() {
         let mut spans: Vec<Span> = Vec::new();
@@ -1789,6 +1793,33 @@ fn draw_text_window(frame: &mut Frame, view: &pnxr_frontend::textwin::TextView, 
         }
         lines.push(Line::from(spans));
     }
+    lines
+}
+
+/// Draws the text window (View, Edit, New text file) in `area`.
+fn draw_text_window(frame: &mut Frame, view: &pnxr_frontend::textwin::TextView, area: Rect) {
+    frame.render_widget(Clear, area);
+    let mut title = format!(" {} ", view.title);
+    title.push_str(&format!("{}% ", view.percent));
+    let block = Block::bordered()
+        .title(Line::styled(title, bold()))
+        .title_bottom(Line::styled(format!(" {} ", view.keys), dim()))
+        .title_bottom(Line::styled(format!(" {} ", view.status), dim()).right_aligned());
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let mut top = inner.y;
+    if let Some(name) = &view.name {
+        let style = if view.in_name { highlight() } else { Style::new() };
+        let line = Line::from(vec![
+            Span::styled("Name  ", dim()),
+            Span::styled(format!("{name} "), style),
+        ]);
+        frame.render_widget(Paragraph::new(line), Rect::new(inner.x, inner.y, inner.width, 1));
+        top += 1;
+    }
+    let height = inner.height.saturating_sub(top - inner.y + 1);
+    let body = Rect::new(inner.x, top, inner.width, height);
+    let lines = text_view_lines(view);
     frame.render_widget(Paragraph::new(lines), body);
     // The line at the bottom: the question, or the news.
     let last = Rect::new(inner.x, inner.y + inner.height.saturating_sub(1), inner.width, 1);

@@ -33,6 +33,8 @@ pub enum Kind {
     ReadOnly,
     /// Several lines (a script).
     Multi,
+    /// Source code: the text window of View/Edit inside the form.
+    Code,
     /// Rows to look at (a preview): Up and Down move, Space leaves a row
     /// out.
     List,
@@ -63,9 +65,28 @@ pub struct ListRow {
 /// How many rows of a list are shown at once.
 pub const LIST_ROWS: usize = 8;
 
+/// The text window of a code control. Forms compare equal whatever the
+/// window holds (the form is compared in tests by what it shows).
+#[derive(Debug, Clone)]
+pub struct CodeBox {
+    /// The window.
+    pub window: Box<crate::textwin::TextWindow>,
+    /// What it showed at the last frame.
+    pub view: Option<crate::textwin::TextView>,
+}
+
+impl PartialEq for CodeBox {
+    fn eq(&self, other: &Self) -> bool {
+        self.window.text() == other.window.text()
+    }
+}
+impl Eq for CodeBox {}
+
 /// One control of a form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Control {
+    /// The text window of a [`Kind::Code`] control.
+    pub code: Option<CodeBox>,
     /// Name the caller reads it by.
     pub id: &'static str,
     /// Text in front of it (empty for a checkbox whose text is the label).
@@ -110,6 +131,7 @@ pub struct Control {
 impl Control {
     fn new(id: &'static str, label: &str, kind: Kind) -> Self {
         Control {
+            code: None,
             id,
             label: label.to_owned(),
             kind,
@@ -162,6 +184,20 @@ impl Control {
         Control { field: TextField::new(text), ..Control::new(id, label, Kind::Multi) }
     }
 
+    /// Source code in `language`, edited in the text window.
+    pub fn code(
+        id: &'static str,
+        text: &str,
+        language: Option<pnxr_preview::syntax::Language>,
+        tab_width: usize,
+    ) -> Self {
+        let window = crate::textwin::TextWindow::embedded(text, language, tab_width);
+        Control {
+            code: Some(CodeBox { window: Box::new(window), view: None }),
+            ..Control::new(id, "", Kind::Code)
+        }
+    }
+
     /// A text of several lines that wraps at the box's width; Enter accepts
     /// the form (a request written in words).
     pub fn wrapped(id: &'static str, label: &str, text: &str) -> Self {
@@ -208,6 +244,7 @@ impl Control {
         match &self.kind {
             Kind::Option(values) => values.get(self.index).cloned().unwrap_or_default(),
             Kind::Check => self.checked.to_string(),
+            Kind::Code => self.code.as_ref().map(|c| c.window.text()).unwrap_or_default(),
             _ => self.field.text().to_owned(),
         }
     }
@@ -293,6 +330,8 @@ pub struct Form {
     pub keys: Vec<FormKey>,
     /// How the form was before an AI filled it: Ctrl+U goes back to it.
     pub undo: Option<Box<Form>>,
+    /// Text copied in a code control, waiting for the clipboard.
+    pub copied: Option<String>,
     /// Hint parts a form adds to the declared keys (`{: insert`).
     pub extra: Vec<&'static str>,
 }
@@ -308,6 +347,7 @@ impl Form {
             tabs: Vec::new(),
             tab: 0,
             keys: Vec::new(),
+            copied: None,
             undo: None,
             extra: Vec::new(),
         };
@@ -357,7 +397,12 @@ impl Form {
     /// Replaces the text of `id` (the cursor goes to its end).
     pub fn set_text(&mut self, id: &str, text: &str) {
         if let Some(c) = self.control_mut(id) {
-            c.field = TextField::new(text);
+            if let Some(code) = &mut c.code {
+                let (language, tab) = (code.window.language, code.window.tab_width);
+                code.window = Box::new(crate::textwin::TextWindow::embedded(text, language, tab));
+            } else {
+                c.field = TextField::new(text);
+            }
         }
     }
 
@@ -625,6 +670,9 @@ impl Form {
                 _ => FormEvent::None,
             };
         };
+        if kind == Kind::Code {
+            return self.code_key(press);
+        }
         if chord.shift && !chord.ctrl && chord.key == Key::Tab {
             self.move_focus(-1);
             return FormEvent::Changed;
@@ -664,6 +712,51 @@ impl Form {
             Kind::Text | Kind::Password | Kind::Multi => self.edit(press),
             Kind::List => self.list_key(press),
             _ => FormEvent::None,
+        }
+    }
+
+    /// A key in the code control: the text window's keys; Esc (when nothing
+    /// is asked) and F1 are the form's.
+    fn code_key(&mut self, press: &KeyPress) -> FormEvent {
+        let Some(code) = self.controls[self.focus].code.as_mut() else { return FormEvent::None };
+        if code.window.prompt.is_none() {
+            match press.plain() {
+                Some(Key::Esc) => return FormEvent::Cancel,
+                Some(Key::F(1)) => return FormEvent::Help,
+                _ => {}
+            }
+        }
+        if let crate::textwin::Outcome::Copy(text) = code.window.key(press) {
+            self.copied = Some(text);
+        }
+        self.controls[self.focus].error = None;
+        FormEvent::Changed
+    }
+
+    /// Text from the clipboard, for the code control when it has the focus.
+    /// `true` when it took it.
+    pub fn paste_code(&mut self, text: &str) -> bool {
+        match self.controls.get_mut(self.focus).and_then(|c| c.code.as_mut()) {
+            Some(code) => {
+                code.window.paste(text);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Text to put on the clipboard (a copy in the code control), once.
+    pub fn take_copied(&mut self) -> Option<String> {
+        self.copied.take()
+    }
+
+    /// Tells the code controls how much room they have, and draws them once
+    /// (the text view is read by `view`).
+    pub fn set_code_size(&mut self, rows: usize, cols: usize) {
+        for c in &mut self.controls {
+            if let Some(code) = &mut c.code {
+                code.view = Some(code.window.view(rows, cols));
+            }
         }
     }
 
@@ -747,6 +840,7 @@ impl Form {
             Kind::Check => ("check", String::new(), Vec::new()),
             Kind::ReadOnly => ("readonly", c.field.text().to_owned(), Vec::new()),
             Kind::Multi => ("multi", c.field.text().to_owned(), Vec::new()),
+            Kind::Code => ("code", String::new(), Vec::new()),
             Kind::List => ("list", String::new(), Vec::new()),
         };
         let top = c.selected.saturating_sub(LIST_ROWS - 1);
@@ -783,6 +877,11 @@ impl Form {
             width: c.width,
             wrap: c.wrap,
             placeholder: c.placeholder.clone(),
+            code: c
+                .code
+                .as_ref()
+                .and_then(|code| code.view.clone())
+                .map(|view| Box::new(crate::view::TextWindowView::of(view))),
             lines,
             more_above: top,
             more_below: if c.kind == Kind::List {
@@ -822,7 +921,7 @@ fn move_line(field: &mut TextField, down: bool) {
 }
 
 /// One control as a window or the terminal draws it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ControlView {
     /// Its name.
     pub id: String,
@@ -851,6 +950,8 @@ pub struct ControlView {
     pub wrap: bool,
     /// A dim example shown while the text is empty.
     pub placeholder: String,
+    /// The text window of a `code` control.
+    pub code: Option<Box<crate::view::TextWindowView>>,
     /// The rows of a list that show now.
     pub lines: Vec<LineView>,
     /// Rows of the list above and below the ones shown.
@@ -871,7 +972,7 @@ pub struct LineView {
 }
 
 /// A form as a window or the terminal draws it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FormView {
     /// Window title.
     pub title: String,
@@ -1070,6 +1171,32 @@ mod tests {
         f.key(&KeyPress::char('X'));
         assert_eq!(f.value("code"), "ab\ncXd\ne");
         crate::hints::check(&f.hint()).unwrap();
+    }
+
+    #[test]
+    fn a_code_control_edits_like_the_text_window_and_leaves_with_esc() {
+        let rhai = Some(pnxr_preview::syntax::Language::Rhai);
+        let mut f = Form::new("Script", "save", vec![Control::code("code", "let a = 1;", rhai, 4)]);
+        f.set_code_size(10, 60);
+        // Typing, Enter and Tab are the editor's, not the form's.
+        f.key(&KeyPress::chord("Ctrl+End"));
+        f.key(&KeyPress::key(Key::Enter));
+        f.key(&KeyPress::key(Key::Tab));
+        f.key(&KeyPress::char('x'));
+        assert_eq!(f.value("code"), "let a = 1;\n    x");
+        f.key(&KeyPress::chord("Ctrl+Z"));
+        f.key(&KeyPress::chord("Ctrl+Z"));
+        f.key(&KeyPress::chord("Ctrl+Z"));
+        assert_eq!(f.value("code"), "let a = 1;");
+        // The view carries the rows with colours and the cursor.
+        f.set_code_size(10, 60);
+        let view = f.view();
+        let code = view.rows[0][0].code.as_ref().expect("a code view");
+        assert_eq!(code.view.lines[0], "let a = 1;");
+        assert!(!code.tinted.is_empty());
+        assert!(code.view.caret.is_some());
+        assert_eq!(f.key(&KeyPress::key(Key::Esc)), FormEvent::Cancel);
+        assert_eq!(f.key(&KeyPress::key(Key::F(1))), FormEvent::Help);
     }
 
     #[test]

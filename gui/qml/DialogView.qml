@@ -683,7 +683,8 @@ Item {
                             delegate: RowLayout {
                                 readonly property var ctl: modelData
                                 readonly property bool stretchy: ctl.width === 0 && (ctl.kind === "text"
-                                    || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly")
+                                    || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly"
+                                    || ctl.kind === "code")
                                 Layout.fillWidth: stretchy
                                 spacing: 6
                                 Label {
@@ -730,6 +731,15 @@ Item {
                                         anchors.fill: parent
                                         onClicked: (mouse) => dialogs.theme.app.form_step(ctl.id, mouse.x < 24)
                                     }
+                                }
+                                // Source code: the text window inside the form.
+                                TextWindowView {
+                                    visible: ctl.kind === "code"
+                                    embedded: true
+                                    view: ctl.code
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: ctl.code
+                                        ? (ctl.code.lines.length + 2) * dialogs.theme.dialogRowHeight + 12 : 0
                                 }
                                 // Text, password and multi-line fields.
                                 Rectangle {

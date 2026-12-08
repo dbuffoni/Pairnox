@@ -94,6 +94,15 @@ impl App {
     /// Anywhere else it is ignored, so pasted text never runs commands.
     /// Only the first line is used; the questions are one line.
     pub fn paste(&mut self, text: &str) {
+        if let Some(Overlay::Text(w)) = &mut self.overlay {
+            w.paste(text);
+            return;
+        }
+        if let Some(Overlay::Form(dialog)) = &mut self.overlay
+            && dialog.form.paste_code(text)
+        {
+            return;
+        }
         let accepts = match &self.overlay {
             Some(Overlay::Input(_)) => true,
             None => self.filter_bar().is_some(),

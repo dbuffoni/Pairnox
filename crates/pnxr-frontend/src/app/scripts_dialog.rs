@@ -203,7 +203,13 @@ impl App {
         let code = scripts::with_meta(source, &Meta::default());
         let title = if source.is_empty() { "New script" } else { "Edit script" };
         let controls = vec![
-            Control::multi("code", "", code.trim_start_matches('\n')).on_tab(TAB_CODE),
+            Control::code(
+                "code",
+                code.trim_start_matches('\n'),
+                Some(pnxr_preview::syntax::Language::Rhai),
+                4,
+            )
+            .on_tab(TAB_CODE),
             Control::text("name", "File name   ", name).on_tab(1),
             Control::text("title", "Title       ", &meta.title).on_tab(1),
             Control::text("description", "Description ", &meta.description).on_tab(1),
@@ -256,7 +262,11 @@ impl App {
         mut state: Box<ScriptState>,
         press: KeyPress,
     ) -> Option<Overlay> {
-        match dialog.form.key(&press) {
+        let event = dialog.form.key(&press);
+        if let Some(text) = dialog.form.take_copied() {
+            self.copy_text(text, "the selection");
+        }
+        match event {
             FormEvent::Cancel => {
                 self.open_scripts();
                 return self.overlay.take();

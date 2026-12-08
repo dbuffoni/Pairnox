@@ -11,6 +11,8 @@ import QtQuick.Layouts
 Item {
     id: win
     property var view: null
+    // A field of a form (a script): no title, name or keys of its own.
+    property bool embedded: false
     readonly property var theme: ApplicationWindow.window
     readonly property font textFont: theme.dialogFont
     readonly property int lineHeight: theme.dialogRowHeight
@@ -49,12 +51,14 @@ Item {
 
         Label {
             Layout.fillWidth: true
+            visible: !win.embedded
             elide: Text.ElideMiddle
             font.bold: true
             text: win.view ? win.view.title + "   " + win.view.percent + "%" : ""
         }
         Rectangle {
             Layout.fillWidth: true
+            visible: !win.embedded
             implicitHeight: 1
             color: win.theme.lineColor
         }
@@ -62,7 +66,7 @@ Item {
         // The name of a new file.
         RowLayout {
             Layout.fillWidth: true
-            visible: win.view !== null && win.view.name !== null
+            visible: !win.embedded && win.view !== null && win.view.name !== null
             Label { text: "Name"; color: win.theme.dim }
             Rectangle {
                 Layout.fillWidth: true
@@ -163,6 +167,7 @@ Item {
         }
         Label {
             Layout.fillWidth: true
+            visible: !win.embedded
             wrapMode: Text.Wrap
             textFormat: Text.StyledText
             color: Qt.rgba(win.theme.ink.r, win.theme.ink.g, win.theme.ink.b, 0.85)

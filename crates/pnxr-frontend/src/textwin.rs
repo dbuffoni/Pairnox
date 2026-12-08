@@ -141,6 +141,9 @@ pub struct TextWindow {
     pub notice: String,
     /// The notice is an error.
     pub notice_error: bool,
+    /// The window is a field of a form (a script): no name, no file; the
+    /// form handles Esc and saving.
+    pub embedded: bool,
     /// A save is running.
     pub saving: bool,
     /// Close the window when the save that is running succeeds (Esc, then
@@ -189,6 +192,7 @@ impl TextWindow {
             needle: String::new(),
             notice: String::new(),
             notice_error: false,
+            embedded: false,
             saving: false,
             leave_after_save: false,
             rows: 20,
@@ -222,9 +226,31 @@ impl TextWindow {
         w
     }
 
+    /// A window that is a field of a form: `text` in `language`, edited at
+    /// once.
+    pub fn embedded(text: &str, language: Option<Language>, tab_width: usize) -> Self {
+        let lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+        let mut w = TextWindow::new_file(
+            VfsPath::from_local(std::env::temp_dir())
+                .unwrap_or_else(|_| unreachable!("a temp folder")),
+            tab_width,
+        );
+        w.buffer = Buffer::new(lines);
+        w.embedded = true;
+        w.in_name = false;
+        w.folder = None;
+        w.language = language;
+        w
+    }
+
+    /// The text, lines joined with `\n`.
+    pub fn text(&self) -> String {
+        self.buffer.lines().join("\n")
+    }
+
     /// The window shows a file that does not exist yet.
     pub fn is_new(&self) -> bool {
-        self.path.is_none()
+        self.path.is_none() && !self.embedded
     }
 
     /// Unsaved changes (a new file with only a name counts when it has text).

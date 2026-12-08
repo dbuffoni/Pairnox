@@ -418,7 +418,7 @@ pub struct TextWindowView {
 }
 
 impl TextWindowView {
-    fn of(view: crate::textwin::TextView) -> Self {
+    pub(crate) fn of(view: crate::textwin::TextView) -> Self {
         let tinted = view.spans.iter().map(RichLineView::of).collect();
         TextWindowView { view, tinted }
     }
@@ -570,6 +570,11 @@ impl Screen {
         let columns = app.columns;
         if let Some(Overlay::Viewer(viewer)) = &mut app.overlay {
             viewer.layout(columns);
+        }
+        if let Some(Overlay::Form(dialog)) = &mut app.overlay {
+            dialog
+                .form
+                .set_code_size(viewer_rows.saturating_sub(12).max(4), columns.saturating_sub(4));
         }
         app.text_view = match &mut app.overlay {
             Some(Overlay::Text(w)) => Some(w.view(viewer_rows, columns)),
