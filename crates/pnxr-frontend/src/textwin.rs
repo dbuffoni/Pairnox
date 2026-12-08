@@ -291,7 +291,7 @@ impl TextWindow {
             Some(Language::Bash | Language::Python | Language::Yaml) => "#",
             Some(Language::Sql) => "--",
             Some(Language::Xml | Language::Html | Language::Json) => "",
-            Some(Language::Rust | Language::TypeScript) | None => "//",
+            Some(Language::Rust | Language::TypeScript | Language::Rhai) | None => "//",
         }
     }
 
