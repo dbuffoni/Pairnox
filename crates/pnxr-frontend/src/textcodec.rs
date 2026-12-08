@@ -123,7 +123,7 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, CodecError> {
 }
 
 fn utf16(bytes: &[u8], read: fn([u8; 2]) -> u16) -> Result<String, CodecError> {
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return Err(CodecError::BrokenUtf16);
     }
     let units: Vec<u16> = bytes.chunks_exact(2).map(|p| read([p[0], p[1]])).collect();

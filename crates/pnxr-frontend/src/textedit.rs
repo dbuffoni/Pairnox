@@ -407,25 +407,22 @@ impl Buffer {
     }
 
     fn word_left(&self, p: Pos) -> Pos {
-        let mut p = p;
-        loop {
-            if p.col == 0 {
-                if p.line == 0 {
-                    return p;
-                }
-                p = Pos::new(p.line - 1, len(&self.lines[p.line - 1]));
-                return p;
-            }
-            let chars: Vec<char> = self.lines[p.line].chars().collect();
-            let mut c = p.col;
-            while c > 0 && !is_word(chars[c - 1]) {
-                c -= 1;
-            }
-            while c > 0 && is_word(chars[c - 1]) {
-                c -= 1;
-            }
-            return Pos::new(p.line, c);
+        if p.col == 0 {
+            return if p.line == 0 {
+                p
+            } else {
+                Pos::new(p.line - 1, len(&self.lines[p.line - 1]))
+            };
         }
+        let chars: Vec<char> = self.lines[p.line].chars().collect();
+        let mut c = p.col;
+        while c > 0 && !is_word(chars[c - 1]) {
+            c -= 1;
+        }
+        while c > 0 && is_word(chars[c - 1]) {
+            c -= 1;
+        }
+        Pos::new(p.line, c)
     }
 
     fn word_right(&self, p: Pos) -> Pos {
