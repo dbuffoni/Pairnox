@@ -85,6 +85,11 @@ for theme in dark light; do
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
+    # 0.9.4: the common help format (key caps, readable width), the fonts settings.
+    shot help-script $theme $size "F9 s c r i p t s Enter Ctrl+N F1"
+    shot help-viewer $theme $size "Down Down F3 F1"
+    shot help-search $theme $size "Ctrl+F2 F1"
+    shot settings-fonts $theme $size "Ctrl+, d i a l o g"
     shot properties $theme $size "Down Down Ctrl+E"
     shot copy $theme $size "Down Down F5"
     # 0.8.10: the startup settings and the bookmark that cannot be removed.
