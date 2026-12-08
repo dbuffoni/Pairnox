@@ -54,6 +54,8 @@ pub mod speed;
 pub mod startup;
 pub mod syncplan;
 pub mod terminal;
+pub mod textcodec;
+pub mod textedit;
 pub mod usage;
 pub mod view;
 pub mod viewer;
