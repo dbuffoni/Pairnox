@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.4 (in progress)
+
+- **About shows the version of the release.** The release workflows take the version from the
+  tag (`vX.Y.Z`) and write it into the Cargo workspace before building, so a tag no longer
+  needs a version bump committed first (the 0.9.2 and 0.9.3 builds said 0.9.1). Nothing is
+  committed back; local and `main` builds show the version in `Cargo.toml`, now 0.9.4.
+- **Two new font settings** (window only; the terminal uses its own font): **Dialog text font**
+  and size for code, logs and long text in dialogs (viewer, job logs, command output, help,
+  text fields of forms such as the script code), and **Quick view font** and size for the quick
+  view. Both start as JetBrainsMono Nerd Font Mono at 10 points, a little smaller than
+  before; size 0 follows the window's text. Found with `font` in the settings.
+- **Help windows share one look.** Title, a short introduction, the keys in a table (key caps
+  in the window, `[keys]` in the terminal) with the description beside them, notes at the end,
+  at a readable width. Every help text (F1 in forms, the viewer, the queue, a conflict, the
+  filter bar, settings) goes through it, so a new help text only needs the usual lines.
+
 ## 0.9.3 (in progress)
 
 - **Home goes to the home folder.** The key Home is now the command *Go to home folder*
