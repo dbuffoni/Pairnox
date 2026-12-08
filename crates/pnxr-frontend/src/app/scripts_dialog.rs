@@ -266,6 +266,9 @@ impl App {
         if let Some(text) = dialog.form.take_copied() {
             self.copy_text(text, "the selection");
         }
+        if event == FormEvent::Changed {
+            check_code(&mut dialog.form);
+        }
         match event {
             FormEvent::Cancel => {
                 self.open_scripts();
@@ -529,6 +532,26 @@ impl App {
         Overlay::Form(FormDialog { form, purpose: FormPurpose::Script(Box::new(state)) })
     }
 }
+
+/// Checks the script as typed (when it changed since the last check) and
+/// keeps what is wrong with it under the code.
+#[cfg(feature = "scripting")]
+fn check_code(form: &mut Form) {
+    use std::hash::{Hash, Hasher};
+    let Some(window) = form.code_window("code") else { return };
+    let text = window.text();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    let hash = hasher.finish();
+    if hash == window.checked {
+        return;
+    }
+    window.checked = hash;
+    window.problem = pnxr_script::check("script", &text).err().map(|e| e.to_string());
+}
+
+#[cfg(not(feature = "scripting"))]
+fn check_code(_form: &mut Form) {}
 
 /// The report of a test, one row per line, the failed ones marked.
 fn fill_log(form: &mut Form, lines: &[String], passed: bool) {

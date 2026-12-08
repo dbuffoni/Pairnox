@@ -5356,6 +5356,27 @@ async fn ctrl_a_in_multi_rename_asks_the_ai_for_the_template() {
     assert!(h.screen().contains("Refine"), "{}", h.screen());
 }
 
+/// The script's code is the text window's editor: numbered rows, and what
+/// the language's own check finds wrong is shown under the code as typed.
+#[tokio::test]
+async fn the_script_form_edits_code_and_shows_what_is_wrong() {
+    let mut h = Harness::new().await;
+    h.app.perform(Action::AiScript);
+    h.key("Ctrl+N");
+    let screen = h.screen();
+    assert!(screen.contains(" 1 "), "line numbers: {screen}");
+    h.key("Ctrl+End");
+    h.key("Enter");
+    h.type_text("let x = ;");
+    let screen = h.screen();
+    assert!(screen.contains("line"), "the problem is named: {screen}");
+    h.key("Backspace");
+    h.key("Backspace");
+    h.type_text("1;");
+    let screen = h.screen();
+    assert!(!screen.contains("Syntax"), "the problem is gone: {screen}");
+}
+
 /// The Scripts dialog: a script is created on a form, found in the
 /// command list by its title, renamed without losing its keys, and removed
 /// to `.removed` with them.

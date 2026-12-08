@@ -733,6 +733,11 @@ impl Form {
         FormEvent::Changed
     }
 
+    /// The text window of the code control `id`.
+    pub fn code_window(&mut self, id: &str) -> Option<&mut crate::textwin::TextWindow> {
+        self.control_mut(id).and_then(|c| c.code.as_mut()).map(|code| &mut *code.window)
+    }
+
     /// Text from the clipboard, for the code control when it has the focus.
     /// `true` when it took it.
     pub fn paste_code(&mut self, text: &str) -> bool {

@@ -23,6 +23,12 @@ pub use pnxr_host::{
 /// assistants (`pnxr run --guide`).
 pub const GUIDE: &str = pnxr_rhai::GUIDE;
 
+/// Checks the syntax of a script without running it; the message names the
+/// line.
+pub fn check(name: &str, source: &str) -> Result<(), ScriptError> {
+    pnxr_rhai::check(name, source)
+}
+
 /// The version of the scripting API (`"api"` in `plugin.json`).
 pub const API_VERSION: u32 = 2;
 

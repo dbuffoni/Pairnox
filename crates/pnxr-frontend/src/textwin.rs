@@ -144,6 +144,11 @@ pub struct TextWindow {
     /// The window is a field of a form (a script): no name, no file; the
     /// form handles Esc and saving.
     pub embedded: bool,
+    /// What is wrong with the text, found by the language's own check (a
+    /// script): shown in the footer while there is no other news.
+    pub problem: Option<String>,
+    /// A hash of the text that was last checked.
+    pub checked: u64,
     /// A save is running.
     pub saving: bool,
     /// Close the window when the save that is running succeeds (Esc, then
@@ -193,6 +198,8 @@ impl TextWindow {
             notice: String::new(),
             notice_error: false,
             embedded: false,
+            problem: None,
+            checked: 0,
             saving: false,
             leave_after_save: false,
             rows: 20,
@@ -838,8 +845,12 @@ impl TextWindow {
             in_name: self.in_name,
             prompt: self.prompt_text(),
             status: self.status(),
-            notice: self.notice.clone(),
-            notice_error: self.notice_error,
+            notice: if self.notice.is_empty() {
+                self.problem.clone().unwrap_or_default()
+            } else {
+                self.notice.clone()
+            },
+            notice_error: self.notice_error || (self.notice.is_empty() && self.problem.is_some()),
             percent: if total <= self.rows {
                 100
             } else {
