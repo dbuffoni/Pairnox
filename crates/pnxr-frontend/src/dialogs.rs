@@ -840,6 +840,9 @@ pub struct MessageDialog {
     pub fixed: bool,
     /// A plugin waits for this message to be closed.
     pub reply: Option<PluginReply>,
+    /// A help window: its text is laid out with the common help format
+    /// (see [`crate::help_page`]).
+    pub help: bool,
 }
 
 impl MessageDialog {
@@ -857,7 +860,13 @@ impl MessageDialog {
             busy: false,
             fixed: false,
             reply: None,
+            help: false,
         }
+    }
+
+    /// A help window: the text is shown with the common help format.
+    pub fn help(title: &str, lines: Vec<String>) -> Self {
+        MessageDialog { help: true, ..MessageDialog::new(title, lines) }
     }
 
     /// Whoever asked for this message (`alert(...)`) waits until it is closed.

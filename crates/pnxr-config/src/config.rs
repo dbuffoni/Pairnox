@@ -148,6 +148,10 @@ pub const DEFAULT_FONT_FAMILY: &str = "JetBrainsMono Nerd Font Mono";
 /// The size, in points, the window starts with.
 pub const DEFAULT_FONT_SIZE: u32 = 11;
 
+/// The size, in points, of the text in dialogs and in the quick view: a little
+/// smaller than the window's, so code and logs fit.
+pub const DEFAULT_TEXT_FONT_SIZE: u32 = 10;
+
 /// Fonts of the window (the terminal interface uses the terminal's font).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -158,6 +162,16 @@ pub struct AppearanceSettings {
     pub font_size: u32,
     /// Fixed-width font family (viewers, columns); empty for `monospace`.
     pub fixed_font_family: String,
+    /// Font family of code, logs and long text in dialogs (script editor,
+    /// viewer, logs, help); empty for `monospace`.
+    pub dialog_font_family: String,
+    /// Size of that text in points; 0 for the size of the window's text.
+    pub dialog_font_size: u32,
+    /// Font family of the quick view; empty for `monospace`.
+    pub quick_view_font_family: String,
+    /// Size of the quick view text in points; 0 for the size of the window's
+    /// text.
+    pub quick_view_font_size: u32,
 }
 
 impl Default for AppearanceSettings {
@@ -166,6 +180,10 @@ impl Default for AppearanceSettings {
             font_family: DEFAULT_FONT_FAMILY.to_owned(),
             font_size: DEFAULT_FONT_SIZE,
             fixed_font_family: DEFAULT_FONT_FAMILY.to_owned(),
+            dialog_font_family: DEFAULT_FONT_FAMILY.to_owned(),
+            dialog_font_size: DEFAULT_TEXT_FONT_SIZE,
+            quick_view_font_family: DEFAULT_FONT_FAMILY.to_owned(),
+            quick_view_font_size: DEFAULT_TEXT_FONT_SIZE,
         }
     }
 }

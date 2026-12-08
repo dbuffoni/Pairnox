@@ -1159,6 +1159,7 @@ impl App {
                 busy: false,
                 fixed: false,
                 reply: None,
+                help: false,
             })))
         });
     }
@@ -1809,6 +1810,7 @@ impl App {
                     busy: false,
                     fixed: false,
                     reply: None,
+                    help: false,
                 })));
             }
             lines.push(format!("Rename {changed} items?"));

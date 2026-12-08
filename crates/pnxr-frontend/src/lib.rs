@@ -34,6 +34,7 @@ pub mod frecency;
 pub mod fuzzy;
 pub mod git;
 pub mod help;
+pub mod help_page;
 pub mod hints;
 pub mod icons;
 mod input;

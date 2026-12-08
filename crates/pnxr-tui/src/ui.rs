@@ -167,7 +167,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Overlay::Confirm(dialog) => {
                 let hint = app.with_back(dialog.hint());
                 let mut scroll = app.dialog_scroll;
-                draw_text(frame, &dialog.title, &dialog.lines, false, &hint, &mut scroll);
+                draw_text(frame, &dialog.title, &dialog.lines, false, false, &hint, &mut scroll);
                 app.dialog_scroll = scroll;
             }
             Overlay::Choose(dialog) => {
@@ -179,7 +179,22 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Overlay::Message(dialog) if !dialog.is_log() => {
                 let hint = app.with_back(dialog.hint());
                 let mut scroll = app.dialog_scroll;
-                draw_text(frame, &dialog.title, &dialog.lines, dialog.logo, &hint, &mut scroll);
+                if dialog.help {
+                    // The common help format: key table and paragraphs.
+                    let width = box_width(frame.area()).saturating_sub(4) as usize;
+                    let page = pnxr_frontend::help_page::render_text(&dialog.lines, width);
+                    draw_text(frame, &dialog.title, &page, false, true, &hint, &mut scroll);
+                } else {
+                    draw_text(
+                        frame,
+                        &dialog.title,
+                        &dialog.lines,
+                        dialog.logo,
+                        false,
+                        &hint,
+                        &mut scroll,
+                    );
+                }
                 app.dialog_scroll = scroll;
             }
             Overlay::Message(dialog) => {
@@ -805,13 +820,18 @@ fn draw_text(
     title: &str,
     text: &[String],
     logo: bool,
+    prewrapped: bool,
     hint: &str,
     scroll: &mut usize,
 ) {
     let screen = frame.area();
     let inner_width = box_width(screen).saturating_sub(4) as usize;
-    let mut body: Vec<Line> =
-        text.iter().flat_map(|l| wrap_message(l, inner_width)).map(Line::raw).collect();
+    // A help page is already laid out for this width.
+    let mut body: Vec<Line> = if prewrapped {
+        text.iter().map(|l| Line::raw(l.as_str())).collect()
+    } else {
+        text.iter().flat_map(|l| wrap_message(l, inner_width)).map(Line::raw).collect()
+    };
     let room_for =
         |hint: &[String]| (screen.height.saturating_sub(4) as usize).saturating_sub(hint.len() + 1);
     let mut keys = wrap_keys(hint, inner_width);

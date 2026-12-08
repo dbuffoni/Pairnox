@@ -78,6 +78,14 @@ pub struct FontsView {
     pub size: u32,
     /// Family of the fixed-width text.
     pub fixed_family: String,
+    /// Family of code, logs and long text in dialogs.
+    pub dialog_family: String,
+    /// Size of that text in points; 0 follows the size of the text.
+    pub dialog_size: u32,
+    /// Family of the quick view text.
+    pub quick_family: String,
+    /// Size of the quick view text in points; 0 follows the size of the text.
+    pub quick_size: u32,
 }
 
 /// One side of the window.
@@ -296,6 +304,9 @@ pub enum OverlayView {
         logo_url_light: Option<String>,
         /// The text has columns: show it in the fixed-width font.
         fixed: bool,
+        /// A help window: the text read into blocks, drawn with the common
+        /// help format (empty for any other message).
+        help: Vec<crate::help_page::HelpBlock>,
     },
     /// F3: the viewer.
     Viewer(ViewerView),
@@ -665,6 +676,11 @@ impl Screen {
                 family: app.usable_font(&app.context().config.appearance.font_family),
                 size: app.context().config.appearance.font_size,
                 fixed_family: app.usable_font(&app.context().config.appearance.fixed_font_family),
+                dialog_family: app.usable_font(&app.context().config.appearance.dialog_font_family),
+                dialog_size: app.context().config.appearance.dialog_font_size,
+                quick_family: app
+                    .usable_font(&app.context().config.appearance.quick_view_font_family),
+                quick_size: app.context().config.appearance.quick_view_font_size,
             },
         }
     }
@@ -1058,6 +1074,7 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             scroll_hint: crate::hints::with_scroll(&app.with_back(dialog.hint())),
             busy: dialog.busy,
             fixed: dialog.fixed,
+            help: if dialog.help { crate::help_page::parse(&dialog.lines) } else { Vec::new() },
             logo_url: dialog.logo.then(|| crate::about::logo_urls().map(|u| u.0)).flatten(),
             logo_url_light: dialog.logo.then(|| crate::about::logo_urls().map(|u| u.1)).flatten(),
         },

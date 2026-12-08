@@ -8,24 +8,32 @@ use crate::properties::PropRow;
 /// F1 in the viewer: its keys.
 pub fn viewer_lines() -> Vec<String> {
     lines(&[
-        "Esc, q or F3 closes the viewer.",
-        "Up/Down, PgUp/PgDn (or Space), Home and End move through the text.",
-        "F2 or w wraps long lines; F4 or h switches to the hex dump.",
-        "In a comparison: n and p jump to the next and the previous change.",
-        "Pictures: arrows move, + and - zoom, 0 fits the window.",
-        "PDF: PgUp/PgDn change page. Models: arrows turn.",
+        "Reads a file without changing it.",
+        "",
+        "  Esc, q, F3      close the viewer",
+        "  Up, Down        move a line; PgUp, PgDn (or Space) a page; Home and End jump",
+        "  F2, w           wrap long lines",
+        "  F4, h           switch to the hex dump",
+        "  n, p            in a comparison: the next and the previous change",
+        "  Pictures        arrows move, + and - zoom, 0 fits the window",
+        "  Models          arrows turn",
+        "  PDF             PgUp and PgDn change page",
     ])
 }
 
 /// F1 in the transfer queue: its keys.
 pub fn jobs_lines() -> Vec<String> {
     lines(&[
-        "Up/Down choose a transfer.",
-        "p pauses it, r resumes it, c (or Delete) cancels it.",
-        "+ and - change its priority.",
-        "[ and ] change how many files go at once; a leaves that to the program.",
-        "x removes the finished transfers from the list.",
-        "Esc or Ctrl+J closes the queue; transfers go on in the background.",
+        "The transfers that are running, waiting or finished.",
+        "",
+        "  Up, Down        choose a transfer",
+        "  p               pause it",
+        "  r               resume it",
+        "  c, Delete       cancel it",
+        "  + and -         change the priority of a transfer",
+        "  Files at once   [ and ] change it by hand; a leaves it to the program",
+        "  x               remove the finished transfers from the list",
+        "  Esc, Ctrl+J     close the queue; transfers go on in the background",
     ])
 }
 
@@ -33,24 +41,30 @@ pub fn jobs_lines() -> Vec<String> {
 pub fn conflict_lines() -> Vec<String> {
     lines(&[
         "A file with this name is already in the destination.",
-        "o overwrites it with the new one; s skips this file; r keeps both",
-        "(the new one gets a free name); a aborts the whole copy.",
-        "With Shift (O, S or R) the answer is used for every other conflict of",
-        "this copy too. Esc aborts. Nothing is chosen for you: there is no Enter.",
+        "",
+        "  o               overwrite it with the new one",
+        "  s               skip this file",
+        "  r               keep both: the new one gets a free name",
+        "  a               abort the whole copy",
+        "  Esc             abort",
+        "",
+        "With Shift (O, S or R) the answer is used for every other conflict of this copy too.",
+        "Nothing is chosen for you: there is no Enter.",
     ])
 }
 
 /// The help of the quick filter bar; `open` is the key that opens it.
 pub fn filter_bar_lines(open: &str) -> Vec<String> {
     lines(&[
-        "The list narrows as you type. Plain text matches anywhere in the name;",
-        "* and ? make it a mask (*.pdf), and a ! in front leaves names out.",
-        "Ctrl+R reads the text as a regular expression. Ctrl+T cycles between",
-        "files and folders, files only and folders only.",
-        "Up, Down, PgUp and PgDn move in the list while you type.",
-        "Enter keeps the filter and gives the keys back to the list; Esc clears",
-        "it. The footer of the panel shows the filter that is kept; Esc in the",
-        "list clears it.",
+        "The list narrows as you type. Plain text matches anywhere in the name; * and ? make it a mask (*.pdf), and a ! in front leaves names out.",
+        "",
+        "  Ctrl+R          read the text as a regular expression",
+        "  Ctrl+T          cycle between files and folders, files only and folders only",
+        "  Up, Down        move in the list while you type (also PgUp, PgDn)",
+        "  Enter           keep the filter and give the keys back to the list",
+        "  Esc             clear the filter",
+        "",
+        "The footer of the panel shows the filter that is kept; Esc in the list clears it.",
         &format!("{open} opens the bar again, with the filter that is kept."),
     ])
 }

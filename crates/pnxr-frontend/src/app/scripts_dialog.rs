@@ -262,7 +262,7 @@ impl App {
                 return self.overlay.take();
             }
             FormEvent::Help => {
-                let mut help = MessageDialog::new("Edit a script", script_help_lines());
+                let mut help = MessageDialog::help("Edit a script", script_help_lines());
                 help.back_stash = true;
                 self.stash = Some(Overlay::Form(FormDialog {
                     purpose: FormPurpose::Script(state),

@@ -14,6 +14,9 @@ Item {
     // The quick view has no header of keys: it is half a window wide.
     property bool compact: false
     readonly property var theme: ApplicationWindow.window
+    // The font of the text: the quick view has its own setting.
+    readonly property font textFont: compact ? theme.quickViewFont : theme.dialogFont
+    readonly property int lineHeight: compact ? theme.quickViewRowHeight : theme.dialogRowHeight
     readonly property bool showsImage: view !== null && view.image_url !== null
                                        && view.image_url !== undefined
     readonly property bool isPicture: view !== null
@@ -85,7 +88,7 @@ Item {
 
             // Text and hex lines. A line wider than the window shrinks the
             // text, down to 60%, before anything is cut.
-            FontMetrics { id: lineMetrics; font: viewer.theme.fixedFont }
+            FontMetrics { id: lineMetrics; font: viewer.textFont }
             readonly property real shrink: {
                 if (!viewer.view || viewer.isPicture || viewer.isDocument)
                     return 1
@@ -105,15 +108,15 @@ Item {
                             viewer.view.tinted.length > index
                         text: tinted ? viewer.styledLine(viewer.view.tinted[index].spans, 0)
                                      : modelData
-                        font.family: viewer.theme.fixedFont.family
+                        font.family: viewer.textFont.family
                         font.preferShaping: false
-                        font.pointSize: viewer.theme.fixedFont.pointSize * content.shrink
+                        font.pointSize: viewer.textFont.pointSize * content.shrink
                         color: palette.text
                         // F2: a long line goes on to the next row(s).
                         readonly property bool wraps: viewer.view.wrap && viewer.view.mode === "text"
                         wrapMode: wraps ? Text.Wrap : Text.NoWrap
-                        height: wraps ? Math.max(viewer.theme.rowHeight, implicitHeight)
-                                      : viewer.theme.rowHeight
+                        height: wraps ? Math.max(viewer.lineHeight, implicitHeight)
+                                      : viewer.lineHeight
                         width: content.width
                         elide: wraps ? Text.ElideNone : Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
@@ -133,7 +136,7 @@ Item {
                     delegate: Item {
                         width: content.width
                         readonly property int level: modelData.heading
-                        height: modelData.rule ? 8 : Math.max(viewer.theme.rowHeight,
+                        height: modelData.rule ? 8 : Math.max(viewer.lineHeight,
                                                                 line.implicitHeight + 2)
                         Rectangle {
                             anchors.fill: parent
@@ -155,9 +158,9 @@ Item {
                             wrapMode: modelData.code ? Text.NoWrap : Text.Wrap
                             text: viewer.styledLine(modelData.spans, parent.level)
                             textFormat: Text.StyledText
-                            font.family: viewer.theme.fixedFont.family
+                            font.family: viewer.textFont.family
                             font.preferShaping: false
-                            font.pointSize: viewer.theme.fixedFont.pointSize
+                            font.pointSize: viewer.textFont.pointSize
                                             * (parent.level === 1 ? 1.5 : parent.level === 2 ? 1.25 : 1)
                             color: parent.level > 0 && parent.level <= 2 ? viewer.theme.headingColor
                                                                          : palette.text

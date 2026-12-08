@@ -27,7 +27,7 @@ impl App {
         match dialog.form.key(&press) {
             FormEvent::Cancel => return None,
             FormEvent::Help => {
-                let mut help = MessageDialog::new("New text file", new_file_help_lines());
+                let mut help = MessageDialog::help("New text file", new_file_help_lines());
                 help.back_stash = true;
                 self.stash = Some(Overlay::Form(dialog));
                 return Some(Overlay::Message(help));

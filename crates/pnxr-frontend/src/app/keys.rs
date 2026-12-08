@@ -217,7 +217,7 @@ impl App {
     pub(super) fn conflict_key(&mut self, press: KeyPress) {
         if press.plain() == Some(Key::F(1)) {
             // The question waits behind its help; what was open stays aside.
-            let mut help = MessageDialog::new(CONFLICT_HELP, crate::help::conflict_lines());
+            let mut help = MessageDialog::help(CONFLICT_HELP, crate::help::conflict_lines());
             help.back_stash = true;
             self.stash = self.overlay.take();
             self.overlay = Some(Overlay::Message(help));
@@ -297,7 +297,7 @@ impl App {
                 if key == Some(Key::F(1))
                     && let Some((title, text)) = crate::help::input_help(&dialog.purpose)
                 {
-                    let mut help = MessageDialog::new(&title, text);
+                    let mut help = MessageDialog::help(&title, text);
                     help.then = Some(dialog);
                     help.back = true;
                     return Some(Overlay::Message(help));
@@ -356,7 +356,7 @@ impl App {
                     && let Some((title, text)) =
                         crate::help::choose_help(&dialog.purpose, dialog.cursor)
                 {
-                    let mut help = MessageDialog::new(&title, text);
+                    let mut help = MessageDialog::help(&title, text);
                     help.then_choose = Some(Box::new(dialog));
                     help.back = true;
                     return Some(Overlay::Message(help));
@@ -474,7 +474,7 @@ impl App {
                     return None;
                 }
                 if key == Some(Key::F(1)) {
-                    let mut help = MessageDialog::new("Viewer", crate::help::viewer_lines());
+                    let mut help = MessageDialog::help("Viewer", crate::help::viewer_lines());
                     help.back_stash = true;
                     self.stash = Some(Overlay::Viewer(viewer));
                     return Some(Overlay::Message(help));
@@ -502,7 +502,7 @@ impl App {
                     return None;
                 }
                 if key == Some(Key::F(1)) {
-                    let mut help = MessageDialog::new("Transfer queue", crate::help::jobs_lines());
+                    let mut help = MessageDialog::help("Transfer queue", crate::help::jobs_lines());
                     help.back_stash = true;
                     self.stash = Some(Overlay::Jobs(view));
                     return Some(Overlay::Message(help));

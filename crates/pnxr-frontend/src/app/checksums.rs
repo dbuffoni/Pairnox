@@ -115,6 +115,7 @@ impl App {
                     busy: false,
                     fixed: true,
                     reply: None,
+                    help: false,
                 }))),
                 Err(e) => done(Err(e), None),
             }

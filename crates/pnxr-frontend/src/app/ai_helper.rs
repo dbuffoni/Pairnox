@@ -203,7 +203,7 @@ impl App {
         match dialog.form.key(&press) {
             FormEvent::Cancel => return back(self, helper),
             FormEvent::Help => {
-                let mut help = MessageDialog::new("Ask the AI", ai_help_lines());
+                let mut help = MessageDialog::help("Ask the AI", ai_help_lines());
                 help.back_stash = true;
                 self.stash = Some(Overlay::Form(FormDialog {
                     purpose: FormPurpose::AiHelper(Box::new(helper)),

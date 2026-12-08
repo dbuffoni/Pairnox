@@ -41,7 +41,7 @@ impl App {
         match dialog.form.key(&press) {
             FormEvent::Cancel => return None,
             FormEvent::Help => {
-                let mut help = MessageDialog::new("Export listing", export_help_lines());
+                let mut help = MessageDialog::help("Export listing", export_help_lines());
                 help.back_stash = true;
                 self.stash = Some(Overlay::Form(dialog));
                 return Some(Overlay::Message(help));
@@ -95,7 +95,7 @@ impl App {
         match dialog.form.key(&press) {
             FormEvent::Cancel => return None,
             FormEvent::Help => {
-                let mut help = MessageDialog::new("Import settings", import_help_lines());
+                let mut help = MessageDialog::help("Import settings", import_help_lines());
                 help.back_stash = true;
                 self.stash = Some(Overlay::Form(dialog));
                 return Some(Overlay::Message(help));

@@ -69,6 +69,28 @@ ApplicationWindow {
         pointSize: font.pointSize,
         preferShaping: false
     })
+    // Code, logs and long text in dialogs (script editor, viewer, command
+    // output); its own family and size. A size of 0 follows the window's text.
+    readonly property font dialogFont: Qt.font({
+        family: fonts && fonts.dialog_family ? fonts.dialog_family
+              : onWindows ? "Consolas" : "monospace",
+        styleHint: Font.Monospace,
+        pointSize: fonts && fonts.dialog_size > 0 ? Math.min(fonts.dialog_size, fittingPointSize)
+                                                  : font.pointSize,
+        preferShaping: false
+    })
+    // The same for the quick view.
+    readonly property font quickViewFont: Qt.font({
+        family: fonts && fonts.quick_family ? fonts.quick_family
+              : onWindows ? "Consolas" : "monospace",
+        styleHint: Font.Monospace,
+        pointSize: fonts && fonts.quick_size > 0 ? Math.min(fonts.quick_size, fittingPointSize)
+                                                 : font.pointSize,
+        preferShaping: false
+    })
+    // Height of a row of text in those fonts.
+    readonly property int dialogRowHeight: Math.ceil(dialogMetrics.height * 1.3)
+    readonly property int quickViewRowHeight: Math.ceil(quickMetrics.height * 1.3)
     // Screen columns of characters `from` to `to` of `text` (a wide
     // character, as in Japanese or Chinese, takes two).
     function textCells(text, from, to) {
@@ -139,6 +161,8 @@ ApplicationWindow {
         id: fixedMetrics
         font: window.fixedFont
     }
+    FontMetrics { id: dialogMetrics; font: window.dialogFont }
+    FontMetrics { id: quickMetrics; font: window.quickViewFont }
 
     // The system clipboard: Qt Quick has no direct call, but a text field
     // that selects and copies its text does the same.
@@ -188,8 +212,11 @@ ApplicationWindow {
     readonly property real settingsScale: !settingsOpen ? 1
         : Math.max(0.6, Math.min(1, body.height / (rowHeight * 16)))
     onSettingsScaleChanged: reportSize()
+    onDialogRowHeightChanged: reportSize()
+    onQuickViewRowHeightChanged: reportSize()
     function reportSize() {
-        var unit = rowHeight * settingsScale
+        // Text in a bigger dialog or quick view font needs taller rows.
+        var unit = Math.max(rowHeight, dialogRowHeight, quickViewRowHeight) * settingsScale
         commander.resize(left.stacked ? left.rowsEach : left.front.visibleRows, Math.max(1, Math.floor(body.height / unit) - 4),
                          Math.floor(body.width / fixedMetrics.averageCharacterWidth) - 4)
     }

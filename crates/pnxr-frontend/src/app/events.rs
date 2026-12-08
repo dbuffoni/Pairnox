@@ -481,6 +481,7 @@ impl App {
                             busy: false,
                             fixed: false,
                             reply: None,
+                            help: false,
                         }));
                     }
                 }
