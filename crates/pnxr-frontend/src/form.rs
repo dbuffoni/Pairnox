@@ -629,7 +629,10 @@ impl Form {
         if self.tabs.len() > 1 {
             extra.push("Ctrl+PgUp/PgDn: tab");
         }
-        let multi = self.controls.get(self.focus).is_some_and(|c| c.kind == Kind::Multi && !c.wrap);
+        let multi = self
+            .controls
+            .get(self.focus)
+            .is_some_and(|c| (c.kind == Kind::Multi && !c.wrap) || c.kind == Kind::Code);
         let verb = if multi { "new line" } else { self.verb.as_str() };
         let hint = crate::hints::form(verb, &extra, self.control_hint());
         // With one control to fill in there is nothing for Tab to go to.
