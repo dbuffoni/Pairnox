@@ -34,6 +34,7 @@ shot() { # NAME THEME SIZE KEYS
     || { echo "FAILED: $1-$2-$3" >&2; failed=1; }
   if grep -q 'qrc:/' "$out/$1-$2-$3.log"; then
     echo "QML warnings in $1-$2-$3" >&2
+    grep -m3 'qrc:/' "$out/$1-$2-$3.log" | cut -c1-300 >&2
     warned=1
   fi
 }
