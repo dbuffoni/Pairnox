@@ -1199,7 +1199,7 @@ mod tests {
         assert_eq!(screen.current(), Row::Option(Field::ConfirmDelete));
         screen.move_cursor(-1);
         assert_eq!(screen.current(), Row::Option(Field::ConfirmDelete), "stays on the first");
-        screen.move_cursor(7);
+        screen.move_cursor(8);
         assert_eq!(screen.current(), Row::Option(Field::ShowHidden), "over the Panels title");
         screen.move_cursor(1000);
         assert_eq!(screen.current(), Row::Command(Command::EditFile));
