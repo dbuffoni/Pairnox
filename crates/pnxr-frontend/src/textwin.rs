@@ -872,7 +872,7 @@ pub struct TextView {
 }
 
 /// Screen cells of a character.
-fn cells(c: char) -> usize {
+pub fn cells(c: char) -> usize {
     crate::input::char_cells(c)
 }
 

@@ -90,6 +90,8 @@ pub enum Overlay {
     Message(MessageDialog),
     /// F3: the file viewer.
     Viewer(Viewer),
+    /// A text file in the text window: View (F3), Edit (F4), New.
+    Text(Box<crate::textwin::TextWindow>),
     /// Ctrl+J: the transfer queue.
     Jobs(JobsView),
     /// Ctrl+,: options and shortcuts.

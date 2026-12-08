@@ -40,6 +40,9 @@ pub struct GeneralSettings {
     pub confirm_delete: bool,
     /// Delete to the recycle bin when the provider has one.
     pub use_trash: bool,
+    /// F4 opens the file in another program instead of the built-in
+    /// editor.
+    pub external_editor: bool,
     /// External editor command for "Edit" (`$EDITOR` when empty).
     pub editor: String,
     /// Editor of the window; empty: `editor` if it suits a window, else the
@@ -58,6 +61,7 @@ impl Default for GeneralSettings {
         GeneralSettings {
             confirm_delete: true,
             use_trash: true,
+            external_editor: false,
             editor: String::new(),
             gui_editor: String::new(),
             terminal_editor: String::new(),

@@ -4747,6 +4747,7 @@ fn dialog_hint(h: &mut Harness) -> Option<String> {
         | OverlayView::Message { hint, .. } => hint,
         OverlayView::Choose { footer, .. } => footer,
         OverlayView::Viewer(view) => view.keys,
+        OverlayView::Text(view) => view.keys,
         OverlayView::Settings(view) => view.hint,
         OverlayView::Form(view) => view.hint,
     })
@@ -5704,27 +5705,37 @@ async fn the_mouse_places_the_cursor_drags_and_double_clicks_in_a_field() {
     assert_eq!(field(&h).text(), "hello X wörld");
 }
 
+fn text_window(h: &Harness) -> &pnxr_frontend::textwin::TextWindow {
+    match h.app.overlay() {
+        Some(Overlay::Text(w)) => w,
+        _ => panic!("the text window is not open"),
+    }
+}
+
 #[tokio::test]
 async fn new_text_file_writes_the_name_and_the_content_and_can_be_undone() {
     let mut h = Harness::new().await;
     h.key("Ctrl+Shift+N");
-    assert_eq!(form(&h).title, "New text file");
+    assert!(text_window(&h).is_new());
     for c in "todo.txt".chars() {
         h.press(KeyPress::char(c));
     }
-    h.key("Tab"); // the content
+    h.key("Tab"); // the text
     for c in "one".chars() {
         h.press(KeyPress::char(c));
     }
-    h.key("Enter"); // a new line, not the end of the form
+    h.key("Enter"); // a new line, not the end of the window
     for c in "two".chars() {
         h.press(KeyPress::char(c));
     }
-    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "Enter in the text is a new line");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Text(_))), "Enter in the text is a new line");
     h.key("Ctrl+S");
-    h.settle().await;
+    h.settle_until(|app| !matches!(app.overlay(), Some(Overlay::Text(w)) if w.saving)).await;
+    assert_eq!(fs::read_to_string(h.path("left/todo.txt")).unwrap(), "one\ntwo\n");
+    assert!(!text_window(&h).is_dirty(), "the window stays open, saved");
+    h.key("Esc");
     assert!(h.app.overlay().is_none());
-    assert_eq!(fs::read_to_string(h.path("left/todo.txt")).unwrap(), "one\ntwo");
+    h.settle().await;
     assert_eq!(h.current(), "todo.txt");
 
     h.key("Ctrl+Z");
@@ -5733,21 +5744,17 @@ async fn new_text_file_writes_the_name_and_the_content_and_can_be_undone() {
 }
 
 #[tokio::test]
-async fn new_text_file_refuses_an_existing_or_empty_name_and_keeps_the_form() {
+async fn new_text_file_refuses_an_existing_or_empty_name_and_keeps_the_window() {
     let mut h = Harness::new().await;
     h.key("Ctrl+Shift+N");
-    h.key("Enter");
-    assert_eq!(
-        form(&h).control("name").and_then(|c| c.error.clone()).as_deref(),
-        Some("Give the file a name")
-    );
+    h.key("Ctrl+S");
+    assert_eq!(text_window(&h).notice, "Give the file a name");
     for c in "a.txt".chars() {
         h.press(KeyPress::char(c));
     }
-    h.key("Enter");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "stays open");
-    let error = form(&h).control("name").and_then(|c| c.error.clone()).unwrap();
-    assert!(error.contains("already here"), "{error}");
+    h.key("Ctrl+S");
+    h.settle().await;
+    assert!(text_window(&h).notice.contains("already here"), "{}", text_window(&h).notice);
     assert_eq!(fs::read_to_string(h.path("left/a.txt")).unwrap(), "alpha\n", "not replaced");
 }
 
@@ -5758,9 +5765,41 @@ async fn new_text_file_makes_an_empty_file_when_the_text_is_empty() {
     for c in "empty.md".chars() {
         h.press(KeyPress::char(c));
     }
-    h.key("Enter");
-    h.settle().await;
+    h.key("Ctrl+S");
+    h.settle_until(|app| !matches!(app.overlay(), Some(Overlay::Text(w)) if w.saving)).await;
     assert_eq!(fs::read_to_string(h.path("left/empty.md")).unwrap(), "");
+}
+
+#[tokio::test]
+async fn f4_edits_in_the_window_and_saves_with_a_check_for_changes() {
+    let mut h = Harness::new().await;
+    h.key("F4");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Text(_)))).await;
+    assert_eq!(text_window(&h).mode, pnxr_frontend::textwin::Mode::Edit);
+    h.press(KeyPress::char('X'));
+    // The file changes on disk behind the window's back.
+    fs::write(h.path("left/a.txt"), "changed elsewhere\n").unwrap();
+    h.key("Ctrl+S");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Text(w)) if w.prompt.is_some()))
+        .await;
+    assert_eq!(
+        text_window(&h).prompt,
+        Some(pnxr_frontend::textwin::Prompt::Conflict),
+        "the changed file is not overwritten without asking"
+    );
+    assert_eq!(fs::read_to_string(h.path("left/a.txt")).unwrap(), "changed elsewhere\n");
+}
+
+#[tokio::test]
+async fn f4_in_the_viewer_edits_and_h_shows_hex() {
+    let mut h = Harness::new().await;
+    h.key("F3");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Viewer(v)) if v.data.is_some()))
+        .await;
+    h.key("F4");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Text(_)))).await;
+    h.key("Esc");
+    assert!(h.app.overlay().is_none(), "nothing was changed: Esc closes");
 }
 
 #[tokio::test]

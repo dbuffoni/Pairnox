@@ -235,6 +235,9 @@ pub struct Viewer {
     pub report: Option<Box<Vec<pnxr_preview::rich::Line>>>,
     /// The synchronization the report is the plan of: Enter runs it.
     pub sync: Option<Box<crate::syncplan::SyncRun>>,
+    /// Keep this a viewer and show the hex dump (a text file whose window
+    /// asked for the dump).
+    pub as_hex: bool,
     /// A PDF: its bytes, page count and the page shown (from 0).
     pub pdf: Option<(Arc<Vec<u8>>, usize, usize)>,
     /// A 3D model and where it is seen from.
@@ -274,6 +277,7 @@ impl Viewer {
             report: None,
             sync: None,
             pdf: None,
+            as_hex: false,
             model: None,
             zoom: Zoom::default(),
             picture_file: None,
@@ -471,6 +475,20 @@ impl Viewer {
 
     /// The name of the current mode: `text`, `hex`, `image`, `document`,
     /// `pdf` or `model`.
+    /// The hex dump is showing.
+    pub fn is_hex(&self) -> bool {
+        self.hex
+    }
+
+    /// A plain text file of this disk, which F4 can edit.
+    pub fn is_text_file(&self) -> bool {
+        self.mode() == "text"
+            && self.diff.is_none()
+            && self.sync.is_none()
+            && self.data.is_some()
+            && self.path.scheme() == "file"
+    }
+
     pub fn mode(&self) -> &'static str {
         if self.hex {
             "hex"

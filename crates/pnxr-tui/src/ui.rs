@@ -92,6 +92,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if let Some(Some(viewer)) = &mut app.quick_view {
         viewer.layout((width / 2).saturating_sub(2));
     }
+    // The text window takes the whole screen: its box, a line for the name
+    // of a new file, and the line at the bottom for questions and news.
+    app.text_view = match &mut app.overlay {
+        Some(Overlay::Text(w)) => {
+            let height = frame.area().height as usize;
+            let rows = height.saturating_sub(3 + usize::from(w.is_new()));
+            Some(w.view(rows, width.saturating_sub(2)))
+        }
+        _ => None,
+    };
     // A line for the transfers, only while there are some.
     let progress = jobs_progress(&app.jobs, app);
     let [panels, transfers, status, keys] = Layout::vertical([
@@ -206,6 +216,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 let log_rows = (dialog.busy || dialog.lines.len() > 10)
                     .then(|| frame.area().height.saturating_sub(6).min(22) as usize);
                 draw_box_fixed(frame, &dialog.title, lines, log_rows);
+            }
+            Overlay::Text(_) => {
+                if let Some(view) = &app.text_view {
+                    draw_text_window(frame, view, frame.area());
+                }
             }
             Overlay::Viewer(viewer) => {
                 let page = draw_viewer(frame, viewer, frame.area());
@@ -1722,6 +1737,86 @@ fn draw_viewer(frame: &mut Frame, viewer: &Viewer, area: Rect) -> usize {
     frame.render_widget(block, area);
     draw_content(frame, viewer, inner, false);
     inner.height as usize
+}
+
+/// Draws the text window (View, Edit, New text file) in `area`.
+fn draw_text_window(frame: &mut Frame, view: &pnxr_frontend::textwin::TextView, area: Rect) {
+    frame.render_widget(Clear, area);
+    let mut title = format!(" {} ", view.title);
+    title.push_str(&format!("{}% ", view.percent));
+    let block = Block::bordered()
+        .title(Line::styled(title, bold()))
+        .title_bottom(Line::styled(format!(" {} ", view.keys), dim()))
+        .title_bottom(Line::styled(format!(" {} ", view.status), dim()).right_aligned());
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let mut top = inner.y;
+    if let Some(name) = &view.name {
+        let style = if view.in_name { highlight() } else { Style::new() };
+        let line = Line::from(vec![
+            Span::styled("Name  ", dim()),
+            Span::styled(format!("{name} "), style),
+        ]);
+        frame.render_widget(Paragraph::new(line), Rect::new(inner.x, inner.y, inner.width, 1));
+        top += 1;
+    }
+    let height = inner.height.saturating_sub(top - inner.y + 1);
+    let body = Rect::new(inner.x, top, inner.width, height);
+    let mut lines: Vec<Line> = Vec::new();
+    for (row, text) in view.lines.iter().enumerate() {
+        let mut spans: Vec<Span> = Vec::new();
+        if let Some(number) = view.numbers.get(row) {
+            spans.push(Span::styled(number.clone(), dim()));
+        }
+        let selection = view.selections.get(row).copied().flatten();
+        let pieces: Vec<(String, Style)> = match view.spans.get(row) {
+            Some(line) if !line.is_empty() => {
+                line.iter().map(|s| (s.text.clone(), rich_style(&s.style))).collect()
+            }
+            _ => vec![(text.clone(), Style::new())],
+        };
+        let mut x = 0usize;
+        for (piece, style) in pieces {
+            for c in piece.chars() {
+                let w = pnxr_frontend::textwin::cells(c).max(1);
+                let selected = selection.is_some_and(|[a, b]| x >= a && x < b);
+                spans.push(Span::styled(
+                    c.to_string(),
+                    if selected { style.add_modifier(Modifier::REVERSED) } else { style },
+                ));
+                x += w;
+            }
+        }
+        lines.push(Line::from(spans));
+    }
+    frame.render_widget(Paragraph::new(lines), body);
+    // The line at the bottom: the question, or the news.
+    let last = Rect::new(inner.x, inner.y + inner.height.saturating_sub(1), inner.width, 1);
+    let (text, style) = if !view.prompt.is_empty() {
+        (view.prompt.clone(), bold())
+    } else if view.notice_error {
+        (view.notice.clone(), Style::new().fg(Color::Red))
+    } else {
+        (view.notice.clone(), dim())
+    };
+    frame.render_widget(Paragraph::new(Line::styled(text, style)), last);
+    if view.prompt.is_empty() {
+        if view.in_name {
+            if let Some(name) = &view.name {
+                let x = inner.x + 6 + name.chars().count() as u16;
+                frame.set_cursor_position(Position::new(
+                    x.min(inner.right().saturating_sub(1)),
+                    inner.y,
+                ));
+            }
+        } else if let Some([row, col]) = view.caret {
+            let x = inner.x + view.gutter as u16 + col as u16;
+            let y = top + row as u16;
+            if y < top + height {
+                frame.set_cursor_position(Position::new(x.min(inner.right().saturating_sub(1)), y));
+            }
+        }
+    }
 }
 
 /// Draws what a viewer shows (text, hex, a document or a picture) in `area`.

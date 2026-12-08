@@ -82,7 +82,7 @@ impl App {
 }
 
 /// Writes `data` to the file `path`, which must not exist.
-async fn write_new_file(
+pub(super) async fn write_new_file(
     registry: &pnxr_vfs::ProviderRegistry,
     path: &VfsPath,
     data: &[u8],

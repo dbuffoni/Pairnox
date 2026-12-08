@@ -455,6 +455,7 @@ impl App {
                 Some(Key::Esc) => None,
                 _ => Some(Overlay::Message(dialog)),
             },
+            Overlay::Text(w) => self.text_key(w, press),
             Overlay::Viewer(mut viewer) => {
                 let page = self.page.max(1);
                 let ipage = page as isize;
@@ -491,6 +492,11 @@ impl App {
                     (Some(Key::End), _) => viewer.scroll_by(isize::MAX, page),
                     (_, Some('n')) if viewer.diff.is_some() => viewer.jump_change(1),
                     (_, Some('p')) if viewer.diff.is_some() => viewer.jump_change(-1),
+                    (Some(Key::F(4)), _) if viewer.is_text_file() => {
+                        let path = viewer.path.clone();
+                        self.edit_in_window(path);
+                        return Some(Overlay::Viewer(viewer));
+                    }
                     (Some(Key::F(4)), _) | (_, Some('h')) => viewer.toggle_hex(),
                     (Some(Key::F(2)), _) | (_, Some('w')) => viewer.wrap = !viewer.wrap,
                     _ => {}

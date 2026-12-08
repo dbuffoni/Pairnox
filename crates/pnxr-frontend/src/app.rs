@@ -59,6 +59,7 @@ mod plugin_store;
 mod plugin_views;
 mod plugins;
 mod pointer;
+mod text_window;
 pub use pointer::{Hit, PaneArea, Target};
 mod properties;
 mod rename_form;
@@ -163,6 +164,23 @@ pub enum AppEvent {
         quick: bool,
         /// Data, "file is longer" and its preview, or an error.
         result: Result<(Arc<Vec<u8>>, bool, crate::preview::Prepared), String>,
+    },
+    /// A file was read to be edited (F4).
+    TextLoaded {
+        /// Which file.
+        path: VfsPath,
+        /// Its bytes, whether it is longer than what was read, and whether
+        /// it may be written; or why it cannot be opened.
+        result: Result<(Vec<u8>, bool, Option<String>), String>,
+    },
+    /// The text window's file was written (or not).
+    TextSaved {
+        /// The file written (the new name of a new file).
+        path: VfsPath,
+        /// What is on disk now, or what went wrong.
+        result: Result<crate::textwin::Fingerprint, text_window::SaveError>,
+        /// A new file was made by this save.
+        created: bool,
     },
     /// A picture for the viewer or quick view was rendered.
     Rendered {
@@ -286,6 +304,8 @@ impl AppEvent {
                 | AppEvent::Show(_)
                 | AppEvent::SearchDone(_)
                 | AppEvent::Loaded { .. }
+                | AppEvent::TextLoaded { .. }
+                | AppEvent::TextSaved { .. }
                 | AppEvent::Rendered { .. }
                 | AppEvent::ScriptDone { .. }
                 | AppEvent::PluginHandlerDone { .. }
@@ -498,6 +518,8 @@ pub struct App {
     pub basket: Vec<VfsPath>,
     /// Text waiting to go to the system clipboard.
     clipboard: Option<String>,
+    /// What the text window shows, made when the screen is described.
+    pub text_view: Option<crate::textwin::TextView>,
     /// The messages the status line showed, oldest first.
     pub(crate) messages: Vec<message_log::LogLine>,
     /// Where the terminal interface writes the folder it ends in.
@@ -891,6 +913,7 @@ impl App {
         let mut app = App {
             basket: Vec::new(),
             clipboard: None,
+            text_view: None,
             messages: Vec::new(),
             cwd_file: None,
             password_declined: HashSet::new(),
@@ -1315,7 +1338,7 @@ impl App {
             Action::Checksum => self.checksum_current(),
             Action::CopyPath => self.ask_copy_path(),
             Action::Export => self.ask_export(),
-            Action::NewFile => self.ask_new_file(),
+            Action::NewFile => self.new_text_window(),
             Action::Link => self.ask_link(),
             Action::BulkRename => self.bulk_rename(),
             Action::OpenTerminal => self.open_terminal(),
@@ -2190,6 +2213,9 @@ impl App {
         let Some(path) = self.workspace.active().current_path() else { return };
         if self.workspace.active().current_entry().is_some_and(|e| e.is_dir()) {
             return;
+        }
+        if !self.context.config.general.external_editor {
+            return self.edit_in_window(path);
         }
         match path.to_local_path().filter(|_| path.scheme() == "file") {
             Some(local) if self.edit_in_terminal(&local) => {}

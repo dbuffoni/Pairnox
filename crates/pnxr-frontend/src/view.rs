@@ -310,6 +310,8 @@ pub enum OverlayView {
     },
     /// F3: the viewer.
     Viewer(ViewerView),
+    /// The text window (F4, New text file).
+    Text(Box<crate::textwin::TextView>),
     /// Ctrl+J: the transfer queue.
     Jobs {
         /// The keys shown under the list.
@@ -551,6 +553,10 @@ impl Screen {
         if let Some(Overlay::Viewer(viewer)) = &mut app.overlay {
             viewer.layout(columns);
         }
+        app.text_view = match &mut app.overlay {
+            Some(Overlay::Text(w)) => Some(w.view(viewer_rows, columns)),
+            _ => None,
+        };
         if let Some(Some(viewer)) = &mut app.quick_view {
             // The quick view is half the window wide.
             viewer.layout(columns / 2);
@@ -1079,6 +1085,10 @@ fn overlay_view(app: &App, viewer_rows: usize) -> Option<OverlayView> {
             logo_url_light: dialog.logo.then(|| crate::about::logo_urls().map(|u| u.1)).flatten(),
         },
         Overlay::Viewer(viewer) => OverlayView::Viewer(viewer_view(viewer, viewer_rows)),
+        Overlay::Text(_) => match &app.text_view {
+            Some(view) => OverlayView::Text(Box::new(view.clone())),
+            None => return None,
+        },
         Overlay::Jobs(view) => OverlayView::Jobs {
             hint: crate::hints::jobs(app.jobs.iter().any(|job| job.state.is_final())),
             rows: app

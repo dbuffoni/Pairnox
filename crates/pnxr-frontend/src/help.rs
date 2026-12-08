@@ -358,3 +358,26 @@ mod tests {
         assert!(choose_help(&ChoosePurpose::LinkKind(vec![]), 2).unwrap().0.contains("Hard"));
     }
 }
+
+/// F1 in the text window: its keys.
+pub fn text_window_lines() -> Vec<String> {
+    lines(&[
+        "Reads and edits a text file; New text file starts with an empty one.",
+        "",
+        "  F4, e           start editing (reading: Up, Down, PgUp, PgDn, Home, End)",
+        "  Ctrl+S          save",
+        "  Esc             leave; with changes it asks: save, discard or cancel",
+        "  Ctrl+Z, Ctrl+Y  undo and redo",
+        "  Ctrl+F          find; F3 and Shift+F3 the next and the previous",
+        "  Ctrl+G          go to a line",
+        "  F2              line numbers on and off",
+        "  Ctrl+C, Ctrl+X  copy and cut the selection; Ctrl+V pastes",
+        "  Tab, Shift+Tab  indent and unindent the lines selected",
+        "  Ctrl+/          comment or uncomment the lines",
+        "  Ctrl+A          select all",
+        "  h               in reading: the hex dump",
+        "",
+        "If the file changed on disk meanwhile, saving asks: overwrite, reload,",
+        "save under another name, or cancel.",
+    ])
+}
