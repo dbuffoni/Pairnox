@@ -51,10 +51,10 @@ for theme in dark light; do
     shot panels $theme $size "Down"
     shot quick-view $theme $size "Down Ctrl+Q"
     shot commands $theme $size "F9"
-    # 0.9.5: the file clipboard commands, and the status after Ctrl+C.
+    # 0.9.5: the file clipboard commands, and the status after Ctrl+C (no shot pastes: a
+    # copy would change the folders the later shots use and block them).
     shot commands-clipboard $theme $size "F9 c l i p"
     shot clipboard-copied $theme $size "Down Ctrl+C"
-    shot clipboard-pasted $theme $size "Down Ctrl+C Tab Ctrl+V"
     shot help $theme $size "F1"
     shot search $theme $size "Ctrl+F2"
     shot multi-rename $theme $size "Down Insert Down Insert Shift+F2"
