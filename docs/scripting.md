@@ -108,7 +108,7 @@ Ctrl+N creates, Ctrl+A creates with the AI, Delete removes (the file goes to
 file is renamed, so shortcuts keep working. The edit form has Code, Metadata
 and Sandbox test tabs; Ctrl+T tests the code like `pnxr test`.
 
-In the terminal UI and the window, **Ctrl+X** (Tools, "Plugins and
+In the terminal UI and the window, **Ctrl+Shift+P** (Tools, "Plugins and
 scripts…") lists the plugin commands, and offers to run the `.rhai`
 file under the cursor (it may change the folder it is in, after a
 confirmation). The first time a plugin runs you are asked to allow what its

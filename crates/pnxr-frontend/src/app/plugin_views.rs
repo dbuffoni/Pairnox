@@ -58,11 +58,55 @@ impl App {
         }
     }
 
+    /// Esc: ends the plugin columns a command switched on, if any show.
+    /// Returns whether it did.
+    pub(super) fn end_column_session(&mut self) -> bool {
+        let index = side_index(self.workspace.active_side());
+        if self.column_session[index].take().is_none() {
+            return false;
+        }
+        self.column_cells[index] = ColumnCells::default();
+        self.set_status("Plugin columns closed");
+        true
+    }
+
+    /// A plugin command ended in `folder`: the columns it switches on (the
+    /// `on_demand` of a column) start there.
+    pub(super) fn columns_switched_on(
+        &mut self,
+        plugin: Option<&std::path::Path>,
+        ran: Option<(String, VfsPath)>,
+    ) {
+        #[cfg(feature = "scripting")]
+        if let (Some(dir), Some((command, folder))) = (plugin, ran) {
+            let (plugins, _) = pnxr_script::plugin::discover(&self.context.paths.plugins_dir());
+            let switches = plugins.iter().any(|p| {
+                p.dir == dir && p.manifest.columns.iter().any(|c| c.on_demand.contains(&command))
+            });
+            if !switches {
+                return;
+            }
+            for side in [SideId::Left, SideId::Right] {
+                if self.workspace.side(side).panel().location() == &folder {
+                    self.column_session[side_index(side)] = Some(folder.clone());
+                }
+            }
+            self.start_plugin_columns(&folder);
+        }
+        #[cfg(not(feature = "scripting"))]
+        let _ = (plugin, ran);
+    }
+
     /// A listing arrived: the folder's plugin columns are computed again.
     pub(super) fn refresh_plugin_columns(&mut self, folder: &VfsPath) {
         for side in [SideId::Left, SideId::Right] {
             if self.workspace.side(side).panel().location() == folder {
                 let index = side_index(side);
+                // Arriving in another folder than the one the columns were
+                // switched on in ends them.
+                if self.column_session[index].as_ref() != Some(folder) {
+                    self.column_session[index] = None;
+                }
                 if self.column_cells[index].folder.as_ref() != Some(folder) {
                     self.column_cells[index] = ColumnCells::default();
                 }
@@ -153,11 +197,17 @@ mod run {
             let paths = self.context.paths.clone();
             let registry = self.context.registry.clone();
             let folder = folder.clone();
+            let session = [SideId::Left, SideId::Right]
+                .into_iter()
+                .any(|s| self.column_session[side_index(s)].as_ref() == Some(&folder));
             self.spawn_task(async move {
                 let mut cells =
                     ColumnCells { folder: Some(folder.clone()), ..ColumnCells::default() };
                 for plugin in granted_plugins(&paths) {
                     for column in &plugin.manifest.columns {
+                        if !column.on_demand.is_empty() && !session {
+                            continue;
+                        }
                         let files: Vec<String> = names
                             .iter()
                             .filter(|n| name_matches(&column.patterns, n))

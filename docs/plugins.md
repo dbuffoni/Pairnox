@@ -41,7 +41,7 @@ answers it); an older version is never installed over a newer one without
 other. Nothing is migrated: install them again and allow them again. Pairnox
 tells you once, at start, if one of them is still installed.
 
-In the terminal UI and the window, **Settings > Plugins…** (or Ctrl+X, then
+In the terminal UI and the window, **Settings > Plugins…** (or Ctrl+Shift+P, then
 "Browse and install plugins…") is the same list: each row has its origin, name,
 catalogue version and a flag (`[installed]` in blue, `[installed, update 1.3.0]`,
 or `requires newer Pairnox`). Type to filter. **Enter** installs or updates the

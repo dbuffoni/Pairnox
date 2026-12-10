@@ -115,6 +115,9 @@ actions! {
     Properties    = "files.properties",     Files, false, "Properties…", "Props", ["Shift+F4", "Ctrl+E"];
     Undo          = "files.undo",           Files, false, "Undo rename, new folder or file, move", "Undo", ["Ctrl+Z"];
     Checksum      = "files.checksum",       Files, false, "Checksum",                 "Checksum", ["Ctrl+F6", "Ctrl+K"];
+    ClipCopy      = "files.clip-copy",      Files, false, "Copy to the file clipboard", "ClipCopy", ["Ctrl+C"];
+    ClipCut       = "files.clip-cut",       Files, false, "Cut to the file clipboard",  "ClipCut", ["Ctrl+X"];
+    Paste         = "files.paste",          Files, false, "Paste here",               "Paste", ["Ctrl+V"];
     CopyPath      = "files.copy-path",      Files, false, "Copy path to clipboard…",  "CopyPath", ["Ctrl+P"];
     Export        = "files.export",         Files, false, "Export listing…",          "Export", [];
     Link          = "files.link",           Files, false, "Create symlink or hard link…", "Link", ["Shift+F7"];
@@ -184,7 +187,7 @@ actions! {
     Git           = "tools.git",            Tools, false, "Git actions…",             "Git", ["Ctrl+F11", "Ctrl+Shift+G"];
     Disks         = "tools.disks",          Tools, false, "Disks and partitions…",    "Disks", ["Ctrl+F8"];
     Jobs          = "tools.jobs",           Tools, true,  "Transfer queue",           "Queue", ["Ctrl+J"];
-    RunScript     = "tools.run-script",     Tools, false, "Plugins and scripts…",     "Plugins", ["Ctrl+F9", "Ctrl+X"];
+    RunScript     = "tools.run-script",     Tools, false, "Plugins and scripts…",     "Plugins", ["Ctrl+F9", "Ctrl+Shift+P"];
     AiScript      = "tools.ai-script",      Tools, false, "Scripts…",                "Scripts", [];
     // App
     Help          = "app.help",             App, true,  "Show main shortcuts",        "Help", ["F1"];
@@ -247,6 +250,15 @@ impl Action {
             }
             Action::Move => {
                 "Moves the selected items (or the one under the cursor) to the other panel's folder, or to the folder you type. Undo (Ctrl+Z) can bring them back."
+            }
+            Action::ClipCopy => {
+                "Puts the selected items (or the one under the cursor) on the file clipboard; Ctrl+V in any folder copies them there. Ctrl+C, Ctrl+X and Ctrl+V are reserved for this and cannot be given to another command."
+            }
+            Action::ClipCut => {
+                "Puts the selected items on the file clipboard; Ctrl+V in any folder moves them there."
+            }
+            Action::Paste => {
+                "Copies (after Ctrl+C) or moves (after Ctrl+X) the items on the file clipboard into the folder of this panel. Runs in the transfer queue."
             }
             Action::Rename => "Renames the item under the cursor.",
             Action::MultiRename => {
@@ -679,6 +691,18 @@ pub fn is_extra_command(id: &str) -> bool {
     EXTRA_PREFIXES.iter().any(|prefix| id.starts_with(prefix))
 }
 
+/// The chords reserved for the file clipboard (and text fields): no other
+/// command may use them.
+pub const RESERVED_CHORDS: [&str; 3] = ["Ctrl+C", "Ctrl+X", "Ctrl+V"];
+
+/// Whether `chord` is one of the [`RESERVED_CHORDS`].
+pub fn is_reserved(chord: &KeyChord) -> bool {
+    RESERVED_CHORDS.iter().any(|t| t.parse::<KeyChord>().is_ok_and(|c| &c == chord))
+}
+
+/// The commands that own the reserved chords.
+const RESERVED_OWNERS: [&str; 3] = ["files.clip-copy", "files.clip-cut", "files.paste"];
+
 /// The shortcut model written by this version: standard shortcuts
 /// in `keys`, one function key per command in `fkeys`, short names in `labels`.
 pub const SHORTCUT_MODEL: u32 = 2;
@@ -940,6 +964,12 @@ impl Keymap {
                                 "{chord} is a function key: it belongs in [fkeys], not in [keys] ({id})"
                             ));
                         }
+                    }
+                    // Ctrl+X, Ctrl+C and Ctrl+V belong to cut, copy and paste.
+                    Ok(chord) if is_reserved(&chord) && !RESERVED_OWNERS.contains(&id.as_str()) => {
+                        warnings.push(format!(
+                            "{chord} is reserved for cut, copy and paste; not set for {id}"
+                        ));
                     }
                     Ok(chord) => entry.shortcuts.push(chord),
                     Err(e) => warnings.push(format!("{e} for {id}")),
@@ -1422,10 +1452,10 @@ mod tests {
     #[test]
     fn shortcuts_and_the_function_key_are_independent() {
         // Copy gets a shortcut: its F5 stays.
-        let (keymap, warnings) = built(&[("files.copy", &["Ctrl+C"])], &[], &[]);
+        let (keymap, warnings) = built(&[("files.copy", &["Ctrl+Shift+C"])], &[], &[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(keymap.fkey_for_id("files.copy"), Some(chord("F5")));
-        assert_eq!(keymap.shortcuts_for_id("files.copy"), [chord("Ctrl+C")]);
+        assert_eq!(keymap.shortcuts_for_id("files.copy"), [chord("Ctrl+Shift+C")]);
         // Copy gets another function key: its shortcuts stay.
         let (keymap, _) = built(&[], &[("files.properties", "Ctrl+F4")], &[]);
         assert_eq!(keymap.fkey_for_id("files.properties"), Some(chord("Ctrl+F4")));
@@ -1526,12 +1556,28 @@ mod tests {
     #[test]
     fn a_function_key_in_the_shortcut_list_is_read_as_the_function_key() {
         // A hand-written settings file of the first model.
-        let (keymap, warnings) = built(&[("files.copy", &["Shift+F5", "Ctrl+C"])], &[], &[]);
+        let (keymap, warnings) = built(&[("files.copy", &["Shift+F5", "Ctrl+Shift+C"])], &[], &[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(keymap.fkey_for_id("files.copy"), Some(chord("Shift+F5")));
-        assert_eq!(keymap.shortcuts_for_id("files.copy"), [chord("Ctrl+C")]);
+        assert_eq!(keymap.shortcuts_for_id("files.copy"), [chord("Ctrl+Shift+C")]);
         // With an [fkeys] entry the list may not hold one.
         let (_, warnings) = built(&[("files.copy", &["F4"])], &[("files.copy", "F5")], &[]);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
+    }
+
+    #[test]
+    fn cut_copy_and_paste_keys_are_reserved() {
+        let (keymap, warnings) = built(&[("files.copy", &["F5", "Ctrl+C"])], &[], &[]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("reserved"), "{warnings:?}");
+        assert_eq!(keymap.action_for(&chord("Ctrl+C")), Some(Action::ClipCopy));
+        assert_eq!(keymap.action_for(&chord("Ctrl+X")), Some(Action::ClipCut));
+        assert_eq!(keymap.action_for(&chord("Ctrl+V")), Some(Action::Paste));
+        assert_eq!(keymap.action_for(&chord("Ctrl+Shift+P")), Some(Action::RunScript));
+        // The owners can be moved to other keys.
+        let (keymap, warnings) = built(&[("files.paste", &["Ctrl+Shift+V"])], &[], &[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(keymap.action_for(&chord("Ctrl+Shift+V")), Some(Action::Paste));
+        assert_eq!(keymap.action_for(&chord("Ctrl+V")), None);
     }
 }

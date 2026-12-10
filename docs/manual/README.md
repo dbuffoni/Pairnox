@@ -625,7 +625,7 @@ and empty files are ignored.
 Finding pictures that are resized or re-saved copies of each other is the
 plugin **image-duplicates** of the official catalogue (pairnox-plugins), not a
 built-in command (it keeps the program light, and the program does not depend
-on it). Install it from the plugin list (Ctrl+X, "Browse and install plugins…",
+on it). Install it from the plugin list (Ctrl+Shift+P, "Browse and install plugins…",
 or `pnxr plugin install image-duplicates`). It adds, under Tools:
 
 - **Find similar pictures** (HEIC photos and RAW files count too: RAW through the JPEG preview they contain; and *Find similar pictures: nearly identical only* / *looser match*, with a stricter or looser threshold) groups the pictures of the folder and below it (or of
@@ -1051,9 +1051,9 @@ See [scripting.md](../scripting.md).
   file there is a command in the **Scripts** category, which can have a
   shortcut too. It runs on the active panel like a script from a panel, with
   no question, since you put it there.
-- **Ctrl+X** in either interface lists the plugin commands, and offers to run
+- **Ctrl+Shift+P** in either interface lists the plugin commands, and offers to run
   the script under the cursor, after a confirmation.
-- **Settings > Plugins…** (also Ctrl+X, "Browse and install plugins…") is the
+- **Settings > Plugins…** (also Ctrl+Shift+P, "Browse and install plugins…") is the
   list of plugins to install. A plugin adds more than a script: several
   commands, panel columns, viewers, a version, a repository to update from and
   its own permissions. Each row shows where it comes from (Official or
@@ -1106,7 +1106,9 @@ See [scripting.md](../scripting.md).
   `pnxr plugin list`); a plugin may have only columns and previewers. Both
   interfaces show the columns before the size (the window leaves out the ones
   that do not fit when a panel is narrow or the font is large) and the
-  viewers.
+  viewers. A column with `"on_demand": ["find"]` is not shown by default: it
+  appears in the folder where the plugin command `find` just ran, and goes
+  away with Esc in the panel or when you leave the folder.
 
 See [docs/scripting.md](../scripting.md) for the API, and the plugins of
 [pairnox-plugins](https://github.com/dbuffoni/pairnox-plugins) for examples.
@@ -1283,6 +1285,7 @@ on the settings screen (Ctrl+,).
 | Shift+F6 | Unpack archive (asks the password of an encrypted one) |
 | Shift+F4, Ctrl+E | Properties, dates and permissions |
 | Ctrl+F6, Ctrl+K | Checksum |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy or cut the selection to the file clipboard, paste it here (reserved keys) |
 | Ctrl+P | Copy path to clipboard |
 | Shift+F7 | Create symlink or hard link |
 | Ctrl+G | Add to basket |
@@ -1335,7 +1338,7 @@ on the settings screen (Ctrl+,).
 | Ctrl+F8 | Disks and partitions |
 | (F9 only) | Compare folders (missing files in light red), Compare folders by content |
 | Ctrl+J | Transfer queue |
-| Ctrl+F9, Ctrl+X | Plugins and scripts |
+| Ctrl+F9, Ctrl+Shift+P | Plugins and scripts |
 | Ctrl+F11, Ctrl+Shift+G | Git actions |
 | (F9 only) | Write a script with AI |
 

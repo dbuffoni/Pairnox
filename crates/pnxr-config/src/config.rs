@@ -773,18 +773,18 @@ mod tests {
     fn settings_of_the_first_shortcut_model_are_migrated_without_losing_a_key() {
         let old = r#"
 [keys]
-"files.copy" = ["Ctrl+C", "F5"]
-"files.move" = ["Ctrl+X"]
+"files.copy" = ["Ctrl+Shift+C", "F5"]
+"files.move" = ["Ctrl+Shift+X"]
 "files.pack" = ["Shift+F5"]
 "plugin.tidy.run" = ["Ctrl+K"]
 "plugin.tidy.go" = ["Ctrl+F10"]
 "#;
         let config = Config::from_toml(old, "test").unwrap();
         assert_eq!(config.shortcut_model, Some(2));
-        assert_eq!(config.keys["files.copy"], ["Ctrl+C"]);
+        assert_eq!(config.keys["files.copy"], ["Ctrl+Shift+C"]);
         assert_eq!(config.fkeys["files.copy"], "F5");
         // The first model replaced every chord: no function key meant none.
-        assert_eq!(config.keys["files.move"], ["Ctrl+X"]);
+        assert_eq!(config.keys["files.move"], ["Ctrl+Shift+X"]);
         assert_eq!(config.fkeys["files.move"], "");
         assert_eq!(config.keys["files.pack"], Vec::<String>::new());
         assert_eq!(config.fkeys["files.pack"], "Shift+F5");
@@ -795,7 +795,7 @@ mod tests {
         let (keymap, warnings) = crate::Keymap::from_config(&config);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(keymap.action_for(&"F5".parse().unwrap()), Some(crate::Action::Copy));
-        assert_eq!(keymap.action_for(&"Ctrl+X".parse().unwrap()), Some(crate::Action::Move));
+        assert_eq!(keymap.action_for(&"Ctrl+Shift+X".parse().unwrap()), Some(crate::Action::Move));
         assert_eq!(keymap.fkey_for_id("files.move"), None);
         // It is written in the new shape and read back unchanged.
         let again = Config::from_toml(&config.to_toml(), "test").unwrap();

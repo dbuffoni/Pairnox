@@ -20,7 +20,7 @@ without any of them.
 
 ## Installing
 
-Open **Settings > Plugins…** (or **Ctrl+X** and "Browse and install
+Open **Settings > Plugins…** (or **Ctrl+Shift+P** and "Browse and install
 plugins…"). The list shows what the repositories offer. Each row has:
 
 - where the plugin comes from: **Official**, or **Unofficial** with the name
@@ -83,7 +83,7 @@ same words before you install.
 
 - **Commands.** A plugin's commands are in the command list (**F9**) as
   `Category/Command`, in the category its manifest names or in **Plugins**.
-  **Ctrl+X** lists only the plugin commands. Each can have a shortcut: press
+  **Ctrl+Shift+P** lists only the plugin commands. Each can have a shortcut: press
   **Ctrl+K** on it in the list. No plugin command has a key until you give it
   one.
 - **Columns.** A plugin can add a column to the panels (for example the pages

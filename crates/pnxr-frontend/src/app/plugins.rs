@@ -1,6 +1,6 @@
-//! Plugin commands and scripts from the panels (Ctrl+X).
+//! Plugin commands and scripts from the panels (Ctrl+Shift+P).
 //!
-//! Ctrl+X lists the commands of the installed plugins, and, when the cursor
+//! Ctrl+Shift+P lists the commands of the installed plugins, and, when the cursor
 //! is on a `.rhai` file, "run this script". A plugin runs with what
 //! its manifest asks for once the user allowed it; a script from a panel
 //! may change only the folder it is in, after a confirmation each time.
@@ -39,7 +39,7 @@ pub(super) type UiHandle = Option<Arc<dyn pnxr_script::Ui>>;
 #[cfg(not(feature = "scripting"))]
 pub(super) type UiHandle = Option<()>;
 
-/// One row of the Ctrl+X list.
+/// One row of the Ctrl+Shift+P list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginChoice {
     /// A command of the plugin in `dir`.
@@ -154,7 +154,7 @@ impl App {
         }
     }
 
-    /// Ctrl+X: choose a plugin command (or the script under the cursor).
+    /// Ctrl+Shift+P: choose a plugin command (or the script under the cursor).
     pub(super) fn choose_plugin_command(&mut self) {
         if !cfg!(feature = "scripting") {
             self.set_error("Plugins and scripts are not part of this build");
@@ -185,7 +185,7 @@ impl App {
         self.overlay = Some(Overlay::Choose(dialog));
     }
 
-    /// A row of the Ctrl+X list was chosen.
+    /// A row of the Ctrl+Shift+P list was chosen.
     pub(super) fn plugin_chosen(&mut self, choice: PluginChoice) {
         let folder = self.workspace.active().location().clone();
         let (title, lines) = match &choice {
@@ -237,6 +237,10 @@ impl App {
             PluginChoice::Command { dir, .. } => Some(dir.clone()),
             _ => None,
         };
+        let ran = match &choice {
+            PluginChoice::Command { command, .. } => Some((command.clone(), panel.clone())),
+            _ => None,
+        };
         #[cfg(feature = "scripting")]
         let who = match &choice {
             PluginChoice::Command { dir, .. } => dir.file_name(),
@@ -264,7 +268,7 @@ impl App {
             )
             .await;
             let lines = printed.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            AppEvent::ScriptDone { title, lines, error: result.err(), plugin }
+            AppEvent::ScriptDone { title, lines, error: result.err(), plugin, ran }
         });
     }
 }

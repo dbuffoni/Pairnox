@@ -190,6 +190,33 @@ async fn copy_asks_for_the_destination_and_queues_a_job() {
 }
 
 #[tokio::test]
+async fn ctrl_c_and_ctrl_v_copy_files_through_the_clipboard() {
+    let mut h = Harness::new().await;
+    h.focus("a.txt");
+    h.key("Ctrl+C");
+    assert!(h.status().contains("on the clipboard"), "{}", h.status());
+    h.key("Tab");
+    h.key("Ctrl+V");
+    h.settle().await;
+    assert_eq!(fs::read_to_string(h.path("right/a.txt")).unwrap(), "alpha\n");
+    assert!(h.path("left/a.txt").exists(), "a copy leaves the original");
+}
+
+#[tokio::test]
+async fn ctrl_x_and_ctrl_v_move_files_once() {
+    let mut h = Harness::new().await;
+    h.focus("a.txt");
+    h.key("Ctrl+X");
+    h.key("Tab");
+    h.key("Ctrl+V");
+    h.settle().await;
+    assert_eq!(fs::read_to_string(h.path("right/a.txt")).unwrap(), "alpha\n");
+    assert!(!h.path("left/a.txt").exists(), "a cut moves the original");
+    h.key("Ctrl+V");
+    assert!(h.status().contains("Nothing to paste"), "{}", h.status());
+}
+
+#[tokio::test]
 async fn move_of_a_selection() {
     let mut h = Harness::new().await;
     h.focus("a.txt");
@@ -760,10 +787,10 @@ async fn a_function_key_is_refused_as_a_shortcut_and_the_function_key_stays() {
     h.key("F9");
     h.type_text("files/copy");
     h.key("Ctrl+K");
-    h.key("Ctrl+C");
+    h.key("Ctrl+Shift+C");
     let keymap = &h.app.context().keymap;
     assert_eq!(keymap.fkey_for_id("files.copy"), Some("F5".parse().unwrap()));
-    assert_eq!(keymap.shortcuts_for_id("files.copy"), ["Ctrl+C".parse().unwrap()]);
+    assert_eq!(keymap.shortcuts_for_id("files.copy"), ["Ctrl+Shift+C".parse().unwrap()]);
     assert!(h.app.context().config.fkeys.is_empty(), "the function key is still the built-in one");
 }
 
@@ -1796,7 +1823,7 @@ async fn the_script_under_the_cursor_runs_after_a_confirmation() {
     h.key("Ctrl+R");
     h.settle().await;
     h.focus("list.rhai");
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("a list") };
     assert_eq!(dialog.items[0], "Run script list.rhai");
     h.key("Enter");
@@ -1840,7 +1867,7 @@ async fn plugin_commands_ask_once_then_run_on_the_selection() {
     fs::write(plugin.join("main.rhai"), main).unwrap();
 
     h.focus("a.txt");
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("a list") };
     assert_eq!(
         dialog.items,
@@ -1856,7 +1883,7 @@ async fn plugin_commands_ask_once_then_run_on_the_selection() {
 
     // Allowed now: the second run asks nothing.
     h.focus("notes.txt");
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     h.key("Enter");
     assert!(h.app.overlay().is_none(), "no second question");
     h.settle().await;
@@ -1905,7 +1932,7 @@ async fn a_plugin_asks_for_dialogs_and_gets_the_answers() {
     .unwrap();
 
     h.focus("a.txt");
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     h.key("Enter");
     h.key("Enter"); // allow
     h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Confirm(_)))).await;
@@ -1960,7 +1987,7 @@ async fn bulk_operations_of_a_plugin_are_jobs_of_the_queue() {
     )
     .unwrap();
     h.focus("a.txt");
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     h.key("Enter");
     h.key("Enter"); // allow
     h.settle().await;
@@ -1979,7 +2006,7 @@ async fn bulk_operations_of_a_plugin_are_jobs_of_the_queue() {
 async fn without_plugins_ctrl_x_offers_the_plugin_list() {
     let mut h = Harness::new().await;
     h.focus("a.txt");
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     let status = h.status();
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else {
         panic!("a list; status: {status}; {:?}", h.app.overlay().is_some())
@@ -1998,7 +2025,7 @@ async fn the_plugin_list_says_it_loads_and_why_it_failed() {
         }];
     })
     .await;
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     h.key("Enter");
     let Some(Overlay::Choose(dialog)) = h.app.overlay() else { panic!("the list") };
     assert_eq!(dialog.items, ["Loading the plugin list…"]);
@@ -4854,8 +4881,8 @@ async fn install_test_pack_and_plugin_dialogs_follow_the_convention() {
         ("install-help", &["F1"]),
         ("install-test", &["F9", "i", "n", "s", "t", "a", "l", "l", "Enter"]),
         ("install-confirm", &["F9", "i", "n", "s", "t", "a", "l", "l", "Enter"]),
-        ("plugins", &["Ctrl+X"]),
-        ("plugin-allow", &["Ctrl+X", "Enter"]),
+        ("plugins", &["Ctrl+Shift+P"]),
+        ("plugin-allow", &["Ctrl+Shift+P", "Enter"]),
         ("pack-format", &["Shift+F5", "Ctrl+O"]),
         ("pack-level", &["Shift+F5", "Ctrl+O", "Enter"]),
         ("pack-password", &["Shift+F5", "Ctrl+O", "Enter", "Enter"]),
@@ -4965,6 +4992,7 @@ async fn plugin_results_are_sorted_marked_and_deleted_after_a_question() {
         lines,
         error: None,
         plugin: Some(h.path("plugin")),
+        ran: None,
     });
     let screen = h.screen();
     assert!(screen.contains("Similar pictures (2 files, sorted by Group ↑)"), "{screen}");
@@ -5520,7 +5548,7 @@ async fn a_plugin_handler_runs_when_the_folder_changes() {
 
     // Allow it by running it once by hand.
     h.focus("a.txt");
-    h.key("Ctrl+X");
+    h.key("Ctrl+Shift+P");
     h.key("Enter");
     h.key("Enter");
     h.settle().await;
