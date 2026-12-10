@@ -103,6 +103,10 @@ impl App {
         {
             return;
         }
+        // In the panels, with no text field open, Ctrl+V pastes files.
+        if self.overlay.is_none() && self.filter_bar().is_none() {
+            return self.perform(Action::Paste);
+        }
         let accepts = match &self.overlay {
             Some(Overlay::Input(_)) => true,
             None => self.filter_bar().is_some(),
@@ -160,6 +164,8 @@ impl App {
         // A key with Ctrl that is a command (Ctrl+Shift+Up opens a new panel)
         // is that command, not a selection.
         let command = chord.ctrl && self.context.keymap.action_for(&chord).is_some();
+        let columns_on =
+            self.column_session[crate::app::side_index(self.workspace.active_side())].is_some();
         let panel = self.workspace.active_mut();
         // Shift+arrows (also with Ctrl) select as the cursor moves.
         if chord.shift && !chord.alt && !command {
@@ -184,6 +190,10 @@ impl App {
             }
             Some(Key::End) => return panel.set_cursor(usize::MAX),
             Some(Key::Esc) if panel.filter_active() => return panel.clear_filter(),
+            Some(Key::Esc) if columns_on => {
+                self.end_column_session();
+                return;
+            }
             // The differences marked by Compare go away with Esc, in both
             // panels; any other selection only in the active one.
             Some(Key::Esc) if self.compare_marks => {

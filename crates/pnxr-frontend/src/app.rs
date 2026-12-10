@@ -273,6 +273,9 @@ pub enum AppEvent {
         /// The plugin's folder, when a plugin command ran: its results'
         /// actions run its commands.
         plugin: Option<std::path::PathBuf>,
+        /// The plugin command that ran and the folder it ran in: the columns
+        /// it switches on appear there.
+        ran: Option<(String, VfsPath)>,
     },
     /// A plugin's event handler ended (it runs without a window).
     PluginHandlerDone {
@@ -565,6 +568,12 @@ pub struct App {
     bar_row: u8,
     /// Git status of what each side shows, with the folder it is for.
     pub git: [Option<(VfsPath, Arc<crate::git::GitStatus>)>; 2],
+    /// The file clipboard: what Ctrl+C or Ctrl+X took, and whether Ctrl+V
+    /// moves it (cut) instead of copying it.
+    file_clipboard: Option<(Vec<VfsPath>, bool)>,
+    /// Per panel side: the folder where the plugin columns that are switched
+    /// on by a command are showing.
+    column_session: [Option<VfsPath>; 2],
     /// The plugin columns of the folder of each panel.
     pub column_cells: [ColumnCells; 2],
     /// The plugins the Plugins dialog lists.
@@ -953,6 +962,8 @@ impl App {
             readouts: crate::speed::Steady::default(),
             git: [None, None],
             folder_text: [None, None],
+            file_clipboard: None,
+            column_session: [None, None],
             column_cells: [ColumnCells::default(), ColumnCells::default()],
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
@@ -1268,6 +1279,21 @@ impl App {
         }
     }
 
+    /// Ctrl+V: copies or moves the clipboard's items into this folder.
+    fn paste_files(&mut self) {
+        let Some((paths, cut)) = self.file_clipboard.clone() else {
+            return self
+                .set_error("Nothing to paste: copy or cut something first (Ctrl+C, Ctrl+X)");
+        };
+        let destination = self.workspace.active().location().clone();
+        if cut {
+            // The items are gone from where they were: paste only once.
+            self.file_clipboard = None;
+        }
+        let kind = if cut { JobKind::Move } else { JobKind::Copy };
+        let _ = self.submit_job(kind, paths, destination);
+    }
+
     /// Runs a key-map action (from a key or the menu).
     pub fn perform(&mut self, action: Action) {
         self.perform_action(action);
@@ -1294,6 +1320,17 @@ impl App {
                 self.ask("Move", &prompt, &other, InputPurpose::MoveTo(targets));
                 self.offer_destinations();
             }
+            Action::ClipCopy | Action::ClipCut if nothing => self.set_error("Nothing to copy"),
+            Action::ClipCopy | Action::ClipCut => {
+                let cut = action == Action::ClipCut;
+                let text = Self::count_text(&targets);
+                self.file_clipboard = Some((targets, cut));
+                self.set_status(format!(
+                    "{} {text} on the clipboard; Ctrl+V pastes",
+                    if cut { "Cut" } else { "Copied" }
+                ));
+            }
+            Action::Paste => self.paste_files(),
             Action::Rename => {
                 let Some(path) = self.workspace.active().current_path() else { return };
                 let name = path.file_name().unwrap_or_default().to_owned();

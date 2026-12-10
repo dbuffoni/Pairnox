@@ -307,6 +307,11 @@ pub struct ColumnSpec {
     /// Width in characters (default 12).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
+    /// Commands of the plugin that switch the column on. Without any, the
+    /// column is always there; with some, it appears in the folder where one
+    /// of them just ran, and goes away with Esc or when the folder is left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_demand: Vec<String>,
 }
 
 /// A viewer a plugin adds for some kinds of files.
@@ -1173,6 +1178,18 @@ mod tests {
             ..plugin
         };
         assert!(relative.permissions(&context).is_err());
+    }
+
+    #[test]
+    fn a_column_can_be_switched_on_by_a_command() {
+        let m = manifest(
+            r#"{"name":"x","version":"1",
+                "columns":[{"id":"a","title":"A","match":["*"],"on_demand":["find"]},
+                           {"id":"b","title":"B","match":["*"]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(m.columns[0].on_demand, ["find"]);
+        assert!(m.columns[1].on_demand.is_empty(), "always shown without it");
     }
 
     #[test]

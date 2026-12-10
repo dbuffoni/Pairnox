@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.5 (in progress)
+
+- **Ctrl+C, Ctrl+X and Ctrl+V are cut, copy and paste, everywhere.** In the panels they work on
+  files: Ctrl+C or Ctrl+X puts the selection (or the item under the cursor) on the file
+  clipboard, Ctrl+V in any folder copies (or, after Ctrl+X, moves) it there through the
+  transfer queue. In text fields they work on text, as before. No other command can have
+  these three keys any more: a key map file that gives one of them to another command gets a
+  warning and the key stays with cut, copy or paste (they can be moved to other keys). The
+  command that used Ctrl+X, **Plugins and scripts**, is now **Ctrl+Shift+P** (Ctrl+F9 as before).
+- **image-duplicates 0.3.0 (needs 0.9.5).** Its columns (Similar, Picture) appear after
+  *Find similar pictures* ran, not in every folder; **Esc** in the panel closes them, and so
+  does leaving the folder. A picture with no twin says `no match` instead of an empty cell.
+  Plugin manifests can mark a column `"on_demand": ["command"]` for this.
+
 ## 0.9.4 (in progress)
 
 - **About shows the version of the release.** The release workflows take the version from the

@@ -1,4 +1,4 @@
-//! The Plugins dialog (Settings > Plugins…, Ctrl+X). Shared by the
+//! The Plugins dialog (Settings > Plugins…, Ctrl+Shift+P). Shared by the
 //! terminal and the window.
 //!
 //! The list shows every plugin of the configured repositories: where it comes

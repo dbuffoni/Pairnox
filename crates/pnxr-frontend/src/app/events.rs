@@ -451,8 +451,11 @@ impl App {
             AppEvent::PluginRepoChecked { repository, result } => {
                 self.plugin_repo_checked(repository, result)
             }
-            AppEvent::ScriptDone { title, lines, error, plugin } => {
+            AppEvent::ScriptDone { title, lines, error, plugin, ran } => {
                 self.reload_panels(None);
+                if error.is_none() {
+                    self.columns_switched_on(plugin.as_deref(), ran);
+                }
                 if error.is_none()
                     && let Some(found) = crate::results::find(&lines)
                 {
