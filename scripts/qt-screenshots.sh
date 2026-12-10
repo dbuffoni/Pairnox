@@ -39,8 +39,8 @@ shot() { # NAME THEME SIZE KEYS
   fi
 }
 # The question to allow the plugin comes once; the pictures below come after it.
-shot plugin-allow dark 1280x800 "Ctrl+X Enter"
-shot plugin-allowed dark 1280x800 "Ctrl+X Enter Enter"
+shot plugin-allow dark 1280x800 "Ctrl+Shift+P Enter"
+shot plugin-allowed dark 1280x800 "Ctrl+Shift+P Enter Enter"
 # A bookmark that is a startup place, for the question when it is removed.
 mkdir -p "$home/cfg-startup"
 printf '[[bookmarks]]\nname = "work"\npath = "%s"\n\n[startup]\nright = "bookmark:work"\n' "$home/left" > "$home/cfg-startup/config.toml"
@@ -51,15 +51,19 @@ for theme in dark light; do
     shot panels $theme $size "Down"
     shot quick-view $theme $size "Down Ctrl+Q"
     shot commands $theme $size "F9"
+    # 0.9.5: the file clipboard commands, and the status after Ctrl+C.
+    shot commands-clipboard $theme $size "F9 c l i p"
+    shot clipboard-copied $theme $size "Down Ctrl+C"
+    shot clipboard-pasted $theme $size "Down Ctrl+C Tab Ctrl+V"
     shot help $theme $size "F1"
     shot search $theme $size "Ctrl+F2"
     shot multi-rename $theme $size "Down Insert Down Insert Shift+F2"
     shot pack $theme $size "Down Shift+F5"
     shot connection $theme $size "Shift+F1 End Enter"
-    shot plugins $theme $size "Ctrl+X End Enter"
+    shot plugins $theme $size "Ctrl+Shift+P End Enter"
     # 0.8.11: the plugins window's repositories (F7) and the official address (F4).
-    shot plugins-repos $theme $size "Ctrl+X End Enter F7"
-    shot plugins-official-address $theme $size "Ctrl+X End Enter F7 F4"
+    shot plugins-repos $theme $size "Ctrl+Shift+P End Enter F7"
+    shot plugins-official-address $theme $size "Ctrl+Shift+P End Enter F7 F4"
     shot scripts-new $theme $size "F9 s c r i p t s Enter Ctrl+N"
     shot select-mask $theme $size "+"
     # 0.9.2: the quick filter is a bar above the list, not a dialog.
@@ -103,12 +107,12 @@ for theme in dark light; do
     cfgdir="$home/cfg-startup"
     shot bookmark-in-use $theme $size "Ctrl+D Delete"
     cfgdir="$home/cfg"
-    # Dialogs a plugin asks for (the first Ctrl+X Enter allows the plugin).
-    shot plugin-confirm $theme $size "Ctrl+X Enter"
-    shot plugin-prompt $theme $size "Ctrl+X Enter Enter"
-    shot plugin-pick $theme $size "Ctrl+X Enter Enter Enter"
-    shot plugin-form $theme $size "Ctrl+X Enter Enter Enter Enter"
-    shot plugin-alert $theme $size "Ctrl+X Enter Enter Enter Enter Enter"
+    # Dialogs a plugin asks for (the first Ctrl+Shift+P Enter allows the plugin).
+    shot plugin-confirm $theme $size "Ctrl+Shift+P Enter"
+    shot plugin-prompt $theme $size "Ctrl+Shift+P Enter Enter"
+    shot plugin-pick $theme $size "Ctrl+Shift+P Enter Enter Enter"
+    shot plugin-form $theme $size "Ctrl+Shift+P Enter Enter Enter Enter"
+    shot plugin-alert $theme $size "Ctrl+Shift+P Enter Enter Enter Enter Enter"
   done
 done
 echo "pictures in $out"

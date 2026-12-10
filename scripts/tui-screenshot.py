@@ -8,7 +8,7 @@ and draws it with Pillow, so the picture shows what the program really draws.
                               [--pnxr target/debug/pnxr] -- LEFT RIGHT
 
 Needs `pip install pyte pillow`. Keys are comma separated names (Enter, Tab,
-Esc, Up, Down, Left, Right, F1..F10, Ctrl+X), `wait:SECONDS`, or plain text prefixed
+Esc, Up, Down, Left, Right, F1..F10, Ctrl+Shift+P), `wait:SECONDS`, or plain text prefixed
 with `text:`.
 Set HOME, PNXR_CONFIG_DIR and PNXR_DATA_DIR yourself to get the same demo every time.
 """

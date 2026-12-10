@@ -105,7 +105,7 @@ fn every_dialog_draws_cleanly() {
         ("Shift+F1", "choose"),
         ("Ctrl+N", "choose"),
         // The Plugins dialog (Settings > Plugins…) is a list.
-        ("Ctrl+X Enter", "choose"),
+        ("Ctrl+Shift+P Enter", "choose"),
         // Advanced pack: format, level, then the password as dots.
         ("Down Shift+F5 Ctrl+O", "form"),
         ("F9 e x p o r t Enter", "form"),

@@ -61,13 +61,13 @@ shot() { # NAME THEME KEYS [LEFT [RIGHT]]
 }
 docs="$home/Documents"; models="$home/Projects/models"; photos="$home/Pictures/2026"
 # tidy-photos is the last plugin before "Browse and install plugins...".
-tidy="Ctrl+X End Up Enter"
-shot plugins-list light "Ctrl+X"
+tidy="Ctrl+Shift+P End Up Enter"
+shot plugins-list light "Ctrl+Shift+P"
 shot plugin-allow-dark dark "$tidy" "$photos" "$left"
 shot plugin-allowed-dark dark "$tidy Enter" "$photos" "$left"
 shot plugin-pick-dark dark "$tidy Enter Enter" "$photos" "$left"
 shot plugin-form-light light "$tidy Enter Enter Enter" "$photos" "$left"
-shot plugins-window light "Ctrl+X End Enter"
+shot plugins-window light "Ctrl+Shift+P End Enter"
 shot connection-sftp light "Shift+F1 End Enter s f t p : / / a n n a @ n a s . l a n / s r v / m e d i a"
 shot copy-light light "Down Insert Down Insert F5"
 shot viewer-markdown light "Down F3" "$home/Projects/notes"
