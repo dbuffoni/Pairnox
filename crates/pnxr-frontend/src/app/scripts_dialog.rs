@@ -690,7 +690,19 @@ impl App {
 /// a script starts with and every function it can call.
 /// The first sentence of a function's summary, short enough for a list row.
 fn short_summary(summary: &str) -> String {
-    let first = summary.split(". ").next().unwrap_or(summary).trim_end_matches('.');
+    // The first sentence: a full stop after a letter or bracket, then a capital.
+    let chars: Vec<char> = summary.chars().collect();
+    let end = (1..chars.len().saturating_sub(2)).find(|&i| {
+        chars[i] == '.'
+            && chars[i + 1] == ' '
+            && chars[i + 2].is_uppercase()
+            && (chars[i - 1].is_alphanumeric() || chars[i - 1] == ')')
+    });
+    let sentence: String = match end {
+        Some(i) => chars[..i].iter().collect(),
+        None => summary.to_owned(),
+    };
+    let first = sentence.trim_end_matches('.');
     if first.chars().count() > 70 {
         let cut: String = first.chars().take(69).collect();
         format!("{}…", cut.trim_end())
