@@ -3934,12 +3934,13 @@ async fn a_connection_is_edited_with_guidance_and_tested_with_a_log() {
     drive_row(&mut h, "backup");
     h.key("F4");
     assert_eq!(form(&h).title, "Edit connection");
-    assert_eq!(field(&h, "address"), "sftp://me@nas.invalid/srv");
+    // The user is in its own field, not in the address.
+    assert_eq!(field(&h, "address"), "sftp://nas.invalid/srv");
     assert_eq!(field(&h, "name"), "backup");
     assert_eq!(field(&h, "user"), "me");
     assert_eq!(field(&h, "login"), "Keep as it is");
     assert!(
-        field(&h, "summary").starts_with("SFTP over SSH · host nas.invalid · user me"),
+        field(&h, "summary").starts_with("SFTP over SSH · host nas.invalid"),
         "{}",
         field(&h, "summary")
     );
@@ -3956,6 +3957,9 @@ async fn a_connection_is_edited_with_guidance_and_tested_with_a_log() {
 
     h.type_text("sftp://me@nas.invalid:2222/data");
     h.key("Tab");
+    // Leaving the address moves the user to its own field.
+    assert_eq!(field(&h, "address"), "sftp://nas.invalid:2222/data");
+    assert_eq!(field(&h, "user"), "me");
     h.type_text("nas backup");
     h.key("Enter");
     let saved = &h.app.context().config.connections;
@@ -4161,7 +4165,7 @@ async fn the_new_connection_form_starts_empty_with_an_example() {
     assert_eq!(form(&h).title, "Connection");
     let screen = h.screen();
     assert!(screen.contains("Address") && screen.contains("Name"), "{screen}");
-    assert!(screen.contains("e.g. sftp://user@host/path"), "{screen}");
+    assert!(screen.contains("sftp://host[:22]/path") && screen.contains("s3://bucket"), "{screen}");
     // No login fields until the address says the server needs one.
     assert!(!screen.contains("Login") && !screen.contains("Password"), "{screen}");
     assert!(form(&h).hint().contains("Ctrl+T: test"));
