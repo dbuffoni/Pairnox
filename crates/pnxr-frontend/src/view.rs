@@ -731,6 +731,8 @@ pub fn commands_view(app: &App, palette: &CommandPalette) -> CommandsView {
                 id: e.id.clone(),
                 mark: if e.is_plugin_command() {
                     crate::commands::PLUGIN_MARK.to_string()
+                } else if e.is_script() {
+                    crate::commands::SCRIPT_MARK.to_string()
                 } else {
                     String::new()
                 },

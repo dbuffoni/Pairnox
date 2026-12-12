@@ -17,6 +17,14 @@ use crate::manager::{self, ManagerRow};
 use crate::masks::AiScript;
 use crate::scripts::{self, Meta, Script};
 
+/// The longest file name, title and description of a script: they are shown in
+/// the Scripts list, and the Scripts window must hold them on a line.
+const NAME_MAX: usize = 24;
+const TITLE_MAX: usize = 28;
+const DESCRIPTION_MAX: usize = 48;
+/// The choice for a script that fits none of the command list's categories.
+const OTHER: &str = "Other (in Scripts)";
+
 /// The tabs of the script form.
 const TABS: [&str; 3] = ["Code", "Metadata", "Sandbox test"];
 const TAB_CODE: usize = 0;
@@ -210,11 +218,13 @@ impl App {
                 4,
             )
             .on_tab(TAB_CODE),
-            Control::text("name", "File name   ", name).on_tab(1),
-            Control::text("title", "Title       ", &meta.title).on_tab(1),
-            Control::text("description", "Description ", &meta.description).on_tab(1),
-            Control::text("category", "Category    ", &meta.category).on_tab(1),
-            Control::text("short", "Button name ", &meta.short).width(8).on_tab(1),
+            Control::text("name", "File name   ", name).max_len(NAME_MAX).on_tab(1),
+            Control::text("title", "Title       ", &meta.title).max_len(TITLE_MAX).on_tab(1),
+            Control::text("description", "Description ", &meta.description)
+                .max_len(DESCRIPTION_MAX)
+                .on_tab(1),
+            Self::category_control(&meta.category).on_tab(1),
+            Control::text("short", "Button name ", &meta.short).width(8).max_len(8).on_tab(1),
             Control::read_only(
                 "note",
                 "",
@@ -232,12 +242,41 @@ impl App {
         let mut form = Form::new(title, "save", controls)
             .with_tabs(&TABS)
             .with_keys(&[FormKey::Ai, FormKey::Test, FormKey::Save])
-            .with_extra(&["Ctrl+L: functions"]);
+            .with_extra(&["Ctrl+L: functions"])
+            .with_tab_keys(TAB_TEST, &[FormKey::Test, FormKey::Save], false)
+            .with_tab_keys(1, &[FormKey::Ai, FormKey::Test, FormKey::Save], false)
+            .with_tab_focus();
         form.focus = 0;
         if let Some(window) = form.code_window("code") {
             window.vocabulary = script_vocabulary();
         }
         form
+    }
+
+    /// The category choice: the built-in categories, or Other.
+    fn category_control(current: &str) -> Control {
+        let mut values: Vec<&str> =
+            pnxr_config::Category::ALL.iter().map(|c| c.title()).collect();
+        values.push(OTHER);
+        let chosen = Self::category_choice(current);
+        let at = values.iter().position(|v| *v == chosen).unwrap_or(values.len() - 1);
+        Control::option("category", "Category    ", &values, at)
+    }
+
+    /// The option that stands for the category `name` written in a script.
+    fn category_choice(name: &str) -> String {
+        pnxr_config::Category::ALL
+            .iter()
+            .map(|c| c.title())
+            .find(|title| title.eq_ignore_ascii_case(name.trim()))
+            .unwrap_or(OTHER)
+            .to_owned()
+    }
+
+    /// What goes into the script's header for a category choice: nothing for
+    /// Other, which the command list puts under Scripts.
+    fn category_of(choice: &str) -> String {
+        if choice == OTHER { String::new() } else { choice.to_owned() }
     }
 
     /// The text the form would save: header from Metadata, then the code.
@@ -246,7 +285,7 @@ impl App {
         let meta = Meta {
             title: form.value("title").trim().to_owned(),
             description: form.value("description").trim().to_owned(),
-            category: form.value("category").trim().to_owned(),
+            category: Self::category_of(&form.value("category")),
             short: form.value("short").trim().to_owned(),
             id,
         };
@@ -573,7 +612,7 @@ impl App {
         );
         form.set_text("title", &meta.title);
         form.set_text("description", &meta.description);
-        form.set_text("category", &meta.category);
+        form.set_option("category", &Self::category_choice(&meta.category));
         form.set_text("short", &meta.short);
         if state.file.is_none() && !answer.name.is_empty() {
             let name = self.free_script_name(&answer.name);

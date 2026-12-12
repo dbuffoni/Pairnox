@@ -282,6 +282,11 @@ impl TextWindow {
         w
     }
 
+    /// How many lines the text has.
+    pub fn line_count(&self) -> usize {
+        self.buffer.lines().len()
+    }
+
     /// The text, lines joined with `\n`.
     pub fn text(&self) -> String {
         self.buffer.lines().join("\n")

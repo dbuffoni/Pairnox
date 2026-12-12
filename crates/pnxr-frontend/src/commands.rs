@@ -21,6 +21,9 @@ pub const ALL: &str = "All";
 /// The symbol in the narrow first column of the command list for the
 /// commands that come from a plugin (a glyph of the embedded icon font).
 pub const PLUGIN_MARK: char = '◈';
+/// The same column for the user's scripts: another symbol, so the two kinds
+/// can be told apart.
+pub const SCRIPT_MARK: char = 'λ';
 
 /// What a command does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,11 @@ impl CommandEntry {
     /// or a script).
     pub fn is_plugin_command(&self) -> bool {
         matches!(&self.target, Target::Plugin(crate::app::PluginChoice::Command { .. }))
+    }
+
+    /// Whether this is one of the user's scripts.
+    pub fn is_script(&self) -> bool {
+        matches!(&self.target, Target::Plugin(crate::app::PluginChoice::UserScript(_)))
     }
 
     /// `Category/Command`, as the list shows it.

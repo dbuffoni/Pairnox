@@ -25,12 +25,14 @@ Rectangle {
     // centers it.
     readonly property real maxWidth: theme.width * 0.9
     property real fixedHeight: 0
+    // The content height at least (a form with tabs: the tallest tab).
+    property real minContent: 0
     // The height the dialog may use: the window without the key bar, so a
     // dialog in a low window does not cover the keys.
     readonly property real room: Math.max(100, theme.height - theme.keyBarSpace)
     width: Math.min(maxWidth, Math.max(theme.width * 0.6, 560))
     height: Math.min(room * 0.9, fixedHeight > 0 ? fixedHeight
-            : header.height + column.implicitHeight + footer.implicitHeight + 44)
+            : header.height + Math.max(column.implicitHeight, minContent) + footer.implicitHeight + 44)
     color: palette.window
     border.color: palette.highlight
     border.width: 2

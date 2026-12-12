@@ -632,6 +632,9 @@ Item {
             id: formBox
             title: dialogs.view.title
             hint: dialogs.view.hint
+            // Every tab has the height of the tallest, so the window keeps its size.
+            minContent: dialogs.view.tab_lines > 0
+                ? (dialogs.view.tab_lines + 1) * dialogs.theme.dialogRowHeight : 0
             // The labels at the start of the rows share one column, so the
             // fields start at the same place.
             FontMetrics { id: labelMetrics; font: formBox.theme.font }
@@ -652,16 +655,21 @@ Item {
                     model: dialogs.view.tabs
                     delegate: Rectangle {
                         readonly property bool chosen: index === dialogs.view.tab
+                        // The tab bar has the focus: the shown tab is filled; otherwise
+                        // it is only outlined.
+                        readonly property bool filled: chosen && !dialogs.view.tab_dim
                         implicitWidth: tabName.implicitWidth + 20
                         implicitHeight: tabName.implicitHeight + 8
                         radius: 3
-                        color: chosen ? palette.highlight : "transparent"
+                        color: filled ? palette.highlight : "transparent"
+                        border.width: chosen ? 2 : 1
                         border.color: chosen ? palette.highlight : dialogs.theme.lineColor
                         Label {
                             id: tabName
                             anchors.centerIn: parent
                             text: modelData
-                            color: chosen ? palette.highlightedText : dialogs.theme.ink
+                            color: filled ? palette.highlightedText : dialogs.theme.ink
+                            font.bold: chosen
                         }
                         MouseArea {
                             anchors.fill: parent
