@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use pnxr_app::AppContext;
+use pnxr_app::backup;
 use pnxr_app::sync::{self, SyncMode};
 use pnxr_config::{ExportBundle, ImportMode};
 
@@ -17,16 +18,42 @@ pub async fn config(mut context: AppContext, args: ConfigArgs) -> CmdResult {
             crate::out!("journal:  {}", context.paths.journal_file().display());
         }
         ConfigAction::Show => crate::out!("{}", context.config.to_toml().trim_end()),
-        ConfigAction::Export { file } => {
-            ExportBundle::new(&context.config).write(Path::new(&file))?;
-            crate::out!("settings exported to {file}");
+        ConfigAction::Export { file, no_scripts, no_plugins, state, secrets } => {
+            if file.ends_with(".toml") {
+                ExportBundle::new(&context.config).write(Path::new(&file))?;
+                crate::out!("settings exported to {file}");
+                return Ok(ExitCode::SUCCESS);
+            }
+            let options = backup::ExportOptions {
+                scripts: !no_scripts,
+                plugins: !no_plugins,
+                machine_state: state,
+                secrets_passphrase: if secrets { Some(passphrase()?) } else { None },
+            };
+            let report = backup::export(
+                &context.paths,
+                &context.config,
+                context.secrets.as_ref(),
+                &options,
+                Path::new(&file),
+            )?;
+            crate::out!("exported to {file}: {}", report.one_line());
         }
         ConfigAction::Import { file, merge } => {
-            let bundle = ExportBundle::read(Path::new(&file))?;
+            let path = Path::new(&file);
+            // Ask for the passphrase only when the file needs one.
+            let mut found = backup::Backup::read(path, None)?;
+            if found.has_secrets()
+                && let Some(passphrase) = passphrase_if_given()?
+            {
+                found = backup::Backup::read(path, Some(&passphrase))?;
+            }
             let mode = if merge { ImportMode::Merge } else { ImportMode::Replace };
-            context.config = bundle.apply(&context.config, mode);
+            let (settings, report) =
+                found.import(&context.paths, context.secrets.as_ref(), &context.config, mode)?;
+            context.config = settings;
             context.save_config()?;
-            crate::out!("settings imported from {file}");
+            crate::out!("imported from {file}: {}", report.one_line());
         }
         ConfigAction::Push { locations, merge } => {
             let mode = if merge { SyncMode::Merge } else { SyncMode::Replace };
@@ -69,4 +96,23 @@ pub fn keys(context: &AppContext) -> CmdResult {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The passphrase of the secrets: PNXR_PASSPHRASE, or the first line of the input.
+fn passphrase_if_given() -> Result<Option<String>, String> {
+    if let Some(value) = std::env::var_os("PNXR_PASSPHRASE") {
+        return Ok(Some(value.to_string_lossy().into_owned()));
+    }
+    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        return Ok(None);
+    }
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).map_err(|e| e.to_string())?;
+    let line = line.trim_end_matches(['\r', '\n']).to_owned();
+    Ok((!line.is_empty()).then_some(line))
+}
+
+fn passphrase() -> Result<String, String> {
+    passphrase_if_given()?
+        .ok_or_else(|| "give the passphrase in PNXR_PASSPHRASE or on the input".to_owned())
 }

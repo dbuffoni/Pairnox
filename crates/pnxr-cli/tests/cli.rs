@@ -289,6 +289,50 @@ fn config_export_and_import_round_trip() {
 }
 
 #[test]
+fn complete_export_round_trips_with_secrets_and_a_passphrase() {
+    let from = Sandbox::new();
+    fs::create_dir_all(from.path("data/scripts")).unwrap();
+    fs::write(from.path("data/scripts/hello.rhai"), "log(\"hi\");").unwrap();
+    fs::create_dir_all(from.path("config")).unwrap();
+    fs::write(from.path("config/anthropic-api-key"), "sk-very-secret").unwrap();
+    // Without --secrets the file holds nothing secret.
+    from.pnxr().args(["config", "export", "plain.zip"]).assert().success();
+    let plain = fs::read(from.path("plain.zip")).unwrap();
+    assert!(!String::from_utf8_lossy(&plain).contains("sk-very-secret"));
+    from.pnxr()
+        .args(["config", "export", "--secrets", "all.zip"])
+        .env("PNXR_PASSPHRASE", "open sesame")
+        .assert()
+        .success();
+    assert!(!String::from_utf8_lossy(&fs::read(from.path("all.zip")).unwrap()).contains("sk-very-secret"));
+    // Secrets need a passphrase to export.
+    from.pnxr().args(["config", "export", "--secrets", "x.zip"]).write_stdin("").assert().failure();
+
+    let to = Sandbox::new();
+    let all = from.arg("all.zip");
+    to.pnxr().args(["config", "import", &all]).env("PNXR_PASSPHRASE", "wrong").assert().failure();
+    assert!(!to.path("data/scripts").exists(), "a wrong passphrase must change nothing");
+    to.pnxr()
+        .args(["config", "import", &all])
+        .env("PNXR_PASSPHRASE", "open sesame")
+        .assert()
+        .success();
+    assert_eq!(read(&to.path("data/scripts/hello.rhai")), "log(\"hi\");");
+    assert_eq!(read(&to.path("config/anthropic-api-key")), "sk-very-secret");
+    // Without the passphrase the rest imports and the secrets are skipped.
+    let again = Sandbox::new();
+    again
+        .pnxr()
+        .args(["config", "import", &all])
+        .write_stdin("")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("skipped"));
+    assert!(again.path("data/scripts/hello.rhai").exists());
+    assert!(!again.path("config/anthropic-api-key").exists());
+}
+
+#[test]
 fn config_path_uses_the_overrides() {
     let sandbox = Sandbox::new();
     sandbox

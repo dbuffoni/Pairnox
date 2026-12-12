@@ -133,6 +133,8 @@ pub enum FormPurpose {
     Export,
     /// Import settings.
     Import,
+    /// Export settings.
+    ExportSettings,
     /// Add or edit a connection.
     Connection(Box<ConnectionState>),
     /// Search below the folder of the active panel.
@@ -298,8 +300,6 @@ pub enum InputPurpose {
         /// The dialog's state.
         state: Box<crate::properties::PropsState>,
     },
-    /// Write the settings to the typed file.
-    ExportSettings,
     /// A typed value for an option of the settings screen, which opens
     /// again afterwards.
     SettingValue {
@@ -357,7 +357,6 @@ impl InputPurpose {
                 | InputPurpose::MoveTo(_)
                 | InputPurpose::GoTo
                 | InputPurpose::PackInto(_)
-                | InputPurpose::ExportSettings
         )
     }
 

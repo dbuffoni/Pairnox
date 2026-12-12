@@ -1725,8 +1725,10 @@ async fn permissions_can_be_changed() {
 async fn settings_export_and_import() {
     let mut h = Harness::new().await;
     h.key("Ctrl+Shift+D");
+    // A name ending in .toml writes the settings only, as before.
     let file = h.path("exported.toml").display().to_string();
     h.app.perform(Action::ExportConfig);
+    assert_eq!(form(&h).title, "Export settings");
     h.type_text(&file);
     h.key("Enter");
     assert!(fs::read_to_string(&file).unwrap().contains("pairnox-settings"));
@@ -1738,8 +1740,50 @@ async fn settings_export_and_import() {
     h.key("Right");
     assert_eq!(field(&h, "mode"), "Merge");
     h.key("Enter");
-    assert_eq!(h.status(), "Settings imported");
+    assert!(h.status().starts_with("Imported: settings"), "{}", h.status());
     assert_eq!(h.app.context().config.bookmarks.len(), 1, "merge does not duplicate");
+}
+
+#[tokio::test]
+async fn the_complete_export_asks_a_passphrase_for_secrets() {
+    let mut h = Harness::new().await;
+    let paths = h.app.context().paths.clone();
+    fs::create_dir_all(paths.scripts_dir()).unwrap();
+    fs::write(paths.scripts_dir().join("one.rhai"), "log(\"1\");").unwrap();
+    fs::create_dir_all(&paths.config_dir).unwrap();
+    fs::write(paths.config_dir.join("anthropic-api-key"), "sk-ui-secret").unwrap();
+    let file = h.path("all.zip").display().to_string();
+
+    h.app.perform(Action::ExportConfig);
+    h.type_text(&file);
+    for _ in 0..4 {
+        h.key("Tab");
+    }
+    h.key("Space"); // Saved logins and API keys
+    h.key("Enter");
+    assert_eq!(form(&h).title, "Export settings", "a passphrase is needed for the secrets");
+    h.key("Tab");
+    h.type_text("open sesame");
+    h.key("Enter");
+    assert!(h.status().starts_with("Exported to"), "{}", h.status());
+    assert!(!String::from_utf8_lossy(&fs::read(&file).unwrap()).contains("sk-ui-secret"));
+
+    // Another profile: a wrong passphrase stops, the right one brings the key.
+    fs::remove_file(paths.config_dir.join("anthropic-api-key")).unwrap();
+    fs::remove_dir_all(paths.scripts_dir()).unwrap();
+    h.app.perform(Action::ImportConfig);
+    h.type_text(&file);
+    h.key("Tab");
+    h.key("Tab");
+    h.type_text("wrong");
+    h.key("Enter");
+    assert_eq!(form(&h).title, "Import settings");
+    assert!(!paths.scripts_dir().exists(), "nothing changes with a wrong passphrase");
+    h.type_text("open sesame");
+    h.key("Enter");
+    assert!(h.status().starts_with("Imported:"), "{}", h.status());
+    assert_eq!(fs::read_to_string(paths.config_dir.join("anthropic-api-key")).unwrap(), "sk-ui-secret");
+    assert!(paths.scripts_dir().join("one.rhai").exists());
 }
 
 #[tokio::test]

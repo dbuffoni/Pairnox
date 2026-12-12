@@ -20,6 +20,10 @@ pnxr-ops.workspace = true
 pnxr-transfer.workspace = true
 pnxr-agent.workspace = true
 async-trait.workspace = true
+zip.workspace = true
+toml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 pnxr-ssh.workspace = true
 pnxr-sftp = { workspace = true, optional = true }
 pnxr-webdav = { workspace = true, optional = true }

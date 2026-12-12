@@ -413,12 +413,31 @@ pub enum ConfigAction {
     Path,
     /// Print the effective settings.
     Show,
-    /// Write all settings to a file.
-    Export { file: String },
-    /// Read settings from an exported file.
+    /// Write the settings, scripts and plugins to one zip file (a file
+    /// ending in .toml gets the settings only, as before).
+    Export {
+        file: String,
+        /// Leave the scripts out.
+        #[arg(long)]
+        no_scripts: bool,
+        /// Leave the installed plugins and their permissions out.
+        #[arg(long)]
+        no_plugins: bool,
+        /// Add the window size, last folders and statistics of this computer.
+        #[arg(long)]
+        state: bool,
+        /// Add saved logins, AI keys and certificates, encrypted with the
+        /// passphrase in PNXR_PASSPHRASE (or the first line of the input).
+        #[arg(long)]
+        secrets: bool,
+    },
+    /// Read an exported file (a zip, or a settings file of an older version).
+    /// Secrets in it need the passphrase in PNXR_PASSPHRASE (or the first line
+    /// of the input); without it they are skipped.
     Import {
         file: String,
-        /// Merge bookmarks, connections and key overrides instead of replacing.
+        /// Merge bookmarks, connections, key overrides, scripts and plugins
+        /// instead of replacing.
         #[arg(long)]
         merge: bool,
     },

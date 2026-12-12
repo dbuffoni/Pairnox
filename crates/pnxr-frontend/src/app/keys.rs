@@ -600,6 +600,9 @@ impl App {
                 }
                 crate::dialogs::FormPurpose::Export => self.export_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Import => self.import_form_key(dialog, press),
+                crate::dialogs::FormPurpose::ExportSettings => {
+                    self.export_settings_form_key(dialog, press)
+                }
                 crate::dialogs::FormPurpose::Connection(state) => {
                     self.connection_form_key(dialog, state, press)
                 }
