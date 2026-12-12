@@ -777,7 +777,10 @@ Item {
                                     // same text laid out by an editor that is never shown.
                                     TextEdit {
                                         id: ghost
-                                        visible: false
+                                        // Laid out only when shown: a hidden editor never
+                                        // updates its cursor rectangle or its positions.
+                                        visible: ctl.wrap
+                                        opacity: 0
                                         enabled: false
                                         x: 4
                                         y: 3
@@ -786,7 +789,12 @@ Item {
                                         font: dialogs.theme.dialogFont
                                         textFormat: TextEdit.PlainText
                                         wrapMode: TextEdit.WrapAnywhere
-                                        cursorPosition: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
+                                        // The cursor in this editor's own units. Set by hand, not bound: a binding
+                                        // ran before the text arrived and clamped the cursor to 0.
+                                        readonly property int want: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
+                                        onWantChanged: cursorPosition = want
+                                        onTextChanged: cursorPosition = want
+                                        Component.onCompleted: cursorPosition = want
                                     }
                                     // The same layout again, shown only to paint the selection
                                     // of a wrapping text (its own cursor is never used).
