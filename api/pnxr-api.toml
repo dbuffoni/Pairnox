@@ -318,6 +318,38 @@ returns = "JobReport"
 since = 2
 
 [[operation]]
+name = "pack"
+summary = "Packs files and folders into one archive file (a job of the queue). Options: format (zip, tar, tar.gz, tar.xz, tar.bz2, tar.zst, 7z), level, password (zip and 7z), conflict."
+access = "write"
+args = [
+  { name = "sources", type = "string[]" },
+  { name = "archive", type = "string" },
+  { name = "options", type = "PackOptions", optional = true },
+]
+returns = "JobReport"
+since = 2
+
+[[operation]]
+name = "unpack"
+summary = "Unpacks an archive into a folder (a job of the queue). Options: password (protected archives), conflict."
+access = "write"
+args = [
+  { name = "archive", type = "string" },
+  { name = "destination", type = "string" },
+  { name = "options", type = "UnpackOptions", optional = true },
+]
+returns = "JobReport"
+since = 2
+
+[[operation]]
+name = "archivePath"
+summary = "The path that points inside an archive file, to use with list, readText, readBytes or stat (the inner path is optional; the archive is looked at, not unpacked). It does not open the archive."
+access = "none"
+args = [{ name = "archive", type = "string" }, { name = "inner", type = "string", optional = true }]
+returns = "string"
+since = 2
+
+[[operation]]
 name = "fetch"
 summary = "Fetches a web address (GET by default) from a host listed in permissions.network; returns the status, headers and text."
 access = "network"

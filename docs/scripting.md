@@ -40,6 +40,24 @@ for entry in list(args[0]) {
 }
 ```
 
+### Archives
+
+Packing and unpacking are jobs of the queue; looking inside an archive is
+reading, so the file functions work on it:
+
+```rhai
+pack(["photos", "notes.txt"], "backup.zip");              // format by the name
+pack(["photos"], "backup.7z", #{ level: 9, password: "secret" });
+unpack("backup.zip", "restored");                         // #{ conflict: "skip" } and password too
+let inside = archive_path("backup.zip");                  // the path of the archive's root
+for e in list(inside) { print(e.name); }                  // the entries, without unpacking
+let text = read_text(archive_path("backup.zip", "notes.txt"));
+```
+
+`pack`, `unpack` and `archive_path` are in the API next to `job`; they need
+the same `write` permission as `copy` (and `read` on the archive for the
+listing).
+
 The operations (the names are the spec's in snake_case, `read_text` for
 `readText`): `print`, `list`, `stat`, `exists`, `read_text`, `read_bytes`,
 `write_text`, `write_bytes`, `mkdir`, `rename`, `remove`, `copy`, `move`,

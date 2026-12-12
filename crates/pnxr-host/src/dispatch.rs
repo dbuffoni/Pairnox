@@ -146,6 +146,20 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
             host.delete(&texts(args, 0, "paths")?, option_flag(args, 1, "trash"))?;
             Ok(Value::Null)
         }
+        "pack" => to_value(&host.pack(
+            &texts(args, 0, "sources")?,
+            &text(args, 1, "archive")?,
+            args.get(2).unwrap_or(&Value::Null),
+        )?),
+        "unpack" => to_value(&host.unpack(
+            &text(args, 0, "archive")?,
+            &text(args, 1, "destination")?,
+            args.get(2).unwrap_or(&Value::Null),
+        )?),
+        "archive_path" => {
+            let inner = if args.len() > 1 { text(args, 1, "inner")? } else { String::new() };
+            Ok(Value::String(host.archive_path(&text(args, 0, "archive")?, &inner)?))
+        }
         "job" => to_value(&host.job(
             &text(args, 0, "kind")?,
             args.get(1).ok_or_else(|| invalid("the job needs its arguments"))?,

@@ -122,6 +122,20 @@ fn cases() -> Vec<Case> {
                job("copy", #{ sources: ["a.txt"], destination: "d", conflict: "skip" });
                job("delete", #{ sources: ["m/d/x.txt"], trash: false });"##,
         ),
+        case(
+            "archives: pack, unpack and the path inside",
+            vec![
+                ("pack", json!([["d"], "p.zip"])),
+                ("pack", json!([["d"], "q.zip", { "level": 1 }])),
+                ("unpack", json!(["p.zip", "m"])),
+                ("unpack", json!(["q.zip", "m", { "conflict": "skip" }])),
+                ("archive_path", json!(["p.zip"])),
+                ("archive_path", json!(["p.zip", "d"])),
+            ],
+            r##"pack(["d"], "p.zip"); pack(["d"], "q.zip", #{ level: 1 });
+               unpack("p.zip", "m"); unpack("q.zip", "m", #{ conflict: "skip" });
+               archive_path("p.zip"); archive_path("p.zip", "d");"##,
+        ),
         failing(
             case(
                 "an unknown kind of job",

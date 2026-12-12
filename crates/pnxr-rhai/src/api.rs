@@ -248,6 +248,28 @@ fn register_files(engine: &mut Engine, host: &Arc<Host>) {
         let args = json_of(Dynamic::from(args))?;
         dynamic(&h.job(kind, &args).map_err(error)?)
     });
+    op!("pack", |h, sources: Array, archive: &str| -> R<Dynamic> {
+        let sources = strings(sources, "the sources")?;
+        dynamic(&h.pack(&sources, archive, &Value::Null).map_err(error)?)
+    });
+    op!("pack", |h, sources: Array, archive: &str, options: Map| -> R<Dynamic> {
+        let sources = strings(sources, "the sources")?;
+        let options = json_of(Dynamic::from(options))?;
+        dynamic(&h.pack(&sources, archive, &options).map_err(error)?)
+    });
+    op!("unpack", |h, archive: &str, destination: &str| -> R<Dynamic> {
+        dynamic(&h.unpack(archive, destination, &Value::Null).map_err(error)?)
+    });
+    op!("unpack", |h, archive: &str, destination: &str, options: Map| -> R<Dynamic> {
+        let options = json_of(Dynamic::from(options))?;
+        dynamic(&h.unpack(archive, destination, &options).map_err(error)?)
+    });
+    op!("archive_path", |h, archive: &str| -> R<String> {
+        h.archive_path(archive, "").map_err(error)
+    });
+    op!("archive_path", |h, archive: &str, inner: &str| -> R<String> {
+        h.archive_path(archive, inner).map_err(error)
+    });
     op!("fetch", |h, url: &str| -> R<Dynamic> {
         dynamic(&h.fetch(url, &Value::Null).map_err(error)?)
     });

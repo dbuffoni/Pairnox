@@ -488,6 +488,38 @@ pub fn join(parts: &[&str]) -> String {
     if out.is_empty() { "/".into() } else { out }
 }
 
+/// The scheme of an archive file's name: `.zip`, `.tar`, `.tgz`,
+/// `.tar.gz`..., `.7z`, `.rar`, `.gz`, `.xz`, `.bz2`, `.zst`.
+fn archive_scheme(archive: &str) -> Result<&'static str, HostError> {
+    let lower = archive.to_ascii_lowercase();
+    let scheme = if lower.ends_with(".zip") {
+        "zip"
+    } else if [".tar", ".tgz", ".tar.gz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.zst"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+    {
+        "tar"
+    } else if lower.ends_with(".7z") {
+        "7z"
+    } else if lower.ends_with(".rar") {
+        "rar"
+    } else if lower.ends_with(".gz") {
+        "gz"
+    } else if lower.ends_with(".xz") {
+        "xz"
+    } else if lower.ends_with(".bz2") {
+        "bz2"
+    } else if lower.ends_with(".zst") {
+        "zst"
+    } else {
+        return Err(HostError::new(
+            "InvalidArgument",
+            format!("{archive:?} is not an archive file name (zip, tar, tgz, 7z, rar, gz, xz, bz2, zst)"),
+        ));
+    };
+    Ok(scheme)
+}
+
 /// The last component of a path (`basename`).
 pub fn basename(path: &str) -> String {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned()
@@ -812,6 +844,52 @@ impl Host {
             Some(message) => Err(HostError::new("Failed", message.clone())),
             None => Ok(()),
         }
+    }
+
+    /// `archivePath`: the path that points inside the archive file `archive`
+    /// (`zip://file:///tmp/a.zip!/docs`), by the file's name. It does not open it.
+    pub fn archive_path(&self, archive: &str, inner: &str) -> Result<String, HostError> {
+        let scheme = archive_scheme(archive)?;
+        let container = resolve(&self.base, archive)?;
+        let inner = inner.trim_start_matches('/');
+        VfsPath::parse(&format!("{scheme}://{container}!/{inner}"))
+            .map(|p| p.to_string())
+            .map_err(|e| HostError::new("InvalidArgument", e.to_string()))
+    }
+
+    /// `pack`: files and folders into one archive; the archive is the
+    /// destination of a `pack` job (`format` is guessed from its name).
+    pub fn pack(
+        &self,
+        sources: &[String],
+        archive: &str,
+        options: &serde_json::Value,
+    ) -> Result<JobReport, HostError> {
+        let mut map = match options {
+            serde_json::Value::Null => serde_json::Map::new(),
+            serde_json::Value::Object(map) => map.clone(),
+            _ => return Err(HostError::new("InvalidArgument", "the options must be a map")),
+        };
+        map.insert("sources".into(), serde_json::json!(sources));
+        map.insert("destination".into(), serde_json::json!(archive));
+        self.job("pack", &serde_json::Value::Object(map))
+    }
+
+    /// `unpack`: an archive into a folder.
+    pub fn unpack(
+        &self,
+        archive: &str,
+        destination: &str,
+        options: &serde_json::Value,
+    ) -> Result<JobReport, HostError> {
+        let mut map = match options {
+            serde_json::Value::Null => serde_json::Map::new(),
+            serde_json::Value::Object(map) => map.clone(),
+            _ => return Err(HostError::new("InvalidArgument", "the options must be a map")),
+        };
+        map.insert("sources".into(), serde_json::json!([archive]));
+        map.insert("destination".into(), serde_json::json!(destination));
+        self.job("unpack", &serde_json::Value::Object(map))
     }
 
     /// `job`: any job of the queue by its kind name (`copy`, `move`,
