@@ -159,6 +159,27 @@ unsafe extern "C" {
     fn pnxr_set_window_icon(data: *const u8, length: u64);
     fn pnxr_use_consistent_style();
     fn pnxr_load_bundled_fonts();
+    fn pnxr_send_mouse(kind: i32, x: i32, y: i32);
+}
+
+/// What a self-test mouse step does at a point of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseStep {
+    /// Left button down.
+    Press = 0,
+    /// Move with the left button down.
+    Move = 1,
+    /// Left button up.
+    Release = 2,
+    /// Second click of a double click (button down, then up).
+    DoubleClick = 3,
+}
+
+/// Sends a real mouse event to the window, as Qt would deliver one from the
+/// system: it goes through the QML mouse areas, unlike the form calls.
+pub fn send_mouse(step: MouseStep, x: i32, y: i32) {
+    // SAFETY: plain integers; the C++ function does nothing without a window.
+    unsafe { pnxr_send_mouse(step as i32, x, y) }
 }
 
 /// Loads the fonts that are part of the program; call after the application

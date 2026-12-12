@@ -83,6 +83,8 @@ pub struct CommanderRust {
     sized: bool,
     /// The last published screen, to skip unchanged updates.
     last: String,
+    /// The self test waits for the window to lay out before a mouse step.
+    waiting: bool,
 }
 
 /// The window's size at start: `--size`, else the one remembered from the
@@ -113,6 +115,7 @@ impl Default for CommanderRust {
             columns: 100,
             sized: false,
             last: String::new(),
+            waiting: false,
         }
     }
 }
@@ -434,7 +437,7 @@ impl qobject::Commander {
             && rust.app.as_ref().is_some_and(|app| {
                 !app.is_busy() || app.pending_conflict().is_some() || app.waits_for_the_user()
             });
-        if !idle {
+        if !idle || rust.waiting {
             return;
         }
         let Some(test) = rust.test.as_mut() else { return };
@@ -444,6 +447,26 @@ impl qobject::Commander {
                 let seq = rust.paste_seq + 1;
                 self.as_mut().set_paste_seq(seq);
                 return self.refresh();
+            }
+            // Mouse steps (window pixels): `Click:x,y`, `Double:x,y`,
+            // `Drag:x1,y1,x2,y2`.
+            if let Some(steps) = mouse_steps(&chord) {
+                // The window lays out what the last key changed only when
+                // it draws a frame: wait for one, so the mouse finds the
+                // controls where the picture shows them.
+                rust.waiting = true;
+                let thread = self.qt_thread();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let _ = thread.queue(move |mut this| {
+                        for (step, x, y) in steps {
+                            crate::ffi::send_mouse(step, x, y);
+                        }
+                        this.as_mut().rust_mut().waiting = false;
+                        this.refresh();
+                    });
+                });
+                return;
             }
             match chord.parse::<pnxr_config::KeyChord>() {
                 Ok(_) => {
@@ -467,6 +490,27 @@ impl qobject::Commander {
         eprintln!("pnxr-gui: {message}");
         ENDED_EARLY.store(true, Ordering::SeqCst);
         self.as_mut().set_running(false);
+    }
+}
+
+/// The mouse events of a self-test step like `Click:120,300`, `Double:120,300`
+/// or `Drag:120,300,260,300`; `None` for anything else.
+fn mouse_steps(text: &str) -> Option<Vec<(crate::ffi::MouseStep, i32, i32)>> {
+    use crate::ffi::MouseStep::{DoubleClick, Move, Press, Release};
+    let (name, numbers) = text.split_once(':')?;
+    let n: Vec<i32> = numbers.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
+    match (name, n.as_slice()) {
+        ("Click", &[x, y]) => Some(vec![(Press, x, y), (Release, x, y)]),
+        ("Double", &[x, y]) => {
+            Some(vec![(Press, x, y), (Release, x, y), (DoubleClick, x, y)])
+        }
+        ("Drag", &[x1, y1, x2, y2]) => Some(vec![
+            (Press, x1, y1),
+            (Move, (x1 + x2) / 2, (y1 + y2) / 2),
+            (Move, x2, y2),
+            (Release, x2, y2),
+        ]),
+        _ => None,
     }
 }
 

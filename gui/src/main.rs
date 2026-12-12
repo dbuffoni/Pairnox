@@ -11,7 +11,8 @@ const USAGE: &str = "usage: pnxr-gui [LEFT] [RIGHT]\n\n\
     such as sftp://host/path); the current folder when left out.\n\n\
     For tests: --self-test [--keys=\"F1 Esc\"] [--screenshot=FILE.png] presses\n\
     the keys once the listings are loaded, prints the screen as JSON, saves\n\
-    a picture of the window and quits.";
+    a picture of the window and quits. A key can also be a mouse step in\n\
+    window pixels: Click:x,y  Double:x,y  Drag:x1,y1,x2,y2.";
 
 fn main() {
     let mut startup = pnxr_gui::Startup::default();

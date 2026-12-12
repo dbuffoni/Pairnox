@@ -9,6 +9,8 @@
 #include <QtGui/QFontDatabase>
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QWindow>
 
 extern "C" void pnxr_set_window_icon(const unsigned char *data, unsigned long long length)
 {
@@ -67,4 +69,35 @@ extern "C" void pnxr_load_bundled_fonts()
 {
     QFontDatabase::addApplicationFont(QStringLiteral(":/pnxr-fonts/JetBrainsMonoNerdFontMono-Regular.ttf"));
     QFontDatabase::addApplicationFont(QStringLiteral(":/pnxr-fonts/JetBrainsMonoNerdFontMono-Bold.ttf"));
+}
+
+// Self test: a mouse event for the first window, through the same path as a
+// real one (kind: 0 press, 1 move with the button down, 2 release, 3 double click).
+extern "C" void pnxr_send_mouse(int kind, int x, int y)
+{
+    const auto windows = QGuiApplication::topLevelWindows();
+    if (windows.isEmpty())
+        return;
+    QWindow *window = windows.first();
+    const QPointF local(x, y);
+    const QPointF global = window->mapToGlobal(local.toPoint());
+    auto send = [&](QEvent::Type type, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, local, local, global, Qt::LeftButton, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &event);
+    };
+    switch (kind) {
+    case 0:
+        send(QEvent::MouseButtonPress, Qt::LeftButton);
+        break;
+    case 1:
+        send(QEvent::MouseMove, Qt::LeftButton);
+        break;
+    case 2:
+        send(QEvent::MouseButtonRelease, Qt::NoButton);
+        break;
+    default:
+        send(QEvent::MouseButtonDblClick, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, Qt::NoButton);
+        break;
+    }
 }

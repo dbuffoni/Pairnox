@@ -678,18 +678,24 @@ Item {
                     }
                 }
             }
+            // The rows and their controls are counted, not listed: every change of
+            // the screen brings new objects, and a model of objects would
+            // make the Repeater build every control again, in the middle of
+            // a mouse press (so dragging over a text found nothing under it).
             Repeater {
-                model: dialogs.view.rows
+                model: dialogs.view.rows.length
                 delegate: ColumnLayout {
+                    id: rowItem
+                    readonly property var cells: dialogs.view.rows[index] || []
                     Layout.fillWidth: true
                     spacing: 2
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 16
                         Repeater {
-                            model: modelData
+                            model: rowItem.cells.length
                             delegate: RowLayout {
-                                readonly property var ctl: modelData
+                                readonly property var ctl: rowItem.cells[index] || ({})
                                 readonly property bool stretchy: ctl.width === 0 && (ctl.kind === "text"
                                     || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly"
                                     || ctl.kind === "code")
@@ -905,9 +911,9 @@ Item {
                     // Rows of a list (a preview): the one under the cursor
                     // marked, dim rows unchanged or left out, red ones wrong.
                     Repeater {
-                        model: modelData
+                        model: rowItem.cells.length
                         delegate: ColumnLayout {
-                            readonly property var ctl: modelData
+                            readonly property var ctl: rowItem.cells[index] || ({})
                             visible: ctl.kind === "list"
                             Layout.fillWidth: true
                             spacing: 0
@@ -917,11 +923,12 @@ Item {
                                 color: dialogs.theme.dim
                             }
                             Repeater {
-                                model: ctl.lines
+                                model: ctl.kind === "list" ? ctl.lines.length : 0
                                 delegate: Rectangle {
+                                    readonly property var line: ctl.lines[index] || ({})
                                     Layout.fillWidth: true
                                     implicitHeight: lineText.implicitHeight + 2
-                                    color: modelData.selected ? palette.highlight : "transparent"
+                                    color: line.selected ? palette.highlight : "transparent"
                                     MouseArea {
                                         anchors.fill: parent
                                         onClicked: dialogs.theme.app.form_row(ctl.id, ctl.more_above + index, false)
@@ -930,14 +937,14 @@ Item {
                                     Text {
                                         id: lineText
                                         x: 4
-                                        text: modelData.text
+                                        text: line.text
                                         font: dialogs.theme.fixedFont
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         width: parent.width - 8
-                                        color: modelData.selected ? palette.highlightedText
-                                               : modelData.tone === "dim" ? dialogs.theme.dim
-                                               : modelData.tone === "bad" ? "#d04040" : palette.text
+                                        color: line.selected ? palette.highlightedText
+                                               : line.tone === "dim" ? dialogs.theme.dim
+                                               : line.tone === "bad" ? "#d04040" : palette.text
                                     }
                                 }
                             }
@@ -949,10 +956,11 @@ Item {
                         }
                     }
                     Repeater {
-                        model: modelData
+                        model: rowItem.cells.length
                         delegate: Label {
-                            visible: modelData.error !== ""
-                            text: "! " + modelData.error
+                            readonly property var cell: rowItem.cells[index] || ({})
+                            visible: (cell.error || "") !== ""
+                            text: "! " + (cell.error || "")
                             color: "#d04040"
                         }
                     }

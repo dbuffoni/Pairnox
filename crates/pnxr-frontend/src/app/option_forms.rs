@@ -92,7 +92,7 @@ impl App {
     pub(super) fn ask_export_settings(&mut self) {
         let form = Form::new(
             "Export settings",
-            "export-settings",
+            "export",
             vec![
                 Control::text("file", "File", &home_file("pairnox-settings.zip")),
                 Control::check("scripts", "Scripts", true),
@@ -103,7 +103,7 @@ impl App {
                 Control::read_only(
                     "hint",
                     "",
-                    "Settings are always in. Secrets need a passphrase; a name ending in .toml writes settings only",
+                    "Secrets need a passphrase.  A name ending in .toml: settings only",
                 ),
             ],
         );

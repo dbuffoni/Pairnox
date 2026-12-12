@@ -272,7 +272,9 @@ fn settings_with_a_key_file_still_load_and_f4_edits_the_address() {
     let controls: Vec<&serde_json::Value> =
         overlay["rows"].as_array().unwrap().iter().flat_map(|r| r.as_array().unwrap()).collect();
     let text = |id: &str| controls.iter().find(|c| c["id"] == id).map(|c| c["text"].clone());
-    assert_eq!(text("address").unwrap(), "sftp://me@nas.invalid/srv", "{overlay}");
+    // The user has its own field: the address does not carry it.
+    assert_eq!(text("address").unwrap(), "sftp://nas.invalid/srv", "{overlay}");
+    assert_eq!(text("user").unwrap(), "me", "{overlay}");
     assert!(text("summary").unwrap().as_str().unwrap().starts_with("SFTP over SSH"), "{overlay}");
 }
 
@@ -372,4 +374,38 @@ fn dialogs_draw_cleanly_in_a_small_window_with_a_large_font() {
         assert_no_qml_warnings(&run);
         assert_eq!(run.screen["overlay"]["kind"], kind, "{keys}: {}", run.screen["overlay"]);
     }
+}
+
+/// The real mouse, sent to the window as Qt would deliver it: a click puts the
+/// cursor in the text of a form, and dragging over it selects. (Both once
+/// failed in the box of the script AI, because every key press made the form
+/// build its controls again, in the middle of a press.)
+#[test]
+fn the_mouse_moves_the_cursor_and_selects_in_a_form_text_box() {
+    let home = home();
+    std::fs::create_dir(home.path().join("config")).unwrap();
+    std::fs::write(home.path().join("config/anthropic-api-key"), "sk-ant-demo\n").unwrap();
+    let open = "F9 s c r i p t s Enter Ctrl+N Ctrl+A h e l l o w o r l d";
+    let request = |run: &Run| {
+        let rows = run.screen["overlay"]["rows"].as_array().expect("a form").clone();
+        rows.iter()
+            .flat_map(|row| row.as_array().unwrap().clone())
+            .find(|c| c["id"] == "request")
+            .expect("the request box")
+    };
+    let size = ["--size=1280x800"];
+
+    let typed = run_with(home.path(), open, None, &size);
+    assert_no_qml_warnings(&typed);
+    assert_eq!(request(&typed)["cursor"], 10, "{}", request(&typed));
+
+    // The box is at x 272..1008, y 367..441 in this window; a character is about 9.6 pixels.
+    let clicked = run_with(home.path(), &format!("{open} Click:316,379"), None, &size);
+    assert_eq!(request(&clicked)["cursor"], 5, "{}", request(&clicked));
+    assert_eq!(request(&clicked)["selection"], serde_json::json!([0, 0]));
+
+    let dragged = run_with(home.path(), &format!("{open} Drag:280,379,340,379"), None, &size);
+    let selection = request(&dragged)["selection"].clone();
+    let (from, to) = (selection[0].as_u64().unwrap(), selection[1].as_u64().unwrap());
+    assert!(to > from + 3, "the drag selected {selection}");
 }
