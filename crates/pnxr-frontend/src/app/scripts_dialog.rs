@@ -316,6 +316,8 @@ impl App {
         }
         if press.chord.ctrl
             && press.chord.key == Key::Char('l')
+            && dialog.form.tab == TAB_CODE
+            && !dialog.form.tab_focus
             && dialog.form.code_window("code").is_some()
         {
             let form = FormDialog { purpose: FormPurpose::Script(state), ..dialog };
@@ -365,20 +367,26 @@ impl App {
         cursor: usize,
     ) -> Option<Overlay> {
         let lower = query.to_lowercase();
-        let words: Vec<(String, String)> = script_vocabulary()
+        let words: Vec<(String, String)> = function_docs()
             .into_iter()
+            .map(|d| (d.name, short_summary(&d.summary)))
             .filter(|(name, what)| {
                 lower.is_empty()
                     || name.to_lowercase().contains(&lower)
                     || what.to_lowercase().contains(&lower)
             })
             .collect();
+        // What starts with what is typed comes first.
+        let mut words = words;
+        if !lower.is_empty() {
+            words.sort_by_key(|(name, _)| !name.to_lowercase().starts_with(&lower));
+        }
         let mut items: Vec<String> =
-            words.iter().map(|(name, what)| format!("{name:<22} {what}")).collect();
+            words.iter().map(|(name, what)| format!("{name:<16} {what}")).collect();
         if items.is_empty() {
             items.push("No function matches.".into());
         }
-        let footer = hints::manager("insert", &["Backspace: erase"]);
+        let footer = hints::manager("insert", &["→: details", "Backspace: erase"]);
         let footer = if query.is_empty() {
             footer
         } else {
@@ -386,6 +394,7 @@ impl App {
         };
         let mut dialog = ChooseDialog::new(
             "Functions a script can call",
+
             items,
             ChoosePurpose::ScriptFunctions { form: Box::new(form), words },
         );
@@ -401,10 +410,24 @@ impl App {
         dialog: &mut ChooseDialog,
         press: &KeyPress,
     ) -> Option<bool> {
-        let ChoosePurpose::ScriptFunctions { form, .. } = &dialog.purpose else { return None };
+        let ChoosePurpose::ScriptFunctions { form, words } = &dialog.purpose else { return None };
         let mut query = dialog.query.clone().unwrap_or_default();
         let ctrl = press.chord.ctrl && !press.chord.alt;
         match (press.plain(), press.text) {
+            // Right goes into the function: what it does, what it needs, an example.
+            (Some(Key::Right), _) => {
+                let Some((name, _)) = words.get(dialog.cursor) else { return Some(true) };
+                let Some(doc) = function_docs().into_iter().find(|d| &d.name == name) else {
+                    return Some(true);
+                };
+                let mut back = dialog.clone();
+                back.cursor = dialog.cursor;
+                let mut details = MessageDialog::help(&doc.name, function_detail_lines(&doc));
+                details.then_choose = Some(Box::new(back));
+                details.back = true;
+                self.overlay = Some(Overlay::Message(details));
+                return Some(false);
+            }
             (Some(Key::Backspace), _) => {
                 query.pop();
             }
@@ -665,6 +688,60 @@ impl App {
 
 /// The words the script editor offers: the language's keywords, the names
 /// a script starts with and every function it can call.
+/// The first sentence of a function's summary, short enough for a list row.
+fn short_summary(summary: &str) -> String {
+    let first = summary.split(". ").next().unwrap_or(summary).trim_end_matches('.');
+    if first.chars().count() > 70 {
+        let cut: String = first.chars().take(69).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        first.to_owned()
+    }
+}
+
+/// One function of the catalogue (what the editor's function list shows).
+struct FunctionDoc {
+    name: String,
+    summary: String,
+    signature: String,
+    needs: String,
+    example: String,
+}
+
+/// The lines of the details of a function: what it does, how to call it,
+/// what it needs and an example.
+fn function_detail_lines(doc: &FunctionDoc) -> Vec<String> {
+    let mut lines = vec![doc.summary.clone(), String::new()];
+    lines.push(format!("  Call      {}", doc.signature));
+    lines.push(format!("  Needs     {}", doc.needs));
+    lines.push(String::new());
+    lines.push("Example".to_owned());
+    lines.extend(doc.example.lines().map(|l| format!("  {l}")));
+    lines.push(String::new());
+    lines.push("Enter or Esc: back to the list (there Enter writes the name into the code).".to_owned());
+    lines
+}
+
+/// The catalogue of what a script can call.
+#[cfg(feature = "scripting")]
+fn function_docs() -> Vec<FunctionDoc> {
+    pnxr_script::functions::functions()
+        .into_iter()
+        .map(|d| FunctionDoc {
+            name: d.name,
+            summary: d.summary,
+            signature: d.signature,
+            needs: d.needs,
+            example: d.example,
+        })
+        .collect()
+}
+
+#[cfg(not(feature = "scripting"))]
+fn function_docs() -> Vec<FunctionDoc> {
+    Vec::new()
+}
+
 fn script_vocabulary() -> Vec<(String, String)> {
     let mut words: Vec<(String, String)> = [
         "let", "const", "fn", "if", "else", "switch", "for", "in", "while", "loop", "break",

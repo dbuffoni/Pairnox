@@ -8,6 +8,7 @@
 
 pub mod apis;
 pub mod catalog;
+pub mod functions;
 pub mod plugin;
 pub mod release;
 pub mod source;

@@ -5397,6 +5397,7 @@ async fn the_script_form_edits_code_and_shows_what_is_wrong() {
     h.key("Ctrl+N");
     let screen = h.screen();
     assert!(screen.contains(" 1 "), "line numbers: {screen}");
+    h.key("Down"); // from the tab bar into the code
     h.key("Ctrl+End");
     h.key("Enter");
     h.type_text("let x = ;");
@@ -5415,6 +5416,7 @@ async fn the_script_editor_offers_words_while_typing() {
     let mut h = Harness::new().await;
     h.app.perform(Action::AiScript);
     h.key("Ctrl+N");
+    h.key("Down");
     h.key("Ctrl+End");
     h.key("Enter");
     h.type_text("sel");
@@ -5438,6 +5440,7 @@ async fn the_script_editor_has_a_catalogue_of_functions() {
     let mut h = Harness::new().await;
     h.app.perform(Action::AiScript);
     h.key("Ctrl+N");
+    h.key("Down");
     h.key("Ctrl+End");
     h.key("Enter");
     h.key("Ctrl+L");
@@ -5449,6 +5452,24 @@ async fn the_script_editor_has_a_catalogue_of_functions() {
     h.key("Ctrl+L");
     h.key("Esc");
     assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "Esc goes back to the code");
+
+    // The list says what each function does (no signature); Right goes into one.
+    h.key("Ctrl+L");
+    let screen = h.screen();
+    assert!(screen.contains("archive_path") || screen.contains("alert"), "{screen}");
+    assert!(!screen.contains("-> JobReport"), "no raw signature in the list: {screen}");
+    h.type_text("unpack");
+    h.key("Right");
+    let details = h.screen();
+    assert!(details.contains("Example") && details.contains("unpack(\"backup.zip\""), "{details}");
+    assert!(details.contains("Needs") && details.contains("write"), "{details}");
+    save_screen("functions-details", &details);
+    // Esc goes back to the list, Enter there writes the name.
+    h.key("Esc");
+    assert!(h.screen().contains("Functions a script can call"), "{}", h.screen());
+    h.key("Enter");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("back in the form") };
+    assert!(form.form.value("code").ends_with("unpack"), "{}", form.form.value("code"));
 }
 
 /// The Scripts dialog: a script is created on a form, found in the
@@ -5469,6 +5490,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     assert_eq!(form.form.tabs, ["Code", "Metadata", "Sandbox test"]);
     save_screen("scripts-form-code", &h.screen());
     h.key("Ctrl+PageDown");
+    h.key("Down"); // from the tab bar into the first field
     h.type_text("sort-photos.rhai");
     h.key("Tab");
     h.type_text("Sort photos");
@@ -5479,7 +5501,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     save_screen("scripts-form-test", &h.screen());
     assert!(!dir.join("sort-photos.rhai").exists(), "nothing is written before Save");
     h.key("Ctrl+S");
-    assert!(h.status().contains("Saved as command \"Sort photos\""), "{}", h.status());
+    assert!(h.status().contains("Saved as command \"Sort photos\""), "{}\n{}", h.status(), h.screen());
     let text = fs::read_to_string(dir.join("sort-photos.rhai")).unwrap();
     assert!(text.starts_with("// title: Sort photos\n// description: Moves photos"), "{text}");
 
@@ -5494,6 +5516,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     save_screen("scripts-list", &h.screen());
     h.key("F4");
     h.key("Ctrl+PageDown");
+    h.key("Down"); // from the tab bar into the first field
     h.type_text("photos-by-year.rhai");
     h.key("Ctrl+S");
     assert!(dir.join("photos-by-year.rhai").exists() && !dir.join("sort-photos.rhai").exists());
@@ -5506,6 +5529,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     // A bad name is refused where it is typed.
     h.key("F4");
     h.key("Ctrl+PageDown");
+    h.key("Down"); // from the tab bar into the first field
     h.type_text("Bad Name.rhai");
     h.key("Ctrl+S");
     let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still the form") };

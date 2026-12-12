@@ -474,6 +474,10 @@ impl App {
                     .then
                     .map(Overlay::Input)
                     .or(dialog.then_choose.map(|list| Overlay::Choose(*list))),
+                // A help or details window opened from a list: back to the list.
+                Some(Key::Esc | Key::Left) if dialog.back && dialog.then_choose.is_some() => {
+                    dialog.then_choose.map(|list| Overlay::Choose(*list))
+                }
                 Some(Key::Esc) => None,
                 _ => Some(Overlay::Message(dialog)),
             },

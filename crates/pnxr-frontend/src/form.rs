@@ -780,6 +780,11 @@ impl Form {
                 }
                 Some(Key::Esc) => FormEvent::Cancel,
                 Some(Key::F(1)) => FormEvent::Help,
+                // Typing goes into the tab: the focus leaves the bar and the key counts.
+                _ if press.text.is_some() && !chord.ctrl && !chord.alt => {
+                    self.tab_focus = false;
+                    return self.key(press);
+                }
                 _ => FormEvent::None,
             };
         }
