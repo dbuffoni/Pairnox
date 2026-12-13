@@ -102,13 +102,28 @@ impl RcloneFactory {
 
     /// The remotes rclone knows.
     async fn remotes(&self) -> Result<Vec<String>> {
-        let run = Command::new(&self.program)
-            .arg("listremotes")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .output();
+        let run = async {
+            // A program that was written a moment ago can be "busy" for a
+            // moment (a parallel start still holds its file): try again.
+            let mut tries = 0;
+            loop {
+                let result = Command::new(&self.program)
+                    .arg("listremotes")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .kill_on_drop(true)
+                    .output()
+                    .await;
+                match result {
+                    Err(e) if is_busy(&e) && tries < 20 => {
+                        tries += 1;
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                    other => break other,
+                }
+            }
+        };
         let output = match tokio::time::timeout(LIST_TIMEOUT, run).await {
             Err(_) => return Err(VfsError::Other("rclone listremotes did not answer".into())),
             Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => return Err(self.not_found()),
@@ -157,7 +172,17 @@ impl RcloneFactory {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = command.spawn().map_err(|e| {
+        let mut tries = 0;
+        let spawned = loop {
+            match command.spawn() {
+                Err(e) if is_busy(&e) && tries < 20 => {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                other => break other,
+            }
+        };
+        let mut child = spawned.map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 self.not_found()
             } else {
@@ -193,6 +218,11 @@ impl RcloneFactory {
         drop(stderr);
         Ok((Server { child }, format!("http://{addr}"), login))
     }
+}
+
+/// "Text file busy": the program file is still open for writing somewhere.
+fn is_busy(error: &std::io::Error) -> bool {
+    error.raw_os_error() == Some(26)
 }
 
 /// What a finished (or killed) process left on its error output, at most.
