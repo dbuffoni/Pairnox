@@ -11,6 +11,8 @@
 #include <QtGui/QPixmap>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QWindow>
+#include <QtCore/QMetaObject>
+#include <QtCore/QVariant>
 
 extern "C" void pnxr_set_window_icon(const unsigned char *data, unsigned long long length)
 {
@@ -69,6 +71,25 @@ extern "C" void pnxr_load_bundled_fonts()
 {
     QFontDatabase::addApplicationFont(QStringLiteral(":/pnxr-fonts/JetBrainsMonoNerdFontMono-Regular.ttf"));
     QFontDatabase::addApplicationFont(QStringLiteral(":/pnxr-fonts/JetBrainsMonoNerdFontMono-Bold.ttf"));
+}
+
+// Self test: where a point of the named QML item is, in window pixels
+// (the window has a function `pointOf` for it); false when it is not there.
+extern "C" bool pnxr_item_point(const char *name, int dx, int dy, int *x, int *y)
+{
+    const auto windows = QGuiApplication::topLevelWindows();
+    if (windows.isEmpty())
+        return false;
+    QVariant result;
+    const bool called = QMetaObject::invokeMethod(
+        windows.first(), "pointOf", Q_RETURN_ARG(QVariant, result),
+        Q_ARG(QVariant, QString::fromUtf8(name)), Q_ARG(QVariant, dx), Q_ARG(QVariant, dy));
+    const QPointF point = result.toPointF();
+    if (!called || point.x() < 0)
+        return false;
+    *x = qRound(point.x());
+    *y = qRound(point.y());
+    return true;
 }
 
 // Self test: a mouse event for the first window, through the same path as a

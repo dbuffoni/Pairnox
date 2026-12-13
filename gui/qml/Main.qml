@@ -200,6 +200,21 @@ ApplicationWindow {
     // The size of a normal window is kept for the next start.
     onClosing: if (visibility === ApplicationWindow.Windowed) commander.remember_window(width, height)
 
+    // Self test: where (in window pixels) a point of the named item is.
+    function pointOf(name, dx, dy) {
+        function find(item) {
+            if (item.objectName === name && item.visible) return item
+            for (let i = 0; i < item.children.length; i++) {
+                const found = find(item.children[i])
+                if (found) return found
+            }
+            return null
+        }
+        const item = find(contentItem)
+        if (!item) return Qt.point(-1, -1)
+        return item.mapToItem(null, dx, dy)
+    }
+
     Component.onCompleted: {
         commander.start(Qt.fontFamilies().join("\n"))
     }

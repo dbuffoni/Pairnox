@@ -399,13 +399,17 @@ fn the_mouse_moves_the_cursor_and_selects_in_a_form_text_box() {
     assert_no_qml_warnings(&typed);
     assert_eq!(request(&typed)["cursor"], 10, "{}", request(&typed));
 
-    // The box is at x 272..1008, y 367..441 in this window; a character is about 9.6 pixels.
-    let clicked = run_with(home.path(), &format!("{open} Click:316,379"), None, &size);
+    // Points are relative to the box, so the window's scale does not matter.
+    let clicked = run_with(home.path(), &format!("{open} Click:field-request@40,12"), None, &size);
     assert_eq!(request(&clicked)["cursor"], 5, "{}", request(&clicked));
     assert_eq!(request(&clicked)["selection"], serde_json::json!([0, 0]));
 
-    let dragged = run_with(home.path(), &format!("{open} Drag:280,379,340,379"), None, &size);
-    let selection = request(&dragged)["selection"].clone();
-    let (from, to) = (selection[0].as_u64().unwrap(), selection[1].as_u64().unwrap());
-    assert!(to > from + 3, "the drag selected {selection}");
+    // Whatever the size of the window (Windows gives a smaller one than asked).
+    for size in ["--size=1280x800", "--size=1000x700"] {
+        let dragged =
+            run_with(home.path(), &format!("{open} Drag:field-request@8,12,70,12"), None, &[size]);
+        let selection = request(&dragged)["selection"].clone();
+        let (from, to) = (selection[0].as_u64().unwrap(), selection[1].as_u64().unwrap());
+        assert!(to > from + 3, "{size}: the drag selected {selection}");
+    }
 }

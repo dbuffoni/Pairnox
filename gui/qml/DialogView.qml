@@ -757,6 +757,8 @@ Item {
                                 }
                                 // Text, password and multi-line fields.
                                 Rectangle {
+                                    // Named for the self test, which points the mouse at it.
+                                    objectName: "field-" + (ctl.id || "")
                                     visible: ctl.kind === "text" || ctl.kind === "password" || ctl.kind === "multi"
                                     Layout.fillWidth: ctl.width === 0
                                     Layout.preferredWidth: ctl.width > 0 ? (ctl.width + 1) * dialogs.theme.dialogRowHeight * 0.6 : -1

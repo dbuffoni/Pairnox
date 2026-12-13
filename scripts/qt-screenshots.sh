@@ -122,13 +122,13 @@ for theme in dark light; do
     shot connection-patterns $theme $size "Shift+F1 End Enter"
     shot export-settings $theme $size "F9 e x p o r t Space s e t t i n g s Enter"
     shot import-settings $theme $size "F9 i m p o r t Space s e t t i n g s Enter"
-    # 0.9.6: the real mouse (Click, Drag: window pixels, so only at 1280x800).
+    # 0.9.6: the real mouse (Click, Drag: points of a named field).
     if [ "$size" = 1280x800 ]; then
       cfgdir="$home/cfg-ai"
-      shot script-ai-mouse-click $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A h e l l o w o r l d Click:316,379 X"
-      shot script-ai-mouse-drag $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A h e l l o w o r l d Drag:280,379,340,379"
+      shot script-ai-mouse-click $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A h e l l o w o r l d Click:field-request@40,12 X"
+      shot script-ai-mouse-drag $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A h e l l o w o r l d Drag:field-request@8,12,70,12"
       cfgdir="$home/cfg"
-      shot export-settings-mouse $theme $size "F9 e x p o r t Space s e t t i n g s Enter Click:290,406"
+      shot export-settings-mouse $theme $size "F9 e x p o r t Space s e t t i n g s Enter Click:field-passphrase@8,12 a b"
     fi
     shot plugin-confirm $theme $size "Ctrl+Shift+P Enter"
     shot plugin-prompt $theme $size "Ctrl+Shift+P Enter Enter"

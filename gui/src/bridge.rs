@@ -450,7 +450,7 @@ impl qobject::Commander {
             }
             // Mouse steps (window pixels): `Click:x,y`, `Double:x,y`,
             // `Drag:x1,y1,x2,y2`.
-            if let Some(steps) = mouse_steps(&chord) {
+            if let Some((item, steps)) = mouse_steps(&chord) {
                 // The window lays out what the last key changed only when
                 // it draws a frame: wait for one, so the mouse finds the
                 // controls where the picture shows them.
@@ -460,6 +460,17 @@ impl qobject::Commander {
                     std::thread::sleep(Duration::from_millis(300));
                     let _ = thread.queue(move |mut this| {
                         for (step, x, y) in steps {
+                            // Relative to an item: where it is in this window.
+                            let (x, y) = match &item {
+                                Some(name) => match crate::ffi::item_point(name, x, y) {
+                                    Some(point) => point,
+                                    None => {
+                                        eprintln!("pnxr-gui: self test: no item {name}");
+                                        break;
+                                    }
+                                },
+                                None => (x, y),
+                            };
                             crate::ffi::send_mouse(step, x, y);
                         }
                         this.as_mut().rust_mut().waiting = false;
@@ -494,22 +505,30 @@ impl qobject::Commander {
 }
 
 /// The mouse events of a self-test step like `Click:120,300`, `Double:120,300`
-/// or `Drag:120,300,260,300`; `None` for anything else.
-fn mouse_steps(text: &str) -> Option<Vec<(crate::ffi::MouseStep, i32, i32)>> {
+/// or `Drag:120,300,260,300` (window pixels), with the item they are relative
+/// to when given as `Click:field-request@40,12`; `None` for anything else.
+type MouseSteps = (Option<String>, Vec<(crate::ffi::MouseStep, i32, i32)>);
+
+fn mouse_steps(text: &str) -> Option<MouseSteps> {
     use crate::ffi::MouseStep::{DoubleClick, Move, Press, Release};
-    let (name, numbers) = text.split_once(':')?;
+    let (name, rest) = text.split_once(':')?;
+    let (item, numbers) = match rest.split_once('@') {
+        Some((item, numbers)) => (Some(item.to_owned()), numbers),
+        None => (None, rest),
+    };
     let n: Vec<i32> = numbers.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
-    match (name, n.as_slice()) {
-        ("Click", &[x, y]) => Some(vec![(Press, x, y), (Release, x, y)]),
-        ("Double", &[x, y]) => Some(vec![(Press, x, y), (Release, x, y), (DoubleClick, x, y)]),
-        ("Drag", &[x1, y1, x2, y2]) => Some(vec![
+    let steps = match (name, n.as_slice()) {
+        ("Click", &[x, y]) => vec![(Press, x, y), (Release, x, y)],
+        ("Double", &[x, y]) => vec![(Press, x, y), (Release, x, y), (DoubleClick, x, y)],
+        ("Drag", &[x1, y1, x2, y2]) => vec![
             (Press, x1, y1),
             (Move, (x1 + x2) / 2, (y1 + y2) / 2),
             (Move, x2, y2),
             (Release, x2, y2),
-        ]),
-        _ => None,
-    }
+        ],
+        _ => return None,
+    };
+    Some((item, steps))
 }
 
 /// Loads the configuration and creates the application on the startup
