@@ -1267,8 +1267,13 @@ fn draw_form(frame: &mut Frame, view: &FormView) -> Vec<Hit> {
             let tab_width = text.chars().count();
             spots.push((at, 0, tab_width, 1, Target::Tab(i)));
             at += tab_width + 1;
-            spans.push(if i == view.tab {
+            spans.push(if i == view.tab && !view.tab_dim {
                 Span::styled(text, highlight())
+            } else if i == view.tab {
+                Span::styled(
+                    text,
+                    Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                )
             } else {
                 Span::raw(text)
             });
@@ -1402,6 +1407,13 @@ fn draw_form(frame: &mut Frame, view: &FormView) -> Vec<Hit> {
             }
             lines.push(Line::from(spans));
             lines.extend(extra);
+        }
+    }
+    // Every tab has the room of the tallest, so the window keeps its size.
+    if view.tab_lines > 0 {
+        let wanted = view.tab_lines + 1;
+        while lines.len() < wanted {
+            lines.push(Line::raw(""));
         }
     }
     lines.push(Line::raw(""));

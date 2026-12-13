@@ -474,6 +474,10 @@ impl App {
                     .then
                     .map(Overlay::Input)
                     .or(dialog.then_choose.map(|list| Overlay::Choose(*list))),
+                // A help or details window opened from a list: back to the list.
+                Some(Key::Esc | Key::Left) if dialog.back && dialog.then_choose.is_some() => {
+                    dialog.then_choose.map(|list| Overlay::Choose(*list))
+                }
                 Some(Key::Esc) => None,
                 _ => Some(Overlay::Message(dialog)),
             },
@@ -596,6 +600,9 @@ impl App {
                 }
                 crate::dialogs::FormPurpose::Export => self.export_form_key(dialog, press),
                 crate::dialogs::FormPurpose::Import => self.import_form_key(dialog, press),
+                crate::dialogs::FormPurpose::ExportSettings => {
+                    self.export_settings_form_key(dialog, press)
+                }
                 crate::dialogs::FormPurpose::Connection(state) => {
                     self.connection_form_key(dialog, state, press)
                 }

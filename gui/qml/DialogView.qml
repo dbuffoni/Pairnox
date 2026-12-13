@@ -632,6 +632,9 @@ Item {
             id: formBox
             title: dialogs.view.title
             hint: dialogs.view.hint
+            // Every tab has the height of the tallest, so the window keeps its size.
+            minContent: dialogs.view.tab_lines > 0
+                ? (dialogs.view.tab_lines + 1) * dialogs.theme.dialogRowHeight : 0
             // The labels at the start of the rows share one column, so the
             // fields start at the same place.
             FontMetrics { id: labelMetrics; font: formBox.theme.font }
@@ -652,16 +655,21 @@ Item {
                     model: dialogs.view.tabs
                     delegate: Rectangle {
                         readonly property bool chosen: index === dialogs.view.tab
+                        // The tab bar has the focus: the shown tab is filled; otherwise
+                        // it is only outlined.
+                        readonly property bool filled: chosen && !dialogs.view.tab_dim
                         implicitWidth: tabName.implicitWidth + 20
                         implicitHeight: tabName.implicitHeight + 8
                         radius: 3
-                        color: chosen ? palette.highlight : "transparent"
+                        color: filled ? palette.highlight : "transparent"
+                        border.width: chosen ? 2 : 1
                         border.color: chosen ? palette.highlight : dialogs.theme.lineColor
                         Label {
                             id: tabName
                             anchors.centerIn: parent
                             text: modelData
-                            color: chosen ? palette.highlightedText : dialogs.theme.ink
+                            color: filled ? palette.highlightedText : dialogs.theme.ink
+                            font.bold: chosen
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -670,18 +678,24 @@ Item {
                     }
                 }
             }
+            // The rows and their controls are counted, not listed: every change of
+            // the screen brings new objects, and a model of objects would
+            // make the Repeater build every control again, in the middle of
+            // a mouse press (so dragging over a text found nothing under it).
             Repeater {
-                model: dialogs.view.rows
+                model: dialogs.view.rows.length
                 delegate: ColumnLayout {
+                    id: rowItem
+                    readonly property var cells: dialogs.view.rows[index] || []
                     Layout.fillWidth: true
                     spacing: 2
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 16
                         Repeater {
-                            model: modelData
+                            model: rowItem.cells.length
                             delegate: RowLayout {
-                                readonly property var ctl: modelData
+                                readonly property var ctl: rowItem.cells[index] || ({})
                                 readonly property bool stretchy: ctl.width === 0 && (ctl.kind === "text"
                                     || ctl.kind === "password" || ctl.kind === "multi" || ctl.kind === "readonly"
                                     || ctl.kind === "code")
@@ -743,6 +757,8 @@ Item {
                                 }
                                 // Text, password and multi-line fields.
                                 Rectangle {
+                                    // Named for the self test, which points the mouse at it.
+                                    objectName: "field-" + (ctl.id || "")
                                     visible: ctl.kind === "text" || ctl.kind === "password" || ctl.kind === "multi"
                                     Layout.fillWidth: ctl.width === 0
                                     Layout.preferredWidth: ctl.width > 0 ? (ctl.width + 1) * dialogs.theme.dialogRowHeight * 0.6 : -1
@@ -777,7 +793,10 @@ Item {
                                     // same text laid out by an editor that is never shown.
                                     TextEdit {
                                         id: ghost
-                                        visible: false
+                                        // Laid out only when shown: a hidden editor never
+                                        // updates its cursor rectangle or its positions.
+                                        visible: ctl.wrap
+                                        opacity: 0
                                         enabled: false
                                         x: 4
                                         y: 3
@@ -786,7 +805,12 @@ Item {
                                         font: dialogs.theme.dialogFont
                                         textFormat: TextEdit.PlainText
                                         wrapMode: TextEdit.WrapAnywhere
-                                        cursorPosition: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
+                                        // The cursor in this editor's own units. Set by hand, not bound: a binding
+                                        // ran before the text arrived and clamped the cursor to 0.
+                                        readonly property int want: Array.from(ctl.text).slice(0, ctl.cursor).join("").length
+                                        onWantChanged: cursorPosition = want
+                                        onTextChanged: cursorPosition = want
+                                        Component.onCompleted: cursorPosition = want
                                     }
                                     // The same layout again, shown only to paint the selection
                                     // of a wrapping text (its own cursor is never used).
@@ -889,9 +913,9 @@ Item {
                     // Rows of a list (a preview): the one under the cursor
                     // marked, dim rows unchanged or left out, red ones wrong.
                     Repeater {
-                        model: modelData
+                        model: rowItem.cells.length
                         delegate: ColumnLayout {
-                            readonly property var ctl: modelData
+                            readonly property var ctl: rowItem.cells[index] || ({})
                             visible: ctl.kind === "list"
                             Layout.fillWidth: true
                             spacing: 0
@@ -901,11 +925,12 @@ Item {
                                 color: dialogs.theme.dim
                             }
                             Repeater {
-                                model: ctl.lines
+                                model: ctl.kind === "list" ? ctl.lines.length : 0
                                 delegate: Rectangle {
+                                    readonly property var line: ctl.lines[index] || ({})
                                     Layout.fillWidth: true
                                     implicitHeight: lineText.implicitHeight + 2
-                                    color: modelData.selected ? palette.highlight : "transparent"
+                                    color: line.selected ? palette.highlight : "transparent"
                                     MouseArea {
                                         anchors.fill: parent
                                         onClicked: dialogs.theme.app.form_row(ctl.id, ctl.more_above + index, false)
@@ -914,14 +939,14 @@ Item {
                                     Text {
                                         id: lineText
                                         x: 4
-                                        text: modelData.text
+                                        text: line.text
                                         font: dialogs.theme.fixedFont
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         width: parent.width - 8
-                                        color: modelData.selected ? palette.highlightedText
-                                               : modelData.tone === "dim" ? dialogs.theme.dim
-                                               : modelData.tone === "bad" ? "#d04040" : palette.text
+                                        color: line.selected ? palette.highlightedText
+                                               : line.tone === "dim" ? dialogs.theme.dim
+                                               : line.tone === "bad" ? "#d04040" : palette.text
                                     }
                                 }
                             }
@@ -933,10 +958,11 @@ Item {
                         }
                     }
                     Repeater {
-                        model: modelData
+                        model: rowItem.cells.length
                         delegate: Label {
-                            visible: modelData.error !== ""
-                            text: "! " + modelData.error
+                            readonly property var cell: rowItem.cells[index] || ({})
+                            visible: (cell.error || "") !== ""
+                            text: "! " + (cell.error || "")
                             color: "#d04040"
                         }
                     }

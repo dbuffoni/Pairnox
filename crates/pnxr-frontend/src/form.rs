@@ -122,6 +122,8 @@ pub struct Control {
     pub wrap: bool,
     /// A dim example shown while a text control is empty.
     pub placeholder: String,
+    /// The most characters a text control takes (0: no limit).
+    pub max_len: usize,
     /// What each row of a list stands for (its place among all the items).
     pub ids: Vec<usize>,
     /// The items of a list the user left out (by place among all the items).
@@ -148,6 +150,7 @@ impl Control {
             hidden: false,
             wrap: false,
             placeholder: String::new(),
+            max_len: 0,
             ids: Vec::new(),
             left_out: Vec::new(),
         }
@@ -209,7 +212,13 @@ impl Control {
         Control::new(id, label, Kind::List)
     }
 
-    /// A dim example shown while the text is empty.
+    /// At most `most` characters can be typed.
+    pub fn max_len(mut self, most: usize) -> Self {
+        self.max_len = most;
+        self
+    }
+
+    /// A dim example shown while a text control is empty.
     pub fn placeholder(mut self, example: &str) -> Self {
         self.placeholder = example.to_owned();
         self
@@ -334,6 +343,14 @@ pub struct Form {
     pub copied: Option<String>,
     /// Hint parts a form adds to the declared keys (`{: insert`).
     pub extra: Vec<&'static str>,
+    /// The focus is on the tab bar: Left/Right change tab, Down goes in.
+    pub tab_focus: bool,
+    /// The form can put the focus on the tab bar (so the bar shows when it
+    /// has it and when it has not).
+    pub tab_focusable: bool,
+    /// Tabs that show only some of the keys: (tab, keys, whether the extra
+    /// hint parts show too).
+    pub tab_keys: Vec<(usize, Vec<FormKey>, bool)>,
 }
 
 impl Form {
@@ -350,6 +367,9 @@ impl Form {
             copied: None,
             undo: None,
             extra: Vec::new(),
+            tab_focus: false,
+            tab_focusable: false,
+            tab_keys: Vec::new(),
         };
         form.focus = form.focusable().first().copied().unwrap_or(0);
         form
@@ -366,6 +386,29 @@ impl Form {
     pub fn with_keys(mut self, keys: &[FormKey]) -> Self {
         self.keys = keys.to_vec();
         self
+    }
+
+    /// Opens with the focus on the tab bar.
+    pub fn with_tab_focus(mut self) -> Self {
+        self.tab_focus = self.tabs.len() > 1;
+        self.tab_focusable = self.tab_focus;
+        self
+    }
+
+    /// On `tab` only `keys` show in the bottom row (and the extra parts when
+    /// `extra`), those that do not apply there stay out.
+    pub fn with_tab_keys(mut self, tab: usize, keys: &[FormKey], extra: bool) -> Self {
+        self.tab_keys.push((tab, keys.to_vec(), extra));
+        self
+    }
+
+    /// The keys shown and working on the shown tab, and whether the extra
+    /// hint parts show.
+    fn keys_here(&self) -> (Vec<FormKey>, bool) {
+        match self.tab_keys.iter().find(|(t, ..)| *t == self.tab) {
+            Some((_, keys, extra)) => (keys.clone(), *extra),
+            None => (self.keys.clone(), true),
+        }
     }
 
     /// Gives it tabs.
@@ -400,6 +443,8 @@ impl Form {
             if let Some(code) = &mut c.code {
                 let (language, tab) = (code.window.language, code.window.tab_width);
                 *code.window = crate::textwin::TextWindow::embedded(text, language, tab);
+            } else if c.max_len > 0 {
+                c.field = TextField::new(&text.chars().take(c.max_len).collect::<String>());
             } else {
                 c.field = TextField::new(text);
             }
@@ -454,8 +499,13 @@ impl Form {
 
     /// Whether control `i` is shown: on the shown tab and its condition holds.
     pub fn visible(&self, i: usize) -> bool {
+        self.visible_on(i, self.tab)
+    }
+
+    /// Whether control `i` would be shown on `tab`.
+    fn visible_on(&self, i: usize, tab: usize) -> bool {
         let c = &self.controls[i];
-        if c.tab != self.tab || c.hidden {
+        if c.tab != tab || c.hidden {
             return false;
         }
         match &c.show_if {
@@ -497,6 +547,7 @@ impl Form {
         let Some(i) = self.controls.iter().position(|c| c.id == id) else { return false };
         if self.visible(i) && self.controls[i].focusable() {
             self.focus = i;
+            self.tab_focus = false;
             true
         } else {
             false
@@ -588,9 +639,47 @@ impl Form {
     /// The controls shown, grouped in rows: those that share a row number
     /// and follow each other form one row.
     pub fn rows(&self) -> Vec<Vec<usize>> {
+        self.rows_on(self.tab)
+    }
+
+    /// The text lines the controls of `tab` need, about: the tabs of a form
+    /// all get the height of the tallest, so the window keeps its size.
+    fn lines_on(&self, tab: usize) -> usize {
+        self.rows_on(tab)
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&i| {
+                        let c = &self.controls[i];
+                        match &c.kind {
+                            Kind::Multi if c.wrap => 3,
+                            Kind::Multi => 6,
+                            Kind::Code => {
+                                c.code.as_ref().map_or(4, |code| code.window.line_count().max(4))
+                                    + 2
+                            }
+                            Kind::List => LIST_ROWS + 1,
+                            _ => 1,
+                        }
+                    })
+                    .max()
+                    .unwrap_or(1)
+            })
+            .sum()
+    }
+
+    /// The lines of the tallest tab, 0 for a form without tabs.
+    pub fn tab_lines(&self) -> usize {
+        if self.tabs.len() < 2 {
+            return 0;
+        }
+        (0..self.tabs.len()).map(|t| self.lines_on(t)).max().unwrap_or(0)
+    }
+
+    fn rows_on(&self, tab: usize) -> Vec<Vec<usize>> {
         let mut rows: Vec<Vec<usize>> = Vec::new();
         let mut last = usize::MAX - 1;
-        for i in (0..self.controls.len()).filter(|&i| self.visible(i)) {
+        for i in (0..self.controls.len()).filter(|&i| self.visible_on(i, tab)) {
             let row = self.controls[i].row;
             if row == last && row != usize::MAX {
                 if let Some(current) = rows.last_mut() {
@@ -619,13 +708,20 @@ impl Form {
 
     /// The bottom row: `hints::form` with the declared keys.
     pub fn hint(&self) -> String {
+        let (keys, with_extra) = self.keys_here();
+        let quiet = self.tab_keys.iter().any(|(t, ..)| *t == self.tab);
         let mut extra: Vec<&str> = FormKey::ALL
             .iter()
             .copied()
-            .filter(|k| self.keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some()))
+            .filter(|k| keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some() && !quiet))
             .map(FormKey::hint)
             .collect();
-        extra.extend(self.extra.iter().copied());
+        if with_extra {
+            extra.extend(self.extra.iter().copied());
+        }
+        if self.tab_focus {
+            return crate::hints::form("open", &extra, Some("←/→: tab"));
+        }
         if self.tabs.len() > 1 {
             extra.push("Ctrl+PgUp/PgDn: tab");
         }
@@ -648,7 +744,10 @@ impl Form {
         if chord.ctrl && !chord.alt {
             if let Key::Char(c) = chord.key
                 && let Some(k) = FormKey::ALL.iter().find(|k| k.chord() == c)
-                && (self.keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some()))
+                && (self.keys_here().0.contains(k)
+                    || (*k == FormKey::Undo
+                        && self.undo.is_some()
+                        && !self.tab_keys.iter().any(|(t, ..)| *t == self.tab)))
                 && (*k != FormKey::Undo || self.undo.is_some())
             {
                 return FormEvent::Key(*k);
@@ -665,6 +764,30 @@ impl Form {
                 _ => {}
             }
         }
+        if self.tab_focus {
+            return match press.plain() {
+                Some(Key::Left) => {
+                    self.move_tab(-1);
+                    FormEvent::Changed
+                }
+                Some(Key::Right) => {
+                    self.move_tab(1);
+                    FormEvent::Changed
+                }
+                Some(Key::Down | Key::Enter | Key::Tab) => {
+                    self.tab_focus = false;
+                    FormEvent::Changed
+                }
+                Some(Key::Esc) => FormEvent::Cancel,
+                Some(Key::F(1)) => FormEvent::Help,
+                // Typing goes into the tab: the focus leaves the bar and the key counts.
+                _ if press.text.is_some() && !chord.ctrl && !chord.alt => {
+                    self.tab_focus = false;
+                    return self.key(press);
+                }
+                _ => FormEvent::None,
+            };
+        }
         let wrap = self.controls.get(self.focus).is_some_and(|c| c.wrap);
         let Some(kind) = self.controls.get(self.focus).map(|c| c.kind.clone()) else {
             return match press.plain() {
@@ -677,7 +800,15 @@ impl Form {
             return self.code_key(press);
         }
         if chord.shift && !chord.ctrl && chord.key == Key::Tab {
-            self.move_focus(-1);
+            // From the first control back to the tab bar.
+            if self.tabs.len() > 1
+                && self.tab_focusable
+                && self.focusable().first() == Some(&self.focus)
+            {
+                self.tab_focus = true;
+            } else {
+                self.move_focus(-1);
+            }
             return FormEvent::Changed;
         }
         match press.plain() {
@@ -816,6 +947,12 @@ impl Form {
             return FormEvent::None;
         }
         if field.handle(press) {
+            let max = self.controls[self.focus].max_len;
+            if max > 0 && self.controls[self.focus].field.text().chars().count() > max {
+                let kept: String =
+                    self.controls[self.focus].field.text().chars().take(max).collect();
+                self.controls[self.focus].field = TextField::new(&kept);
+            }
             self.controls[self.focus].error = None;
             FormEvent::Changed
         } else {
@@ -834,6 +971,9 @@ impl Form {
             title: self.title.clone(),
             tabs: self.tabs.clone(),
             tab: self.tab,
+            tab_focus: self.tab_focus,
+            tab_dim: self.tab_focusable && !self.tab_focus,
+            tab_lines: self.tab_lines(),
             rows,
             hint: self.hint(),
         }
@@ -865,7 +1005,7 @@ impl Form {
                     } else {
                         row.tone
                     },
-                    selected: n == c.selected && i == self.focus,
+                    selected: n == c.selected && i == self.focus && !self.tab_focus,
                 })
                 .collect()
         } else {
@@ -880,7 +1020,7 @@ impl Form {
             selection: c.field.selection().unwrap_or((0, 0)),
             checked: c.checked,
             options,
-            focused: i == self.focus,
+            focused: i == self.focus && !self.tab_focus,
             error: c.error.clone().unwrap_or_default(),
             width: c.width,
             wrap: c.wrap,
@@ -988,6 +1128,14 @@ pub struct FormView {
     pub tabs: Vec<String>,
     /// The shown tab.
     pub tab: usize,
+    /// The tab bar has the focus.
+    pub tab_focus: bool,
+    /// The shown tab is drawn quiet: the form can focus its tab bar and it
+    /// does not have the focus now.
+    pub tab_dim: bool,
+    /// The text lines of the tallest tab (0: no tabs): every tab is given
+    /// that room, so the window does not change size with the tab.
+    pub tab_lines: usize,
     /// The controls shown, by row.
     pub rows: Vec<Vec<ControlView>>,
     /// The bottom row.

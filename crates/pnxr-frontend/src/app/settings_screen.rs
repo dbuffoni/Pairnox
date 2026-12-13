@@ -8,7 +8,7 @@ use std::sync::Arc;
 use pnxr_app::sync::{self, SyncMode};
 use pnxr_config::{ExportBundle, Key};
 
-use super::{App, AppEvent, External, home_file};
+use super::{App, AppEvent, External};
 use crate::dialogs::{
     ChooseDialog, ChoosePurpose, ConfirmDialog, ConfirmPurpose, InputDialog, InputPurpose,
     MessageDialog, Overlay,
@@ -116,13 +116,8 @@ impl App {
                 InputPurpose::FetchSettings(screen),
             ),
             Command::Export => {
-                let suggestion = home_file("pairnox-settings.toml");
-                return Some(Overlay::Input(InputDialog::new(
-                    "Export settings",
-                    "Write settings, bookmarks and connections to:",
-                    &suggestion,
-                    InputPurpose::ExportSettings,
-                )));
+                self.ask_export_settings();
+                return self.overlay.take();
             }
             Command::Import => {
                 self.ask_import();

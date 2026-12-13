@@ -121,6 +121,21 @@ impl ExportBundle {
                 merged.masks = merge_by_name(&current.masks, merged.masks, |m| m.name.clone());
                 merged.templates =
                     merge_by_name(&current.templates, merged.templates, |t| t.name.clone());
+                // Lists the imported file holds must not wipe the ones here.
+                merged.plugins.repositories = merge_by_name(
+                    &current.plugins.repositories,
+                    merged.plugins.repositories,
+                    |r| r.url.clone(),
+                );
+                merged.ai.providers =
+                    merge_by_name(&current.ai.providers, merged.ai.providers, |p| p.name.clone());
+                let mut defaults = current.plugin_defaults.clone();
+                for item in std::mem::take(&mut merged.plugin_defaults) {
+                    if !defaults.contains(&item) {
+                        defaults.push(item);
+                    }
+                }
+                merged.plugin_defaults = defaults;
                 merged
             }
         }
@@ -151,6 +166,57 @@ mod tests {
 
     fn bookmark(name: &str, path: &str) -> Bookmark {
         Bookmark { name: name.into(), path: path.into(), targets: vec![] }
+    }
+
+    /// Fails to compile when a field is added to `Config`: then decide how
+    /// the export, and the merge in `apply`, treat it, and list it here.
+    #[test]
+    fn every_setting_is_covered_by_the_export() {
+        let Config {
+            shortcut_model: _,
+            general: _,
+            panels: _,
+            startup: _,
+            transfers: _,
+            viewer: _,
+            appearance: _,
+            plugins: _,
+            git: _,
+            ai: _,
+            keys: _,
+            fkeys: _,
+            labels: _,
+            plugin_defaults: _,
+            bookmarks: _,
+            connections: _,
+            searches: _,
+            masks: _,
+            templates: _,
+        } = Config::default();
+    }
+
+    #[test]
+    fn merge_keeps_the_lists_that_are_here() {
+        let mut mine = Config::default();
+        mine.plugins.repositories.push(crate::config::PluginRepository {
+            url: "https://example.org/mine.git".into(),
+            reference: None,
+        });
+        mine.ai
+            .providers
+            .push(crate::AiProvider { name: "mine".into(), ..crate::AiProvider::anthropic() });
+        let mut theirs = Config::default();
+        theirs.plugins.repositories.push(crate::config::PluginRepository {
+            url: "https://example.org/theirs.git".into(),
+            reference: None,
+        });
+        theirs
+            .ai
+            .providers
+            .push(crate::AiProvider { name: "theirs".into(), ..crate::AiProvider::anthropic() });
+        let merged = ExportBundle::new(&theirs).apply(&mine, ImportMode::Merge);
+        assert_eq!(merged.plugins.repositories.len(), 2);
+        assert_eq!(merged.ai.providers.len(), 2);
     }
 
     #[test]

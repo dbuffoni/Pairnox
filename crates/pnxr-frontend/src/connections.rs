@@ -22,7 +22,8 @@ struct Kind {
     scheme: &'static str,
     /// What it is, in words.
     name: &'static str,
-    /// An address with user and port, as it is written.
+    /// The pattern of an address: no user or password (they have their own
+    /// fields), the optional port in brackets.
     sample: &'static str,
     /// Where the password comes from (it is never part of the address).
     password: &'static str,
@@ -32,43 +33,43 @@ const KINDS: &[Kind] = &[
     Kind {
         scheme: "sftp",
         name: "SFTP over SSH",
-        sample: "sftp://user@host:22/path",
+        sample: "sftp://host[:22]/path",
         password: "SSH keys, ssh-agent or ~/.ssh/config",
     },
     Kind {
         scheme: "agent",
         name: "agent over SSH",
-        sample: "agent://user@host:22/path",
+        sample: "agent://host[:22]/path",
         password: "SSH keys, ssh-agent or ~/.ssh/config",
     },
     Kind {
         scheme: "scs",
         name: "pnxr serve, TLS",
-        sample: "scs://host:7443/path",
+        sample: "scs://host[:7443]/path",
         password: "the certificate (pnxr serve)",
     },
     Kind {
         scheme: "davs",
         name: "WebDAV over HTTPS",
-        sample: "davs://user@host:443/path",
+        sample: "davs://host[:443]/path",
         password: "saved in the system keyring, or ~/.netrc",
     },
     Kind {
         scheme: "dav",
         name: "WebDAV",
-        sample: "dav://user@host:80/path",
+        sample: "dav://host[:80]/path",
         password: "saved in the system keyring, or ~/.netrc",
     },
     Kind {
         scheme: "smb",
         name: "SMB",
-        sample: "smb://user@host:445/share/path",
+        sample: "smb://host[:445]/share[/path]",
         password: "saved in the system keyring, or ~/.netrc",
     },
     Kind {
         scheme: "s3",
         name: "S3",
-        sample: "s3://profile@bucket/path",
+        sample: "s3://bucket[/path]",
         password: "~/.aws/credentials or the AWS_* variables",
     },
 ];
@@ -90,7 +91,8 @@ pub fn prompt() -> &'static str {
 /// One sample address of every kind of server, each on its own line, for
 /// under the field while nothing is typed yet.
 pub fn examples() -> Vec<String> {
-    let mut lines = vec!["Examples (user and port are optional):".to_owned()];
+    let mut lines =
+        vec!["Address patterns ([:port] is optional; the user has its own field):".to_owned()];
     lines.extend(KINDS.iter().map(|k| format!("  {:<32} {}", k.sample, k.name)));
     lines
 }
@@ -119,6 +121,13 @@ pub fn profile_of(path: &VfsPath) -> Option<String> {
 pub fn user_of(path: &VfsPath) -> Option<String> {
     let authority = path.authority();
     authority.rsplit_once('@').map(|(user, _)| user.to_owned()).filter(|u| !u.is_empty())
+}
+
+/// The address without its `user@` (the user has a field of its own).
+pub fn without_user(path: &VfsPath) -> String {
+    let authority = path.authority();
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    format!("{}://{host}{}", path.scheme(), path.path())
 }
 
 /// The host of an address, without user and port.
@@ -299,7 +308,8 @@ pub fn check(text: &str) -> Result<Checked, String> {
 fn matching_examples(text: &str) -> Vec<String> {
     let typed = text.trim().to_ascii_lowercase();
     let fits: Vec<&Kind> = KINDS.iter().filter(|k| k.sample.starts_with(&typed)).collect();
-    let mut lines = vec!["Examples (user and port are optional):".to_owned()];
+    let mut lines =
+        vec!["Address patterns ([:port] is optional; the user has its own field):".to_owned()];
     lines.extend(fits.iter().map(|k| format!("  {:<32} {}", k.sample, k.name)));
     lines
 }
@@ -502,7 +512,7 @@ mod tests {
     fn the_samples_are_one_per_line_and_say_nothing_of_passwords() {
         let lines = hints("");
         assert!(lines.len() > KINDS.len(), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("sftp://user@host:22/path") && l.contains("SFTP")));
+        assert!(lines.iter().any(|l| l.contains("sftp://host[:22]/path") && l.contains("SFTP")));
         assert!(lines.iter().all(|l| !l.to_lowercase().contains("password")), "{lines:?}");
         assert_eq!(hints("sftp://").len(), 2, "only the sftp example fits");
         assert!(!prompt().to_lowercase().contains("password"));
@@ -512,7 +522,7 @@ mod tests {
     fn a_part_still_to_type_is_not_an_error_while_typing() {
         let lines = hints("smb://dbuff");
         assert!(lines.iter().all(|l| !l.starts_with('✗')), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("smb://user@host:445/share/path")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("smb://host[:445]/share[/path]")), "{lines:?}");
         // Enter still refuses it.
         assert!(check("smb://dbuff").unwrap_err().contains("needs the share"));
         assert!(hints("smb://dbuff/share")[0].starts_with("✓"));
@@ -531,7 +541,7 @@ mod tests {
             |lines: &[String]| lines[1..].iter().map(|l| l.trim().to_owned()).collect::<Vec<_>>();
         for typed in ["s", "sm", "smb", "smb:", "smb://", "SMB://us"] {
             let lines = hints(typed);
-            assert!(lines.iter().any(|l| l.contains("smb://user@host")), "{typed}: {lines:?}");
+            assert!(lines.iter().any(|l| l.contains("smb://host")), "{typed}: {lines:?}");
             assert!(lines.iter().all(|l| !l.starts_with('✗')), "{typed}: {lines:?}");
         }
         assert_eq!(sample(&hints("sm")).len(), 1);

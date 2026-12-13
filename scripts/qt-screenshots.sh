@@ -44,6 +44,8 @@ shot plugin-allowed dark 1280x800 "Ctrl+Shift+P Enter Enter"
 # A bookmark that is a startup place, for the question when it is removed.
 mkdir -p "$home/cfg-startup"
 printf '[[bookmarks]]\nname = "work"\npath = "%s"\n\n[startup]\nright = "bookmark:work"\n' "$home/left" > "$home/cfg-startup/config.toml"
+# A script of the user: the command list marks it with a glyph of its own (0.9.6).
+printf '// title: Date prefix\n// description: Adds the date to the names\n// category: Files\nlog("hi");\n' > "$home/data/scripts/date-prefix.rhai"
 echo "// old" > "$home/data/scripts/tidy.ts"   # the note is shown once, at the next start
 shot plugin-old-scripts dark 1280x800 "Down"
 for theme in dark light; do
@@ -108,6 +110,26 @@ for theme in dark light; do
     shot bookmark-in-use $theme $size "Ctrl+D Delete"
     cfgdir="$home/cfg"
     # Dialogs a plugin asks for (the first Ctrl+Shift+P Enter allows the plugin).
+    # 0.9.6: script editor tabs (same size on each), the functions catalogue,
+    # the glyph of scripts in the command list, the connection address patterns,
+    # the export and import of the settings.
+    shot script-tab-code $theme $size "F9 s c r i p t s Enter Ctrl+N Down"
+    shot script-tab-metadata $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown"
+    shot script-tab-sandbox $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Ctrl+PageDown"
+    shot script-catalogue $theme $size "F9 s c r i p t s Enter Ctrl+N Down Ctrl+L"
+    shot script-catalogue-details $theme $size "F9 s c r i p t s Enter Ctrl+N Down Ctrl+L Right"
+    shot commands-script-glyph $theme $size "F9 d a t e"
+    shot connection-patterns $theme $size "Shift+F1 End Enter"
+    shot export-settings $theme $size "F9 e x p o r t Space s e t t i n g s Enter"
+    shot import-settings $theme $size "F9 i m p o r t Space s e t t i n g s Enter"
+    # 0.9.6: the real mouse (Click, Drag: points of a named field).
+    if [ "$size" = 1280x800 ]; then
+      cfgdir="$home/cfg-ai"
+      shot script-ai-mouse-click $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A h e l l o w o r l d Click:field-request@40,12 X"
+      shot script-ai-mouse-drag $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+A h e l l o w o r l d Drag:field-request@8,12,70,12"
+      cfgdir="$home/cfg"
+      shot export-settings-mouse $theme $size "F9 e x p o r t Space s e t t i n g s Enter Click:field-passphrase@8,12 a b"
+    fi
     shot plugin-confirm $theme $size "Ctrl+Shift+P Enter"
     shot plugin-prompt $theme $size "Ctrl+Shift+P Enter Enter"
     shot plugin-pick $theme $size "Ctrl+Shift+P Enter Enter Enter"

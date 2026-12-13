@@ -7,7 +7,7 @@ use pnxr_vfs::VfsPath;
 
 use super::*;
 use crate::connections::{
-    self, check, host_of, profile_of, user_of, uses_keys, uses_password, with_user,
+    self, check, host_of, profile_of, user_of, uses_keys, uses_password, with_user, without_user,
 };
 use crate::dialogs::{ConnectionState, FormDialog, FormPurpose};
 use crate::form::{Control, Form, FormEvent, FormKey, Kind};
@@ -16,6 +16,8 @@ const ASK: &str = "Ask each time";
 const SAVE_PASSWORD: &str = "Save in the keyring";
 const SAVE_KEYS: &str = "Save in ~/.aws/credentials";
 const KEEP: &str = "Keep as it is";
+/// The lines under the address that list the patterns.
+const HINTS: [&str; 7] = ["hint1", "hint2", "hint3", "hint4", "hint5", "hint6", "hint7"];
 
 /// Whether `name` is acceptable as a user name.
 fn valid_user(user: &str) -> bool {
@@ -32,16 +34,35 @@ impl App {
             }
             None => (String::new(), String::new(), 2),
         };
-        let user = VfsPath::parse(&address).ok().and_then(|p| user_of(&p)).unwrap_or_default();
+        // The user (or the S3 profile) lives in a field of its own: the address
+        // shows protocol, host, port and path only.
+        let parsed = VfsPath::parse(&address).ok();
+        let user = parsed.as_ref().and_then(user_of).unwrap_or_default();
+        let (user, profile) = match &parsed {
+            Some(p) if uses_keys(p) => (String::new(), user),
+            _ => (user, String::new()),
+        };
+        let address = match &parsed {
+            Some(p) if connections::check(&address).is_ok() => without_user(p),
+            _ => address,
+        };
         let form = Form::new(
             if edit.is_some() { "Edit connection" } else { "Connection" },
             "save",
             vec![
                 Control::text("address", "Address ", &address),
                 Control::read_only("summary", "", ""),
+                Control::read_only("hint1", "", ""),
+                Control::read_only("hint2", "", ""),
+                Control::read_only("hint3", "", ""),
+                Control::read_only("hint4", "", ""),
+                Control::read_only("hint5", "", ""),
+                Control::read_only("hint6", "", ""),
+                Control::read_only("hint7", "", ""),
                 Control::text("name", "Name    ", &name),
                 Control::option("login", "Login", &[ASK, SAVE_PASSWORD, KEEP], login).on_row(3),
                 Control::text("user", "User    ", &user).width(18).on_row(4),
+                Control::text("profile", "Profile ", &profile).width(18).on_row(4),
                 Control::password("password", "Password").width(18).on_row(4),
                 Control::text("access", "Access key", "").width(24).on_row(5),
                 Control::password("secret", "Secret").width(24).on_row(5),
@@ -70,6 +91,7 @@ impl App {
         let changed = address != state.address;
         let checked = check(&address);
         let (mut password_kind, mut keys_kind) = (false, false);
+        let mut hints_shown = false;
         let typed = address.trim();
         match &checked {
             Ok(ok) => {
@@ -80,7 +102,7 @@ impl App {
                 keys_kind = uses_keys(&ok.path);
                 if changed {
                     if let Some(user) = user_of(&ok.path) {
-                        form.set_text("user", &user);
+                        form.set_text(if keys_kind { "profile" } else { "user" }, &user);
                     }
                     if let Some(secret) = &ok.secret {
                         form.set_text("password", secret);
@@ -96,17 +118,32 @@ impl App {
             Err(e) => {
                 let incomplete = connections::is_incomplete(e);
                 form.set_error("address", (!typed.is_empty() && !incomplete).then(|| e.clone()));
-                let first = connections::hints(&address).into_iter().next().unwrap_or_default();
-                form.set_line(
-                    "summary",
-                    if typed.is_empty() { "e.g. sftp://user@host/path" } else { &first },
-                );
+                // Every pattern that still fits what is typed, one per line.
+                let lines = connections::hints(&address);
+                form.set_line("summary", lines.first().map_or("", String::as_str));
+                for n in 1..=7 {
+                    let id = HINTS[n - 1];
+                    match lines.get(n) {
+                        Some(line) => {
+                            form.set_line(id, line);
+                            form.set_hidden(id, false);
+                        }
+                        None => form.set_hidden(id, true),
+                    }
+                }
+                hints_shown = true;
             }
         }
-        state.address = address;
+        if !hints_shown {
+            for id in HINTS {
+                form.set_hidden(id, true);
+            }
+        }
+        state.address = form.value("address");
         let needs_login = password_kind || keys_kind;
         form.set_hidden("login", !needs_login);
         form.set_hidden("user", !password_kind);
+        form.set_hidden("profile", !keys_kind);
         form.set_hidden("password", !password_kind);
         form.set_hidden("access", !keys_kind);
         form.set_hidden("secret", !keys_kind);
@@ -127,7 +164,14 @@ impl App {
         mut state: Box<ConnectionState>,
         press: KeyPress,
     ) -> Option<Overlay> {
-        match dialog.form.key(&press) {
+        let was_in_address = dialog.form.focused_id() == Some("address");
+        let event = dialog.form.key(&press);
+        // Leaving the address: the user it holds moves to its field and the
+        // address keeps protocol, host, port and path (not while it is typed).
+        if was_in_address && dialog.form.focused_id() != Some("address") {
+            Self::move_user_out_of_address(&mut dialog.form);
+        }
+        match event {
             FormEvent::Cancel => return None,
             FormEvent::Help => {
                 let mut help = MessageDialog::help("Connection", connection_help_lines());
@@ -152,14 +196,31 @@ impl App {
         Some(Overlay::Form(FormDialog { purpose: FormPurpose::Connection(state), ..dialog }))
     }
 
+    /// Takes `user@` out of the address text (the user is in its own field).
+    fn move_user_out_of_address(form: &mut Form) {
+        if let Ok(ok) = check(&form.value("address"))
+            && let Some(user) = user_of(&ok.path)
+        {
+            form.set_text(if uses_keys(&ok.path) { "profile" } else { "user" }, &user);
+            form.set_text("address", &without_user(&ok.path));
+        }
+    }
+
     /// Where the form's address goes with the user typed beside it.
     fn connection_location(form: &Form, path: &VfsPath) -> Result<VfsPath, String> {
+        if uses_keys(path) {
+            let profile = form.value("profile").trim().to_owned();
+            if profile.is_empty() || user_of(path) == Some(profile.clone()) {
+                return Ok(path.clone());
+            }
+            if !valid_user(&profile) {
+                return Err("A profile name has no spaces, @ or :".into());
+            }
+            return with_user(path, &profile)
+                .ok_or_else(|| "A profile name has no spaces, @ or :".into());
+        }
         let user = form.value("user").trim().to_owned();
-        if user.is_empty()
-            || !uses_password(path)
-            || uses_keys(path)
-            || user_of(path) == Some(user.clone())
-        {
+        if user.is_empty() || !uses_password(path) || user_of(path) == Some(user.clone()) {
             return Ok(path.clone());
         }
         if !valid_user(&user) {
@@ -244,7 +305,7 @@ impl App {
     /// Enter: checks the form and stores the connection. `false` when
     /// something is wrong (shown next to the field).
     fn connection_submit(&mut self, form: &mut Form, state: &ConnectionState) -> bool {
-        for id in ["address", "name", "user", "password", "access", "secret"] {
+        for id in ["address", "name", "user", "profile", "password", "access", "secret"] {
             form.set_error(id, None);
         }
         let fail = |form: &mut Form, id: &str, reason: &str| {
@@ -357,7 +418,8 @@ fn connection_help_lines() -> Vec<String> {
     [
         "Saves a server or folder in the drive list.",
         "",
-        "  Address    sftp://user@host/path, smb://…, davs://…, s3://bucket, agent://…",
+        "  Address    sftp://host[:port]/path, smb://…, davs://…, s3://bucket, agent://… (the",
+        "             patterns are listed under the box; user and password have their own fields)",
         "  Name       what the drive list calls it (the host, until you change it)",
         "  Login      Ask each time keeps the password in memory only; Save puts it in the",
         "             system keyring (S3 keys in ~/.aws/credentials); Keep as it is leaves",

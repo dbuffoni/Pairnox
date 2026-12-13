@@ -130,6 +130,25 @@ pub fn job(kind: &str, args: &Value) -> Result<JobReport> {
     Ok(serde_json::from_value(call("pnxr-op/job", json!([kind, args]))?)?)
 }
 
+/// Packs files and folders into one archive (a job of the queue). `options`
+/// may hold `format`, `level`, `password` and `conflict`.
+pub fn pack(sources: &[&str], archive: &str, options: &Value) -> Result<JobReport> {
+    Ok(serde_json::from_value(call("pnxr-op/pack", json!([sources, archive, options]))?)?)
+}
+
+/// Unpacks an archive into a folder (a job of the queue). `options` may hold
+/// `password` and `conflict`.
+pub fn unpack(archive: &str, destination: &str, options: &Value) -> Result<JobReport> {
+    Ok(serde_json::from_value(call("pnxr-op/unpack", json!([archive, destination, options]))?)?)
+}
+
+/// The path that points inside the archive file `archive` (the optional
+/// `inner` path is inside it), to use with `list`, `read_text` or `stat`.
+pub fn archive_path(archive: &str, inner: &str) -> Result<String> {
+    let value = call("pnxr-op/archive_path", json!([archive, inner]))?;
+    Ok(value.as_str().unwrap_or_default().to_owned())
+}
+
 /// What `fetch` answers.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Response {

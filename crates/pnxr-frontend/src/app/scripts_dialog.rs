@@ -17,6 +17,14 @@ use crate::manager::{self, ManagerRow};
 use crate::masks::AiScript;
 use crate::scripts::{self, Meta, Script};
 
+/// The longest file name, title and description of a script: they are shown in
+/// the Scripts list, and the Scripts window must hold them on a line.
+const NAME_MAX: usize = 24;
+const TITLE_MAX: usize = 28;
+const DESCRIPTION_MAX: usize = 48;
+/// The choice for a script that fits none of the command list's categories.
+const OTHER: &str = "Other (in Scripts)";
+
 /// The tabs of the script form.
 const TABS: [&str; 3] = ["Code", "Metadata", "Sandbox test"];
 const TAB_CODE: usize = 0;
@@ -210,11 +218,13 @@ impl App {
                 4,
             )
             .on_tab(TAB_CODE),
-            Control::text("name", "File name   ", name).on_tab(1),
-            Control::text("title", "Title       ", &meta.title).on_tab(1),
-            Control::text("description", "Description ", &meta.description).on_tab(1),
-            Control::text("category", "Category    ", &meta.category).on_tab(1),
-            Control::text("short", "Button name ", &meta.short).width(8).on_tab(1),
+            Control::text("name", "File name   ", name).max_len(NAME_MAX).on_tab(1),
+            Control::text("title", "Title       ", &meta.title).max_len(TITLE_MAX).on_tab(1),
+            Control::text("description", "Description ", &meta.description)
+                .max_len(DESCRIPTION_MAX)
+                .on_tab(1),
+            Self::category_control(&meta.category).on_tab(1),
+            Control::text("short", "Button name ", &meta.short).width(8).max_len(8).on_tab(1),
             Control::read_only(
                 "note",
                 "",
@@ -232,12 +242,40 @@ impl App {
         let mut form = Form::new(title, "save", controls)
             .with_tabs(&TABS)
             .with_keys(&[FormKey::Ai, FormKey::Test, FormKey::Save])
-            .with_extra(&["Ctrl+L: functions"]);
+            .with_extra(&["Ctrl+L: functions"])
+            .with_tab_keys(TAB_TEST, &[FormKey::Test, FormKey::Save], false)
+            .with_tab_keys(1, &[FormKey::Ai, FormKey::Test, FormKey::Save], false)
+            .with_tab_focus();
         form.focus = 0;
         if let Some(window) = form.code_window("code") {
             window.vocabulary = script_vocabulary();
         }
         form
+    }
+
+    /// The category choice: the built-in categories, or Other.
+    fn category_control(current: &str) -> Control {
+        let mut values: Vec<&str> = pnxr_config::Category::ALL.iter().map(|c| c.title()).collect();
+        values.push(OTHER);
+        let chosen = Self::category_choice(current);
+        let at = values.iter().position(|v| *v == chosen).unwrap_or(values.len() - 1);
+        Control::option("category", "Category    ", &values, at)
+    }
+
+    /// The option that stands for the category `name` written in a script.
+    fn category_choice(name: &str) -> String {
+        pnxr_config::Category::ALL
+            .iter()
+            .map(|c| c.title())
+            .find(|title| title.eq_ignore_ascii_case(name.trim()))
+            .unwrap_or(OTHER)
+            .to_owned()
+    }
+
+    /// What goes into the script's header for a category choice: nothing for
+    /// Other, which the command list puts under Scripts.
+    fn category_of(choice: &str) -> String {
+        if choice == OTHER { String::new() } else { choice.to_owned() }
     }
 
     /// The text the form would save: header from Metadata, then the code.
@@ -246,7 +284,7 @@ impl App {
         let meta = Meta {
             title: form.value("title").trim().to_owned(),
             description: form.value("description").trim().to_owned(),
-            category: form.value("category").trim().to_owned(),
+            category: Self::category_of(&form.value("category")),
             short: form.value("short").trim().to_owned(),
             id,
         };
@@ -277,6 +315,8 @@ impl App {
         }
         if press.chord.ctrl
             && press.chord.key == Key::Char('l')
+            && dialog.form.tab == TAB_CODE
+            && !dialog.form.tab_focus
             && dialog.form.code_window("code").is_some()
         {
             let form = FormDialog { purpose: FormPurpose::Script(state), ..dialog };
@@ -326,20 +366,26 @@ impl App {
         cursor: usize,
     ) -> Option<Overlay> {
         let lower = query.to_lowercase();
-        let words: Vec<(String, String)> = script_vocabulary()
+        let words: Vec<(String, String)> = function_docs()
             .into_iter()
+            .map(|d| (d.name, short_summary(&d.summary)))
             .filter(|(name, what)| {
                 lower.is_empty()
                     || name.to_lowercase().contains(&lower)
                     || what.to_lowercase().contains(&lower)
             })
             .collect();
+        // What starts with what is typed comes first.
+        let mut words = words;
+        if !lower.is_empty() {
+            words.sort_by_key(|(name, _)| !name.to_lowercase().starts_with(&lower));
+        }
         let mut items: Vec<String> =
-            words.iter().map(|(name, what)| format!("{name:<22} {what}")).collect();
+            words.iter().map(|(name, what)| format!("{name:<16} {what}")).collect();
         if items.is_empty() {
             items.push("No function matches.".into());
         }
-        let footer = hints::manager("insert", &["Backspace: erase"]);
+        let footer = hints::manager("insert", &["→: details", "Backspace: erase"]);
         let footer = if query.is_empty() {
             footer
         } else {
@@ -362,10 +408,24 @@ impl App {
         dialog: &mut ChooseDialog,
         press: &KeyPress,
     ) -> Option<bool> {
-        let ChoosePurpose::ScriptFunctions { form, .. } = &dialog.purpose else { return None };
+        let ChoosePurpose::ScriptFunctions { form, words } = &dialog.purpose else { return None };
         let mut query = dialog.query.clone().unwrap_or_default();
         let ctrl = press.chord.ctrl && !press.chord.alt;
         match (press.plain(), press.text) {
+            // Right goes into the function: what it does, what it needs, an example.
+            (Some(Key::Right), _) => {
+                let Some((name, _)) = words.get(dialog.cursor) else { return Some(true) };
+                let Some(doc) = function_docs().into_iter().find(|d| &d.name == name) else {
+                    return Some(true);
+                };
+                let mut back = dialog.clone();
+                back.cursor = dialog.cursor;
+                let mut details = MessageDialog::help(&doc.name, function_detail_lines(&doc));
+                details.then_choose = Some(Box::new(back));
+                details.back = true;
+                self.overlay = Some(Overlay::Message(details));
+                return Some(false);
+            }
             (Some(Key::Backspace), _) => {
                 query.pop();
             }
@@ -573,7 +633,7 @@ impl App {
         );
         form.set_text("title", &meta.title);
         form.set_text("description", &meta.description);
-        form.set_text("category", &meta.category);
+        form.set_option("category", &Self::category_choice(&meta.category));
         form.set_text("short", &meta.short);
         if state.file.is_none() && !answer.name.is_empty() {
             let name = self.free_script_name(&answer.name);
@@ -626,6 +686,74 @@ impl App {
 
 /// The words the script editor offers: the language's keywords, the names
 /// a script starts with and every function it can call.
+/// The first sentence of a function's summary, short enough for a list row.
+fn short_summary(summary: &str) -> String {
+    // The first sentence: a full stop after a letter or bracket, then a capital.
+    let chars: Vec<char> = summary.chars().collect();
+    let end = (1..chars.len().saturating_sub(2)).find(|&i| {
+        chars[i] == '.'
+            && chars[i + 1] == ' '
+            && chars[i + 2].is_uppercase()
+            && (chars[i - 1].is_alphanumeric() || chars[i - 1] == ')')
+    });
+    let sentence: String = match end {
+        Some(i) => chars[..i].iter().collect(),
+        None => summary.to_owned(),
+    };
+    let first = sentence.trim_end_matches('.');
+    if first.chars().count() > 70 {
+        let cut: String = first.chars().take(69).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        first.to_owned()
+    }
+}
+
+/// One function of the catalogue (what the editor's function list shows).
+struct FunctionDoc {
+    name: String,
+    summary: String,
+    signature: String,
+    needs: String,
+    example: String,
+}
+
+/// The lines of the details of a function: what it does, how to call it,
+/// what it needs and an example.
+fn function_detail_lines(doc: &FunctionDoc) -> Vec<String> {
+    let mut lines = vec![doc.summary.clone(), String::new()];
+    lines.push(format!("  Call      {}", doc.signature));
+    lines.push(format!("  Needs     {}", doc.needs));
+    lines.push(String::new());
+    lines.push("Example".to_owned());
+    lines.extend(doc.example.lines().map(|l| format!("  {l}")));
+    lines.push(String::new());
+    lines.push(
+        "Enter or Esc: back to the list (there Enter writes the name into the code).".to_owned(),
+    );
+    lines
+}
+
+/// The catalogue of what a script can call.
+#[cfg(feature = "scripting")]
+fn function_docs() -> Vec<FunctionDoc> {
+    pnxr_script::functions::functions()
+        .into_iter()
+        .map(|d| FunctionDoc {
+            name: d.name,
+            summary: d.summary,
+            signature: d.signature,
+            needs: d.needs,
+            example: d.example,
+        })
+        .collect()
+}
+
+#[cfg(not(feature = "scripting"))]
+fn function_docs() -> Vec<FunctionDoc> {
+    Vec::new()
+}
+
 fn script_vocabulary() -> Vec<(String, String)> {
     let mut words: Vec<(String, String)> = [
         "let", "const", "fn", "if", "else", "switch", "for", "in", "while", "loop", "break",

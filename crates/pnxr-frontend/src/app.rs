@@ -15,7 +15,7 @@ use std::time::SystemTime;
 use async_trait::async_trait;
 use pnxr_app::AppContext;
 use pnxr_archive::{ArchiveFormat, archive_root};
-use pnxr_config::{Action, Bookmark, ExportBundle, ImportMode, Key, Keymap};
+use pnxr_config::{Action, Bookmark, ImportMode, Key, Keymap};
 use pnxr_index::{SearchCriteria, SearchHit, SortKey, SortSpec};
 use pnxr_ops::{
     Conflict, ConflictAction, ConflictResolver, Resolution, apply_renames, rename_conflicts,
@@ -1576,15 +1576,7 @@ impl App {
             Action::Help => self.overlay = Some(Overlay::Help),
             Action::Menu => self.open_commands(),
             Action::Settings => self.open_settings(),
-            Action::ExportConfig => {
-                let suggestion = home_file("pairnox-settings.toml");
-                self.ask(
-                    "Export settings",
-                    "Write settings, bookmarks and connections to:",
-                    &suggestion,
-                    InputPurpose::ExportSettings,
-                );
-            }
+            Action::ExportConfig => self.ask_export_settings(),
             Action::ImportConfig => self.ask_import(),
             Action::FlatView => {
                 let request = self.workspace.active_mut().toggle_branch();
@@ -1812,13 +1804,6 @@ impl App {
                     let result = pnxr_ops::apply_change(&registry, &paths, &change).await;
                     done(result.map(|n| format!("Changed {n} item(s)")), None)
                 });
-            }
-            InputPurpose::ExportSettings => {
-                let file = expand_home(&text);
-                match ExportBundle::new(&self.context.config).write(&file) {
-                    Ok(()) => self.set_status(format!("Settings exported to {}", file.display())),
-                    Err(e) => self.set_error(e.to_string()),
-                }
             }
             InputPurpose::SettingValue { field, .. } => self.setting_typed(field, &text),
             InputPurpose::SendSettings(_) => self.send_settings(&text),

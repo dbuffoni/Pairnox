@@ -1,5 +1,6 @@
 //! Export listing and Import settings: one form each.
 
+use pnxr_app::backup::{Backup, ExportOptions};
 use pnxr_config::{ExportBundle, ImportMode};
 
 use super::*;
@@ -76,14 +77,101 @@ impl App {
             vec![
                 Control::text("file", "File", &home_file("pairnox-settings.toml")),
                 Control::option("mode", "Mode", &MODES, 0),
+                Control::password("passphrase", "Passphrase"),
                 Control::read_only(
                     "hint",
                     "",
-                    "Replace: all settings.  Merge: add bookmarks, connections and key overrides",
+                    "Replace: everything.  Merge: add to what is here.  Passphrase: only for saved logins and keys",
                 ),
             ],
         );
         self.overlay = Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::Import }));
+    }
+
+    /// Export settings: where to, and what goes in.
+    pub(super) fn ask_export_settings(&mut self) {
+        let form = Form::new(
+            "Export settings",
+            "export",
+            vec![
+                Control::text("file", "File", &home_file("pairnox-settings.zip")),
+                Control::check("scripts", "Scripts", true),
+                Control::check("plugins", "Plugins and their permissions", true),
+                Control::check("state", "State of this computer (window, last folders)", false),
+                Control::check("secrets", "Saved logins and API keys (encrypted)", false),
+                Control::password("passphrase", "Passphrase"),
+                Control::read_only(
+                    "hint",
+                    "",
+                    "Secrets need a passphrase.  A name ending in .toml: settings only",
+                ),
+            ],
+        );
+        self.overlay =
+            Some(Overlay::Form(FormDialog { form, purpose: FormPurpose::ExportSettings }));
+    }
+
+    /// A key in the Export settings form.
+    pub(super) fn export_settings_form_key(
+        &mut self,
+        mut dialog: FormDialog,
+        press: KeyPress,
+    ) -> Option<Overlay> {
+        match dialog.form.key(&press) {
+            FormEvent::Cancel => return None,
+            FormEvent::Help => {
+                let mut help = MessageDialog::help("Export settings", export_settings_help_lines());
+                help.back_stash = true;
+                self.stash = Some(Overlay::Form(dialog));
+                return Some(Overlay::Message(help));
+            }
+            FormEvent::Submit => {
+                dialog.form.set_error("file", None);
+                dialog.form.set_error("passphrase", None);
+                let file = expand_home(dialog.form.value("file").trim());
+                let wants_secrets = dialog.form.checked("secrets");
+                let passphrase = dialog.form.value("passphrase");
+                if wants_secrets && passphrase.is_empty() {
+                    dialog
+                        .form
+                        .set_error("passphrase", Some("Type a passphrase for the secrets".into()));
+                } else if file.extension().is_some_and(|e| e == "toml") {
+                    match ExportBundle::new(&self.context.config).write(&file) {
+                        Ok(()) => {
+                            self.set_status(format!("Settings exported to {}", file.display()));
+                            return None;
+                        }
+                        Err(e) => dialog.form.set_error("file", Some(e.to_string())),
+                    }
+                } else {
+                    let options = ExportOptions {
+                        scripts: dialog.form.checked("scripts"),
+                        plugins: dialog.form.checked("plugins"),
+                        machine_state: dialog.form.checked("state"),
+                        secrets_passphrase: wants_secrets.then_some(passphrase),
+                    };
+                    match pnxr_app::backup::export(
+                        &self.context.paths,
+                        &self.context.config,
+                        self.context.secrets.as_ref(),
+                        &options,
+                        &file,
+                    ) {
+                        Ok(report) => {
+                            self.set_status(format!(
+                                "Exported to {}: {}",
+                                file.display(),
+                                report.one_line()
+                            ));
+                            return None;
+                        }
+                        Err(e) => dialog.form.set_error("file", Some(e)),
+                    }
+                }
+            }
+            FormEvent::Changed | FormEvent::None | FormEvent::Key(_) => {}
+        }
+        Some(Overlay::Form(dialog))
     }
 
     /// A key in the Import form.
@@ -102,21 +190,39 @@ impl App {
             }
             FormEvent::Submit => {
                 dialog.form.set_error("file", None);
-                match ExportBundle::read(&expand_home(dialog.form.value("file").trim())) {
-                    Ok(bundle) => {
+                dialog.form.set_error("passphrase", None);
+                let file = expand_home(dialog.form.value("file").trim());
+                let passphrase = dialog.form.value("passphrase");
+                let passphrase = (!passphrase.is_empty()).then_some(passphrase);
+                match Backup::read(&file, passphrase.as_deref()) {
+                    Ok(backup) => {
                         let mode = if dialog.form.value("mode") == "Merge" {
                             ImportMode::Merge
                         } else {
                             ImportMode::Replace
                         };
-                        self.context.config = bundle.apply(&self.context.config, mode);
-                        self.apply_settings();
-                        if self.save_settings() {
-                            self.set_status("Settings imported");
+                        let imported = backup.import(
+                            &self.context.paths,
+                            self.context.secrets.as_ref(),
+                            &self.context.config,
+                            mode,
+                        );
+                        match imported {
+                            Ok((config, report)) => {
+                                self.context.config = config;
+                                self.apply_settings();
+                                if self.save_settings() {
+                                    self.set_status(format!("Imported: {}", report.one_line()));
+                                }
+                                return None;
+                            }
+                            Err(e) => dialog.form.set_error("file", Some(e)),
                         }
-                        return None;
                     }
-                    Err(e) => dialog.form.set_error("file", Some(e.to_string())),
+                    Err(e) if e.contains("passphrase") => {
+                        dialog.form.set_error("passphrase", Some(e));
+                    }
+                    Err(e) => dialog.form.set_error("file", Some(e)),
                 }
             }
             FormEvent::Changed | FormEvent::None | FormEvent::Key(_) => {}
@@ -141,13 +247,32 @@ fn export_help_lines() -> Vec<String> {
     .collect()
 }
 
+fn export_settings_help_lines() -> Vec<String> {
+    [
+        "Writes your settings, and what goes with them, to one zip file.",
+        "",
+        "  File         where to write it (a name ending in .toml: settings only)",
+        "  Scripts      your scripts",
+        "  Plugins      installed plugins and what they may do",
+        "  State        window size, last folders and statistics of this computer",
+        "  Secrets      saved logins, AI keys and certificates, encrypted with the",
+        "               passphrase (without it nobody can read them)",
+        "",
+        "Enter exports; Esc cancels.",
+    ]
+    .iter()
+    .map(|l| (*l).to_owned())
+    .collect()
+}
+
 fn import_help_lines() -> Vec<String> {
     [
         "Reads settings that were exported (Export settings).",
         "",
-        "  File    the settings file to read",
-        "  Mode    Replace changes all your settings; Merge only adds the bookmarks,",
-        "          connections and key overrides it holds",
+        "  File        the file to read (a zip, or a settings file of an older version)",
+        "  Mode        Replace changes everything the file holds; Merge adds to what is",
+        "              here (bookmarks, connections, key overrides, scripts, plugins)",
+        "  Passphrase  needed only for saved logins and keys; without it they are skipped",
         "",
         "Enter imports; Esc cancels.",
     ]

@@ -3933,8 +3933,12 @@ dependencies = [
  "pnxr-transfer",
  "pnxr-vfs",
  "pnxr-webdav",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
+ "toml",
+ "zip",
 ]
 
 [[package]]

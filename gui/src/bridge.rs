@@ -83,6 +83,8 @@ pub struct CommanderRust {
     sized: bool,
     /// The last published screen, to skip unchanged updates.
     last: String,
+    /// The self test waits for the window to lay out before a mouse step.
+    waiting: bool,
 }
 
 /// The window's size at start: `--size`, else the one remembered from the
@@ -113,6 +115,7 @@ impl Default for CommanderRust {
             columns: 100,
             sized: false,
             last: String::new(),
+            waiting: false,
         }
     }
 }
@@ -434,7 +437,7 @@ impl qobject::Commander {
             && rust.app.as_ref().is_some_and(|app| {
                 !app.is_busy() || app.pending_conflict().is_some() || app.waits_for_the_user()
             });
-        if !idle {
+        if !idle || rust.waiting {
             return;
         }
         let Some(test) = rust.test.as_mut() else { return };
@@ -444,6 +447,37 @@ impl qobject::Commander {
                 let seq = rust.paste_seq + 1;
                 self.as_mut().set_paste_seq(seq);
                 return self.refresh();
+            }
+            // Mouse steps (window pixels): `Click:x,y`, `Double:x,y`,
+            // `Drag:x1,y1,x2,y2`.
+            if let Some((item, steps)) = mouse_steps(&chord) {
+                // The window lays out what the last key changed only when
+                // it draws a frame: wait for one, so the mouse finds the
+                // controls where the picture shows them.
+                rust.waiting = true;
+                let thread = self.qt_thread();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let _ = thread.queue(move |mut this| {
+                        for (step, x, y) in steps {
+                            // Relative to an item: where it is in this window.
+                            let (x, y) = match &item {
+                                Some(name) => match crate::ffi::item_point(name, x, y) {
+                                    Some(point) => point,
+                                    None => {
+                                        eprintln!("pnxr-gui: self test: no item {name}");
+                                        break;
+                                    }
+                                },
+                                None => (x, y),
+                            };
+                            crate::ffi::send_mouse(step, x, y);
+                        }
+                        this.as_mut().rust_mut().waiting = false;
+                        this.refresh();
+                    });
+                });
+                return;
             }
             match chord.parse::<pnxr_config::KeyChord>() {
                 Ok(_) => {
@@ -468,6 +502,33 @@ impl qobject::Commander {
         ENDED_EARLY.store(true, Ordering::SeqCst);
         self.as_mut().set_running(false);
     }
+}
+
+/// The mouse events of a self-test step like `Click:120,300`, `Double:120,300`
+/// or `Drag:120,300,260,300` (window pixels), with the item they are relative
+/// to when given as `Click:field-request@40,12`; `None` for anything else.
+type MouseSteps = (Option<String>, Vec<(crate::ffi::MouseStep, i32, i32)>);
+
+fn mouse_steps(text: &str) -> Option<MouseSteps> {
+    use crate::ffi::MouseStep::{DoubleClick, Move, Press, Release};
+    let (name, rest) = text.split_once(':')?;
+    let (item, numbers) = match rest.split_once('@') {
+        Some((item, numbers)) => (Some(item.to_owned()), numbers),
+        None => (None, rest),
+    };
+    let n: Vec<i32> = numbers.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
+    let steps = match (name, n.as_slice()) {
+        ("Click", &[x, y]) => vec![(Press, x, y), (Release, x, y)],
+        ("Double", &[x, y]) => vec![(Press, x, y), (Release, x, y), (DoubleClick, x, y)],
+        ("Drag", &[x1, y1, x2, y2]) => vec![
+            (Press, x1, y1),
+            (Move, (x1 + x2) / 2, (y1 + y2) / 2),
+            (Move, x2, y2),
+            (Release, x2, y2),
+        ],
+        _ => return None,
+    };
+    Some((item, steps))
 }
 
 /// Loads the configuration and creates the application on the startup
