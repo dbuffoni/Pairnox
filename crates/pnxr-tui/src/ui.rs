@@ -1578,6 +1578,11 @@ fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Opti
         "option" => {
             (vec![Span::raw(label), Span::styled(format!("< {} >", control.text), focus)], None, 0)
         }
+        "readonly" if control.marked => (
+            vec![Span::styled(control.text.clone(), Style::new().add_modifier(Modifier::BOLD))],
+            None,
+            0,
+        ),
         "readonly" => (vec![Span::styled(control.text.clone(), dim())], None, 0),
         "list" => (Vec::new(), None, 0),
         _ => {
@@ -1589,7 +1594,12 @@ fn draw_control(control: &ControlView, room: usize) -> (Vec<Span<'static>>, Opti
             let chars: Vec<char> = control.text.chars().collect();
             let first = control.cursor.saturating_sub(field_width.saturating_sub(1));
             let at = label.chars().count() + control.cursor.saturating_sub(first);
-            let style = Style::new().bg(Color::DarkGray);
+            // Red while what is typed is not valid yet, blue once it is.
+            let style = match control.validity {
+                Some(false) => Style::new().bg(Color::DarkGray).fg(Color::LightRed),
+                Some(true) => Style::new().bg(Color::DarkGray).fg(Color::LightBlue),
+                None => Style::new().bg(Color::DarkGray),
+            };
             let mut spans = vec![Span::raw(label)];
             spans.extend(field_spans(&chars, first, field_width, Some(control.selection), style));
             (spans, control.focused.then_some(at), first)

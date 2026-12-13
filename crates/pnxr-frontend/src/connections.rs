@@ -72,7 +72,69 @@ const KINDS: &[Kind] = &[
         sample: "s3://bucket[/path]",
         password: "~/.aws/credentials or the AWS_* variables",
     },
+    Kind {
+        scheme: "rclone",
+        name: "cloud drive through rclone",
+        sample: "rclone:REMOTE:path",
+        password: "kept by rclone (rclone config)",
+    },
 ];
+
+/// How many address patterns there are (one line each under the address).
+pub const PATTERN_COUNT: usize = 8;
+
+/// The patterns of the addresses, one per line, always the same ones.
+pub fn patterns() -> Vec<String> {
+    KINDS.iter().map(|k| format!("  {:<32} {}", k.sample, k.name)).collect()
+}
+
+/// The text over the patterns while the address is not valid yet.
+pub const PATTERNS_TITLE: &str =
+    "Address patterns ([:port] is optional; the user has its own field):";
+
+/// The pattern (its place in [`patterns`]) that fits what is typed best:
+/// the one whose protocol was typed, or else the first that starts with it.
+pub fn best_match(text: &str) -> Option<usize> {
+    let typed = text.trim().to_ascii_lowercase();
+    if typed.is_empty() {
+        return None;
+    }
+    KINDS
+        .iter()
+        .position(|k| typed.starts_with(&format!("{}:", k.scheme)))
+        .or_else(|| KINDS.iter().position(|k| k.sample.to_ascii_lowercase().starts_with(&typed)))
+}
+
+/// How an address is shown in the field: without `user@`, and an rclone
+/// drive as `rclone:REMOTE:path`.
+pub fn address_text(path: &VfsPath) -> String {
+    if path.scheme() == "rclone" {
+        return format!("rclone:{}:{}", path.authority(), path.path().trim_start_matches('/'));
+    }
+    without_user(path)
+}
+
+/// Checks `rclone:REMOTE:path`.
+fn check_rclone(text: &str) -> Result<Checked, String> {
+    let kind = kind_of("rclone").expect("rclone is a kind");
+    let rest = text.strip_prefix("rclone:").unwrap_or(text);
+    let rest = rest.strip_prefix("//").unwrap_or(rest);
+    let remote = rest.split([':', '/']).next().unwrap_or("");
+    if remote.is_empty() {
+        return Err(format!("The rclone remote is missing, e.g. {}", kind.sample));
+    }
+    if remote.contains(|c: char| c.is_whitespace() || c == '@') {
+        return Err(format!("{remote:?} is not a remote name (see `rclone listremotes`)"));
+    }
+    let path = VfsPath::parse(text).map_err(|e| e.to_string())?;
+    Ok(Checked {
+        path,
+        summary: format!("{} · remote {remote}", kind.name),
+        password: None,
+        warning: None,
+        secret: None,
+    })
+}
 
 fn kind_of(scheme: &str) -> Option<&'static Kind> {
     let scheme = match scheme {
@@ -192,6 +254,9 @@ pub fn check(text: &str) -> Result<Checked, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err(format!("Type a location, for example {}", KINDS[0].sample));
+    }
+    if text.to_ascii_lowercase().starts_with("rclone:") {
+        return check_rclone(text);
     }
     let Some(parts) = address().captures(text) else {
         // Not scheme://…: a local path, or a mistake.
@@ -475,6 +540,33 @@ mod tests {
         assert!(check("agent://build01").is_ok());
         assert!(check("/tmp").is_ok(), "local paths stay valid");
         assert!(check("file:///tmp").is_ok());
+    }
+
+    #[test]
+    fn rclone_addresses_are_checked_and_the_patterns_are_all_there() {
+        let ok = check("rclone:gdrive:Photos/2026").unwrap();
+        assert_eq!(ok.path.to_string(), "rclone://gdrive/Photos/2026");
+        assert_eq!(ok.summary, "cloud drive through rclone · remote gdrive");
+        assert_eq!(address_text(&ok.path), "rclone:gdrive:Photos/2026");
+        assert!(check("rclone:gdrive:").is_ok() && check("rclone:gdrive").is_ok());
+        assert!(check("rclone:").unwrap_err().contains("remote is missing"));
+        assert!(check("rclone:my drive:x").unwrap_err().contains("not a remote name"));
+        assert!(!uses_password(&ok.path));
+        assert_eq!(patterns().len(), PATTERN_COUNT);
+        assert!(patterns().iter().any(|l| l.contains("rclone:REMOTE:path")));
+    }
+
+    #[test]
+    fn the_pattern_that_fits_is_found() {
+        let at = |t: &str| best_match(t).map(|i| KINDS[i].scheme);
+        assert_eq!(at(""), None);
+        assert_eq!(at("sm"), Some("smb"));
+        assert_eq!(at("davs://h"), Some("davs"));
+        assert_eq!(at("dav"), Some("davs"), "the first that starts with it");
+        assert_eq!(at("dav://h"), Some("dav"));
+        assert_eq!(at("sftp://me@nas/x"), Some("sftp"));
+        assert_eq!(at("rclone:gd"), Some("rclone"));
+        assert_eq!(at("zzz"), None);
     }
 
     #[test]

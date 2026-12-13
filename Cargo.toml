@@ -62,6 +62,7 @@ pnxr-agent = { path = "crates/pnxr-agent" }
 pnxr-ssh = { path = "crates/pnxr-ssh" }
 pnxr-sftp = { path = "crates/pnxr-sftp" }
 pnxr-webdav = { path = "crates/pnxr-webdav" }
+pnxr-rclone = { path = "crates/pnxr-rclone" }
 pnxr-s3 = { path = "crates/pnxr-s3" }
 pnxr-smb = { path = "crates/pnxr-smb" }
 pnxr-tls = { path = "crates/pnxr-tls" }

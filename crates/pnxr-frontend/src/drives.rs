@@ -69,6 +69,7 @@ impl Drive {
                 Some("scs") => "Serve".to_owned(),
                 Some("s3") => "S3".to_owned(),
                 Some("smb") => "SMB".to_owned(),
+                Some("rclone") => "Cloud".to_owned(),
                 Some("dav" | "davs" | "webdav" | "webdavs") => "WebDAV".to_owned(),
                 Some(other) => other.to_uppercase(),
                 None => "Remote".to_owned(),
@@ -93,6 +94,7 @@ pub fn connection_kind(location: &str) -> Option<&'static str> {
         "sftp" => "SFTP over SSH",
         "s3" => "S3",
         "smb" => "SMB",
+        "rclone" => "cloud drive through rclone",
         "dav" | "davs" | "webdav" | "webdavs" => "WebDAV",
         _ => return None,
     })

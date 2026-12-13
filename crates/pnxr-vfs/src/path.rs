@@ -60,6 +60,11 @@ impl VfsPath {
     /// assert_eq!(p.path(), "/www");
     /// ```
     pub fn parse(input: &str) -> Result<Self> {
+        // `rclone:REMOTE:path` is how a person writes a cloud drive; it is held
+        // as `rclone://REMOTE/path`.
+        if let Some(rewritten) = rclone_address(input) {
+            return Self::parse(&rewritten);
+        }
         let invalid = |reason| VfsError::InvalidPath { input: input.to_owned(), reason };
 
         let Some((scheme, rest)) = split_scheme(input) else {
@@ -292,6 +297,19 @@ impl VfsPath {
 /// Splits `"scheme://rest"` into its parts. The scheme is made of letters,
 /// digits, `+`, `-` and `.` and is lowercased. Unlike RFC 3986 it may start
 /// with a digit, so that `7z://` works.
+/// `rclone:REMOTE:path` as `rclone://REMOTE/path` (`None` for any other text,
+/// and for the second form itself).
+fn rclone_address(input: &str) -> Option<String> {
+    let rest = input.trim().strip_prefix("rclone:")?;
+    if rest.starts_with("//") {
+        return None;
+    }
+    Some(match rest.split_once(':') {
+        Some((remote, path)) => format!("rclone://{remote}/{}", path.trim_start_matches('/')),
+        None => format!("rclone://{rest}/"),
+    })
+}
+
 fn split_scheme(input: &str) -> Option<(String, &str)> {
     let (scheme, rest) = input.split_once("://")?;
     let mut chars = scheme.chars();

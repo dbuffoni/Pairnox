@@ -9,6 +9,10 @@ Rectangle {
     id: box
     property string title: ""
     property string hint: ""
+    // Every key row the dialog can show (a form with tabs): the window keeps the room
+    // of the longest, so it does not change size, and move, with the tab.
+    property var hintVariants: []
+    property real hintRoom: 0
     // Set by a text that does not fit, for a key row that says so.
     property bool overflows: false
     property color hintColor: Qt.rgba(theme.ink.r, theme.ink.g, theme.ink.b, 0.85)
@@ -32,11 +36,42 @@ Rectangle {
     readonly property real room: Math.max(100, theme.height - theme.keyBarSpace)
     width: Math.min(maxWidth, Math.max(theme.width * 0.6, 560))
     height: Math.min(room * 0.9, fixedHeight > 0 ? fixedHeight
-            : header.height + Math.max(column.implicitHeight, minContent) + footer.implicitHeight + 44)
+            : header.height + Math.max(column.implicitHeight, minContent)
+            + Math.max(footer.implicitHeight, hintRoom) + 44)
     color: palette.window
     border.color: palette.highlight
     border.width: 2
     radius: 4
+
+    // Each "Key: verb" part stays whole: a break falls between parts.
+    // The key is bold, so the eye finds it.
+    function styled(hint) {
+        var escaped = function (t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+        return hint.split("    ").map(function (part) {
+            var colon = part.indexOf(": ")
+            var key = colon > 0 ? part.slice(0, colon + 1) : ""
+            var rest = colon > 0 ? part.slice(colon + 1) : part
+            var plain = function (t) { return escaped(t).replace(/ /g, "&nbsp;").replace(/\//g, "/\u2060") }
+            // A key never breaks, so its slash needs no joiner.
+            var plainKey = function (t) { return escaped(t).replace(/ /g, "&nbsp;") }
+            return (key ? "<b>" + plainKey(key) + "</b>" : "") + plain(rest)
+        }).join("&nbsp;&nbsp;&nbsp; ")
+    }
+
+    // The key rows that are not shown now, laid out only to measure them.
+    Repeater {
+        model: box.hintVariants
+        delegate: Label {
+            visible: false
+            width: box.width - 32
+            text: box.styled(modelData)
+            textFormat: Text.StyledText
+            wrapMode: Text.Wrap
+            font.pointSize: box.theme.font.pointSize
+            onImplicitHeightChanged: box.hintRoom = Math.max(box.hintRoom, implicitHeight)
+            Component.onCompleted: box.hintRoom = Math.max(box.hintRoom, implicitHeight)
+        }
+    }
 
     Label {
         id: header
@@ -68,16 +103,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
         width: parent.width - 32
-        // Each "Key: verb" part stays whole: a break falls between parts.
-        // The key is bold, so the eye finds it.
-        function escaped(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
-        text: box.hint.split("    ").map(function (part) {
-            var colon = part.indexOf(": ")
-            var key = colon > 0 ? part.slice(0, colon + 1) : ""
-            var rest = colon > 0 ? part.slice(colon + 1) : part
-            var plain = function (t) { return escaped(t).replace(/ /g, "&nbsp;").replace(/\//g, "/\u2060") }
-            return (key ? "<b>" + plain(key) + "</b>" : "") + plain(rest)
-        }).join("&nbsp;&nbsp;&nbsp; ")
+        text: box.styled(box.hint)
         textFormat: Text.StyledText
         visible: text !== ""
         wrapMode: Text.Wrap
