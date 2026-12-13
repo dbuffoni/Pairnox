@@ -81,3 +81,6 @@ Template:
 | 0072 | [Plugins live in their own repository](0072-plugins-live-in-their-own-repository.md) | Accepted |
 | 0073 | [Several panels per side, as tabs or stacked](0073-several-panels-per-side.md) | Accepted |
 | 0074 | [The quick filter is a bar above the panel](0074-quick-filter-bar.md) | Accepted |
+| 0075 | [Cloud drives through the system rclone, served as local WebDAV](0075-cloud-drives-through-rclone.md) | Accepted |
+| 0076 | [Dialogs keep their layout across tabs, and Up goes back to the tab bar](0076-dialogs-keep-their-layout-across-tabs.md) | Accepted |
+| 0077 | [The new-connection form keeps its size and colours the address](0077-connection-form-keeps-its-size.md) | Accepted |

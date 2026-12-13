@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.7 (in progress)
+
+- **Cloud drives through rclone.** `rclone:REMOTE:path` opens a remote you made with
+  `rclone config` (Google Drive, Dropbox, OneDrive…) like any folder. Pairnox starts
+  `rclone serve webdav` for it on 127.0.0.1 with a password made for that connection and stops
+  it when the connection goes away; it never sees your cloud credentials. Needs rclone
+  installed (`PNXR_RCLONE` names it when it is not in the PATH). See the manual and ADR 0075.
+- **Dialogs with tabs keep their layout.** The rows of a shorter tab no longer spread out, and
+  the tab bar stays where it is. **Up** at the top of a tab (first control, cursor on the first
+  line) goes back to the tab bar; Left and Right change tab, Down goes in.
+- **The new-connection dialog keeps its size.** All address patterns are always listed (the one
+  that fits what you type in bold, `rclone:REMOTE:path` among them) and the address is red
+  until it is valid, then blue; no error text while you type.
+
 ## 0.9.5 (in progress)
 
 - **Ctrl+C, Ctrl+X and Ctrl+V are cut, copy and paste, everywhere.** In the panels they work on

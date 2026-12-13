@@ -306,6 +306,11 @@ and End, which move in the answer. The key row then says `PgUp/PgDn:
 scroll`, and in the terminal the first and last rows count the lines out of
 sight.
 
+A dialog with tabs (the script editor) has the same size on every tab and the tab bar
+never moves. **Ctrl+PageUp** and **Ctrl+PageDown** change tab from anywhere. **Up** in the
+first control of a tab, with the cursor on its first line, goes back to the tab bar (the
+key row says `Up: tab bar`); there Left and Right change tab, and Down, Enter or Tab go in.
+
 ### Typing and pasting
 
 Every question (new folder, go to, a connection's address, a password…) is a
@@ -713,6 +718,7 @@ Every command works the same on remote locations, written as URIs:
 | Amazon S3 and compatible services | `s3://bucket/dir` |
 | A server running the Pairnox agent over SSH | `agent://host/dir` |
 | A server running `pnxr serve` | `scs://host:7443/dir` |
+| A cloud drive through rclone (Google Drive, Dropbox…) | `rclone:gdrive:Photos` |
 | Inside an archive | `zip:///home/me/site.zip!/css` |
 
 ### One list for drives and connections
@@ -725,8 +731,8 @@ and rows are grouped as disks, servers and archives:
 
 - **Disk**: your home folder, the root and the disks and network shares
   mounted on this computer (drive letters on Windows, `/Volumes` on macOS).
-- **SFTP**, **Agent**, **Serve** (`pnxr serve`), **SMB**, **WebDAV**, **S3**:
-  saved connections, one type each.
+- **SFTP**, **Agent**, **Serve** (`pnxr serve`), **SMB**, **WebDAV**, **S3**, **Cloud**
+  (rclone): saved connections, one type each.
 - **Archive**: a saved location inside an archive file.
 
 Enter opens the highlighted row in the active panel, the same way for every
@@ -743,14 +749,15 @@ until you type your own), where the **Login** is kept, and the **User** and
 them. Enter saves it, opens it and keeps it in the list. **Delete** removes a
 saved connection; the drives of this computer stay.
 
-The address starts empty, with an example (`e.g. sftp://user@host/path`).
-The line under it says what it understood (`SFTP over SSH · host nas · port 22
-· user me`) or what is wrong (`Port 99999 is not between 1 and 65535`, a
-missing host or share, a bad bucket name); Enter on a wrong address keeps the
-form open with the reason next to the field. The login fields appear when the
-address says the server needs one. If you type a password in the address
-(`dav://anna:secret@host`), the user and the password move to their fields,
-out of the address. The **Show** box writes the password out.
+The form keeps one size whatever you type. Under the address, all the patterns
+are listed (`sftp://host[:22]/path`, `smb://host[:445]/share[/path]`, `s3://bucket[/path]`,
+`rclone:REMOTE:path`…) and the one that fits what you have typed is in bold. The address
+itself is **red** until it is valid and **blue** once it is, and the line above the patterns
+then says what it understood (`SFTP over SSH · host nas · port 22 · user me`); there is no
+error text while you type. Enter on a red address only brings the cursor back to it. The
+login fields appear when the address says the server needs one. If you type a password in
+the address (`dav://anna:secret@host`), the user and the password move to their fields, out
+of the address. The **Show** box writes the password out.
 
 **F4** edits a saved connection in the same form, filled in. **Ctrl+T** tests
 it: in the drive list, and also inside the form, before anything is saved;
@@ -760,6 +767,30 @@ with a hint: wrong credentials, closed port, unknown host); in the drive list
 a log window shows each step with its time. Connections are also kept in
 `[[connections]]` in the settings file, so they travel with exported and
 shared settings.
+
+### Cloud drives through rclone
+
+Google Drive, Dropbox, OneDrive and the other services [rclone](https://rclone.org) knows
+are opened with the rclone already installed on your computer:
+
+1. Install rclone and run `rclone config` once to make a remote (say `gdrive`). Pairnox
+   never asks for or stores a cloud login: it stays in rclone's own settings.
+2. In **New connection…** (or in *Go to*) write `rclone:gdrive:` for the top of the
+   drive, or `rclone:gdrive:Photos/2026` for a folder. Name it and Enter.
+
+When you open it, Pairnox starts `rclone serve webdav gdrive:` in the background, on
+`127.0.0.1` only and on a free port, protected by a random password made for this
+connection (never written to disk or to a log; rclone gets it through its environment, not
+on its command line). Pairnox talks to that local server with its WebDAV engine, so
+copy, move, search, the viewer and the queue work as on any server. The rclone process
+ends when the connection is closed or Pairnox ends.
+
+If it does not work, the message says why: *rclone was not found* (install it, put it in
+the PATH, or set the environment variable `PNXR_RCLONE` to its full path, for example
+`C:\Tools\rclone.exe` on Windows); *rclone has no remote named …* (it lists the remotes it
+knows; make one with `rclone config`); *rclone stopped at once* or *did not start* (followed
+by the last lines rclone wrote, usually a broken configuration). `PNXR_RCLONE_FLAGS` adds
+flags to `serve webdav`, for example `--vfs-cache-mode full`.
 
 ### The login of a connection
 

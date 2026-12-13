@@ -3925,6 +3925,7 @@ dependencies = [
  "pnxr-index",
  "pnxr-ops",
  "pnxr-providers",
+ "pnxr-rclone",
  "pnxr-s3",
  "pnxr-secrets",
  "pnxr-sftp",
@@ -4232,6 +4233,19 @@ dependencies = [
  "trash",
  "windows-sys 0.61.2",
  "xattr",
+]
+
+[[package]]
+name = "pnxr-rclone"
+version = "0.9.5"
+dependencies = [
+ "async-trait",
+ "getrandom 0.3.4",
+ "hex",
+ "pnxr-vfs",
+ "pnxr-webdav",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

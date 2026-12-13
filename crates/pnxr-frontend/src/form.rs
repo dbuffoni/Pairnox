@@ -128,6 +128,11 @@ pub struct Control {
     pub ids: Vec<usize>,
     /// The items of a list the user left out (by place among all the items).
     pub left_out: Vec<bool>,
+    /// Whether what is typed is valid: `Some(false)` is drawn red, `Some(true)`
+    /// blue, `None` as usual.
+    pub validity: Option<bool>,
+    /// A read-only line that stands out (the pattern that fits what is typed).
+    pub marked: bool,
 }
 
 impl Control {
@@ -153,6 +158,8 @@ impl Control {
             max_len: 0,
             ids: Vec::new(),
             left_out: Vec::new(),
+            validity: None,
+            marked: false,
         }
     }
 
@@ -351,6 +358,9 @@ pub struct Form {
     /// Tabs that show only some of the keys: (tab, keys, whether the extra
     /// hint parts show too).
     pub tab_keys: Vec<(usize, Vec<FormKey>, bool)>,
+    /// The room (text lines, rows) the form keeps whatever is shown in it, so
+    /// that a form whose lines come and go (a connection) keeps its size.
+    pub reserve: (usize, usize),
 }
 
 impl Form {
@@ -370,6 +380,7 @@ impl Form {
             tab_focus: false,
             tab_focusable: false,
             tab_keys: Vec::new(),
+            reserve: (0, 0),
         };
         form.focus = form.focusable().first().copied().unwrap_or(0);
         form
@@ -385,6 +396,12 @@ impl Form {
     /// Declares the keys it reports.
     pub fn with_keys(mut self, keys: &[FormKey]) -> Self {
         self.keys = keys.to_vec();
+        self
+    }
+
+    /// Keeps the room of `lines` text lines in `rows` rows, whatever is shown.
+    pub fn with_reserve(mut self, lines: usize, rows: usize) -> Self {
+        self.reserve = (lines, rows);
         self
     }
 
@@ -414,7 +431,34 @@ impl Form {
     /// Gives it tabs.
     pub fn with_tabs(mut self, tabs: &[&str]) -> Self {
         self.tabs = tabs.iter().map(|t| (*t).to_owned()).collect();
+        // Every form with tabs can put the focus on the tab bar (Up from the top).
+        self.tab_focusable = self.tabs.len() > 1;
         self
+    }
+
+    /// The cursor is at the very top of the first control of the shown tab, so
+    /// that Up has nowhere to go inside the tab: it goes to the tab bar.
+    fn at_top(&self) -> bool {
+        if self.tabs.len() < 2 || !self.tab_focusable || self.tab_focus {
+            return false;
+        }
+        if self.focusable().first() != Some(&self.focus) {
+            return false;
+        }
+        let Some(c) = self.controls.get(self.focus) else { return false };
+        match &c.kind {
+            Kind::Code => c.code.as_ref().is_some_and(|code| {
+                code.window.prompt.is_none()
+                    && code.window.popup.is_none()
+                    && code.window.buffer.cursor().line == 0
+            }),
+            Kind::Multi => {
+                let text: Vec<char> = c.field.text().chars().collect();
+                !text[..c.field.cursor().min(text.len())].contains(&'\n')
+            }
+            Kind::List => c.selected == 0,
+            _ => true,
+        }
     }
 
     /// The control named `id`.
@@ -489,6 +533,20 @@ impl Form {
     pub fn set_error(&mut self, id: &str, error: Option<String>) {
         if let Some(c) = self.control_mut(id) {
             c.error = error;
+        }
+    }
+
+    /// Colours the text of `id` by whether it is valid (`None`: not coloured).
+    pub fn set_validity(&mut self, id: &str, validity: Option<bool>) {
+        if let Some(c) = self.control_mut(id) {
+            c.validity = validity;
+        }
+    }
+
+    /// Makes the read-only line `id` stand out, or not.
+    pub fn set_marked(&mut self, id: &str, marked: bool) {
+        if let Some(c) = self.control_mut(id) {
+            c.marked = marked;
         }
     }
 
@@ -670,10 +728,23 @@ impl Form {
 
     /// The lines of the tallest tab, 0 for a form without tabs.
     pub fn tab_lines(&self) -> usize {
-        if self.tabs.len() < 2 {
-            return 0;
-        }
-        (0..self.tabs.len()).map(|t| self.lines_on(t)).max().unwrap_or(0)
+        let tallest = if self.tabs.len() < 2 {
+            0
+        } else {
+            (0..self.tabs.len()).map(|t| self.lines_on(t)).max().unwrap_or(0)
+        };
+        tallest.max(self.reserve.0)
+    }
+
+    /// The most rows any tab has (0 for a form without tabs): a window
+    /// adds its spacing for each, so every tab gets the same height.
+    pub fn tab_rows(&self) -> usize {
+        let most = if self.tabs.len() < 2 {
+            0
+        } else {
+            (0..self.tabs.len()).map(|t| self.rows_on(t).len()).max().unwrap_or(0)
+        };
+        most.max(self.reserve.1)
     }
 
     fn rows_on(&self, tab: usize) -> Vec<Vec<usize>> {
@@ -708,6 +779,40 @@ impl Form {
 
     /// The bottom row: `hints::form` with the declared keys.
     pub fn hint(&self) -> String {
+        self.hint_with(self.at_top())
+    }
+
+    /// Every bottom row this form can show (on each tab, with the focus on the
+    /// bar or on a control, with or without `Up: tab bar`), so that a window
+    /// can keep the room of the longest and not change size with the tab.
+    /// Empty for a form without tabs.
+    pub fn hint_variants(&self) -> Vec<String> {
+        if self.tabs.len() < 2 {
+            return Vec::new();
+        }
+        let mut probe = self.clone();
+        // The code boxes and lists weigh nothing here, only the keys do.
+        for c in &mut probe.controls {
+            c.code = None;
+        }
+        let mut all: Vec<String> = Vec::new();
+        for tab in 0..self.tabs.len() {
+            probe.tab = tab;
+            probe.tab_focus = true;
+            all.push(probe.hint_with(false));
+            probe.tab_focus = false;
+            for i in probe.focusable() {
+                probe.focus = i;
+                all.push(probe.hint_with(false));
+                all.push(probe.hint_with(true));
+            }
+        }
+        all.sort();
+        all.dedup();
+        all
+    }
+
+    fn hint_with(&self, up_to_tabs: bool) -> String {
         let (keys, with_extra) = self.keys_here();
         let quiet = self.tab_keys.iter().any(|(t, ..)| *t == self.tab);
         let mut extra: Vec<&str> = FormKey::ALL
@@ -724,6 +829,9 @@ impl Form {
         }
         if self.tabs.len() > 1 {
             extra.push("Ctrl+PgUp/PgDn: tab");
+            if up_to_tabs {
+                extra.push("Up: tab bar");
+            }
         }
         let multi = self
             .controls
@@ -796,6 +904,11 @@ impl Form {
                 _ => FormEvent::None,
             };
         };
+        // Up at the top of the first control goes back to the tab bar.
+        if press.plain() == Some(Key::Up) && self.at_top() {
+            self.tab_focus = true;
+            return FormEvent::Changed;
+        }
         if kind == Kind::Code {
             return self.code_key(press);
         }
@@ -974,6 +1087,8 @@ impl Form {
             tab_focus: self.tab_focus,
             tab_dim: self.tab_focusable && !self.tab_focus,
             tab_lines: self.tab_lines(),
+            tab_rows: self.tab_rows(),
+            hint_variants: self.hint_variants(),
             rows,
             hint: self.hint(),
         }
@@ -1022,6 +1137,8 @@ impl Form {
             options,
             focused: i == self.focus && !self.tab_focus,
             error: c.error.clone().unwrap_or_default(),
+            validity: c.validity,
+            marked: c.marked,
             width: c.width,
             wrap: c.wrap,
             placeholder: c.placeholder.clone(),
@@ -1092,6 +1209,10 @@ pub struct ControlView {
     pub focused: bool,
     /// What is wrong with it, empty when nothing.
     pub error: String,
+    /// Whether what is typed is valid (`null`: not coloured).
+    pub validity: Option<bool>,
+    /// A read-only line that stands out.
+    pub marked: bool,
     /// Columns of a text field that does not stretch (0: it stretches).
     pub width: usize,
     /// A multi-line text that wraps long lines.
@@ -1136,10 +1257,14 @@ pub struct FormView {
     /// The text lines of the tallest tab (0: no tabs): every tab is given
     /// that room, so the window does not change size with the tab.
     pub tab_lines: usize,
+    /// The most rows a tab has (0: no tabs), for the spacing between them.
+    pub tab_rows: usize,
     /// The controls shown, by row.
     pub rows: Vec<Vec<ControlView>>,
     /// The bottom row.
     pub hint: String,
+    /// Every bottom row the form can show (empty without tabs).
+    pub hint_variants: Vec<String>,
 }
 
 #[cfg(test)]
@@ -1315,6 +1440,40 @@ mod tests {
         f.key(&KeyPress::chord("Ctrl+PageUp"));
         assert_eq!(f.tab, 2);
         crate::hints::check(&f.hint()).unwrap();
+    }
+
+    #[test]
+    fn up_at_the_top_goes_back_to_the_tab_bar() {
+        let mut f = Form::new(
+            "Edit script",
+            "save",
+            vec![
+                Control::multi("code", "", "a\nb").on_tab(0),
+                Control::text("title", "Title", "t").on_tab(1),
+                Control::text("short", "Short", "s").on_tab(1),
+            ],
+        )
+        .with_tabs(&["Code", "Metadata"]);
+        // On the second line Up moves in the text; on the first it leaves it.
+        f.key(&KeyPress::key(Key::Down));
+        f.key(&KeyPress::key(Key::Up));
+        assert!(!f.tab_focus);
+        crate::hints::check(&f.hint()).unwrap();
+        assert!(f.hint().contains("Up: tab bar"), "{}", f.hint());
+        f.key(&KeyPress::key(Key::Up));
+        assert!(f.tab_focus);
+        f.key(&KeyPress::key(Key::Right));
+        assert_eq!(f.tab, 1);
+        f.key(&KeyPress::key(Key::Down));
+        assert!(!f.tab_focus);
+        // The first control of the Metadata tab: Up goes to the bar again.
+        f.key(&KeyPress::key(Key::Up));
+        assert!(f.tab_focus);
+        // The second control is not at the top: Up stays.
+        f.key(&KeyPress::key(Key::Down));
+        f.key(&KeyPress::key(Key::Tab));
+        f.key(&KeyPress::key(Key::Up));
+        assert!(!f.tab_focus);
     }
 
     #[test]

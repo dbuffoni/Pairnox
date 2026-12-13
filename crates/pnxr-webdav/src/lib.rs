@@ -65,6 +65,9 @@ pub struct WebDavProvider {
     login: Option<netrc::Login>,
     /// The server asked for the login once: send it with every request.
     wants_login: AtomicBool,
+    /// Something that lives as long as the provider (the helper process that
+    /// serves this location); dropped with it.
+    guard: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
 impl WebDavProvider {
@@ -105,7 +108,15 @@ impl WebDavProvider {
             origin: origin.trim_end_matches('/').to_owned(),
             login,
             wants_login: AtomicBool::new(false),
+            guard: None,
         })
+    }
+
+    /// Keeps `guard` alive as long as this provider: the process that serves
+    /// the location ends when the provider is dropped.
+    pub fn with_guard(mut self, guard: Box<dyn std::any::Any + Send + Sync>) -> Self {
+        self.guard = Some(guard);
+        self
     }
 
     /// The URL of `path`; collections get a trailing slash, which many

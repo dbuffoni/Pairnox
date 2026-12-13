@@ -27,6 +27,7 @@ serde_json.workspace = true
 pnxr-ssh.workspace = true
 pnxr-sftp = { workspace = true, optional = true }
 pnxr-webdav = { workspace = true, optional = true }
+pnxr-rclone = { workspace = true, optional = true }
 pnxr-s3 = { workspace = true, optional = true }
 pnxr-smb = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["io-util"] }
@@ -38,7 +39,7 @@ default = ["desktop", "remote"]
 desktop = ["pnxr-providers/trash"]
 # SFTP, WebDAV, S3 and SMB. Agent-only server builds leave them out: the
 # agent serves its own disk, and agent:// / scs:// stay in every build.
-remote = ["dep:pnxr-sftp", "dep:pnxr-webdav", "dep:pnxr-s3", "dep:pnxr-smb"]
+remote = ["dep:pnxr-sftp", "dep:pnxr-webdav", "dep:pnxr-rclone", "dep:pnxr-s3", "dep:pnxr-smb"]
 rar = ["pnxr-archive/rar"]
 
 [dev-dependencies]

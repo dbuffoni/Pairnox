@@ -303,6 +303,7 @@ pub fn build_registry_for(paths: &AppPaths) -> ProviderRegistry {
         registry.register(pnxr_sftp::SftpFactory);
         registry.register(pnxr_webdav::WebDavFactory::https());
         registry.register(pnxr_webdav::WebDavFactory::http());
+        registry.register(pnxr_rclone::RcloneFactory::from_env());
         registry.register(pnxr_s3::S3Factory);
         registry.register(pnxr_smb::SmbFactory);
     }
@@ -357,7 +358,7 @@ mod tests {
         assert!(context.registry.schemes().contains(&"agent"));
         assert!(context.registry.schemes().contains(&"scs"));
         #[cfg(feature = "remote")]
-        for scheme in ["sftp", "dav", "davs", "s3", "smb"] {
+        for scheme in ["sftp", "dav", "davs", "rclone", "s3", "smb"] {
             assert!(context.registry.schemes().contains(&scheme), "{scheme}");
         }
 

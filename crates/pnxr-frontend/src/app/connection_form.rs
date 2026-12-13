@@ -7,7 +7,7 @@ use pnxr_vfs::VfsPath;
 
 use super::*;
 use crate::connections::{
-    self, check, host_of, profile_of, user_of, uses_keys, uses_password, with_user, without_user,
+    self, check, host_of, profile_of, user_of, uses_keys, uses_password, with_user,
 };
 use crate::dialogs::{ConnectionState, FormDialog, FormPurpose};
 use crate::form::{Control, Form, FormEvent, FormKey, Kind};
@@ -16,8 +16,9 @@ const ASK: &str = "Ask each time";
 const SAVE_PASSWORD: &str = "Save in the keyring";
 const SAVE_KEYS: &str = "Save in ~/.aws/credentials";
 const KEEP: &str = "Keep as it is";
-/// The lines under the address that list the patterns.
-const HINTS: [&str; 7] = ["hint1", "hint2", "hint3", "hint4", "hint5", "hint6", "hint7"];
+/// The lines under the address that list the patterns: all of them, always.
+const PATTERNS: [&str; connections::PATTERN_COUNT] =
+    ["pat1", "pat2", "pat3", "pat4", "pat5", "pat6", "pat7", "pat8"];
 
 /// Whether `name` is acceptable as a user name.
 fn valid_user(user: &str) -> bool {
@@ -43,7 +44,7 @@ impl App {
             _ => (user, String::new()),
         };
         let address = match &parsed {
-            Some(p) if connections::check(&address).is_ok() => without_user(p),
+            Some(p) if connections::check(&address).is_ok() => connections::address_text(p),
             _ => address,
         };
         let form = Form::new(
@@ -52,13 +53,14 @@ impl App {
             vec![
                 Control::text("address", "Address ", &address),
                 Control::read_only("summary", "", ""),
-                Control::read_only("hint1", "", ""),
-                Control::read_only("hint2", "", ""),
-                Control::read_only("hint3", "", ""),
-                Control::read_only("hint4", "", ""),
-                Control::read_only("hint5", "", ""),
-                Control::read_only("hint6", "", ""),
-                Control::read_only("hint7", "", ""),
+                Control::read_only("pat1", "", ""),
+                Control::read_only("pat2", "", ""),
+                Control::read_only("pat3", "", ""),
+                Control::read_only("pat4", "", ""),
+                Control::read_only("pat5", "", ""),
+                Control::read_only("pat6", "", ""),
+                Control::read_only("pat7", "", ""),
+                Control::read_only("pat8", "", ""),
                 Control::text("name", "Name    ", &name),
                 Control::option("login", "Login", &[ASK, SAVE_PASSWORD, KEEP], login).on_row(3),
                 Control::text("user", "User    ", &user).width(18).on_row(4),
@@ -70,7 +72,11 @@ impl App {
                 Control::read_only("test", "", ""),
             ],
         )
-        .with_keys(&[FormKey::Test]);
+        .with_keys(&[FormKey::Test])
+        // The form keeps one size while it is typed in: the patterns are always
+        // there, and the login rows that come and go have their room; the
+        // slack takes what Enter or the test says.
+        .with_reserve(connections::PATTERN_COUNT + 8, connections::PATTERN_COUNT + 8);
         let state = ConnectionState {
             edit,
             suggested: String::new(),
@@ -91,11 +97,18 @@ impl App {
         let changed = address != state.address;
         let checked = check(&address);
         let (mut password_kind, mut keys_kind) = (false, false);
-        let mut hints_shown = false;
         let typed = address.trim();
+        // The patterns are always listed, the one that fits what is typed stands
+        // out. The address itself is red until it is valid and blue once it is:
+        // nothing is said about what is wrong while typing.
+        for (n, line) in connections::patterns().iter().enumerate() {
+            form.set_line(PATTERNS[n], line);
+            form.set_marked(PATTERNS[n], connections::best_match(typed) == Some(n));
+        }
+        form.set_error("address", None);
+        form.set_validity("address", (!typed.is_empty()).then_some(checked.is_ok()));
         match &checked {
             Ok(ok) => {
-                form.set_error("address", None);
                 let how = ok.password.map(|p| format!(" · login: {p}")).unwrap_or_default();
                 form.set_line("summary", &format!("{}{how}", ok.summary));
                 password_kind = uses_password(&ok.path) && !uses_keys(&ok.path);
@@ -115,29 +128,7 @@ impl App {
                     state.suggested = suggestion;
                 }
             }
-            Err(e) => {
-                let incomplete = connections::is_incomplete(e);
-                form.set_error("address", (!typed.is_empty() && !incomplete).then(|| e.clone()));
-                // Every pattern that still fits what is typed, one per line.
-                let lines = connections::hints(&address);
-                form.set_line("summary", lines.first().map_or("", String::as_str));
-                for n in 1..=7 {
-                    let id = HINTS[n - 1];
-                    match lines.get(n) {
-                        Some(line) => {
-                            form.set_line(id, line);
-                            form.set_hidden(id, false);
-                        }
-                        None => form.set_hidden(id, true),
-                    }
-                }
-                hints_shown = true;
-            }
-        }
-        if !hints_shown {
-            for id in HINTS {
-                form.set_hidden(id, true);
-            }
+            Err(_) => form.set_line("summary", connections::PATTERNS_TITLE),
         }
         state.address = form.value("address");
         let needs_login = password_kind || keys_kind;
@@ -202,7 +193,7 @@ impl App {
             && let Some(user) = user_of(&ok.path)
         {
             form.set_text(if uses_keys(&ok.path) { "profile" } else { "user" }, &user);
-            form.set_text("address", &without_user(&ok.path));
+            form.set_text("address", &connections::address_text(&ok.path));
         }
     }
 
@@ -234,8 +225,11 @@ impl App {
         form.set_error("address", None);
         let checked = match check(&form.value("address")) {
             Ok(c) => c,
-            Err(e) => {
-                form.set_error("address", Some(e));
+            Err(_) => {
+                // No message: the address is red.
+                if let Some(at) = form.controls.iter().position(|c| c.id == "address") {
+                    form.focus = at;
+                }
                 return None;
             }
         };
@@ -309,7 +303,7 @@ impl App {
             form.set_error(id, None);
         }
         let fail = |form: &mut Form, id: &str, reason: &str| {
-            form.set_error(id, Some(reason.to_owned()));
+            form.set_error(id, (!reason.is_empty()).then(|| reason.to_owned()));
             if let Some(at) = form.controls.iter().position(|c| c.id == id) {
                 form.focus = at;
             }
@@ -317,7 +311,8 @@ impl App {
         };
         let checked = match check(&form.value("address")) {
             Ok(c) => c,
-            Err(e) => return fail(form, "address", &e),
+            // No message: the address is red; the focus goes to it.
+            Err(_) => return fail(form, "address", ""),
         };
         let name = form.value("name").trim().to_owned();
         if name.is_empty() {
@@ -418,8 +413,9 @@ fn connection_help_lines() -> Vec<String> {
     [
         "Saves a server or folder in the drive list.",
         "",
-        "  Address    sftp://host[:port]/path, smb://…, davs://…, s3://bucket, agent://… (the",
-        "             patterns are listed under the box; user and password have their own fields)",
+        "  Address    sftp://host[:port]/path, smb://…, davs://…, s3://bucket, agent://…,",
+        "             rclone:REMOTE:path (the patterns are listed under the box; the address is",
+        "             red until it is valid, then blue; user and password have their own fields)",
         "  Name       what the drive list calls it (the host, until you change it)",
         "  Login      Ask each time keeps the password in memory only; Save puts it in the",
         "             system keyring (S3 keys in ~/.aws/credentials); Keep as it is leaves",

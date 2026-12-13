@@ -130,6 +130,16 @@ for theme in dark light; do
       cfgdir="$home/cfg"
       shot export-settings-mouse $theme $size "F9 e x p o r t Space s e t t i n g s Enter Click:field-passphrase@8,12 a b"
     fi
+    # 0.9.7: the tabs keep their layout (the same shots as above must not move rows or the
+    # tab bar), Up goes back to the tab bar; the connection form keeps its size and colours.
+    shot script-up-to-tabs $theme $size "F9 s c r i p t s Enter Ctrl+N Down Up Right"
+    shot script-metadata-up $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Up"
+    shot connection-empty $theme $size "Shift+F1 End Enter"
+    shot connection-typing $theme $size "Shift+F1 End Enter s m"
+    shot connection-red $theme $size "Shift+F1 End Enter s f t p : / / m e @"
+    shot connection-blue $theme $size "Shift+F1 End Enter s f t p : / / n a s / s r v"
+    shot connection-blue-login $theme $size "Shift+F1 End Enter d a v s : / / h o s t / d a v"
+    shot connection-rclone $theme $size "Shift+F1 End Enter r c l o n e : g d r i v e : P h o t o s"
     shot plugin-confirm $theme $size "Ctrl+Shift+P Enter"
     shot plugin-prompt $theme $size "Ctrl+Shift+P Enter Enter"
     shot plugin-pick $theme $size "Ctrl+Shift+P Enter Enter Enter"

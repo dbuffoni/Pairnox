@@ -632,9 +632,11 @@ Item {
             id: formBox
             title: dialogs.view.title
             hint: dialogs.view.hint
+            hintVariants: dialogs.view.hint_variants
             // Every tab has the height of the tallest, so the window keeps its size.
             minContent: dialogs.view.tab_lines > 0
-                ? (dialogs.view.tab_lines + 1) * dialogs.theme.dialogRowHeight : 0
+                ? (dialogs.view.tab_lines + 1) * dialogs.theme.dialogRowHeight
+                  + (dialogs.view.tab_rows + 1) * 8 : 0
             // The labels at the start of the rows share one column, so the
             // fields start at the same place.
             FontMetrics { id: labelMetrics; font: formBox.theme.font }
@@ -650,6 +652,11 @@ Item {
             Flow {
                 visible: dialogs.view.tabs.length > 0
                 Layout.fillWidth: true
+                // The bar keeps its place and size: nothing in the form pushes or squeezes it.
+                Layout.fillHeight: false
+                Layout.alignment: Qt.AlignTop
+                Layout.minimumHeight: implicitHeight
+                Layout.preferredHeight: implicitHeight
                 spacing: 6
                 Repeater {
                     model: dialogs.view.tabs
@@ -688,6 +695,11 @@ Item {
                     id: rowItem
                     readonly property var cells: dialogs.view.rows[index] || []
                     Layout.fillWidth: true
+                    // A row is as tall as its controls: a layout inside a layout would
+                    // fill the height by default, and the rows would spread out.
+                    Layout.fillHeight: false
+                    Layout.alignment: Qt.AlignTop
+                    Layout.minimumHeight: implicitHeight
                     spacing: 2
                     RowLayout {
                         Layout.fillWidth: true
@@ -784,7 +796,9 @@ Item {
                                         y: 3
                                         text: ctl.text
                                         font: dialogs.theme.dialogFont
-                                        color: palette.text
+                                        // An address is red until it is valid, then blue.
+                                        color: ctl.validity === false ? "#d04040"
+                                             : ctl.validity === true ? "#3b82f6" : palette.text
                                         textFormat: Text.PlainText
                                         width: ctl.wrap ? parent.width - 8 : implicitWidth
                                         wrapMode: ctl.wrap ? Text.WrapAnywhere : Text.NoWrap
@@ -905,7 +919,9 @@ Item {
                                     visible: ctl.kind === "readonly"
                                     Layout.fillWidth: true
                                     text: ctl.text
-                                    color: dialogs.theme.dim
+                                    // The line that fits what is typed stands out.
+                                    color: ctl.marked ? palette.text : dialogs.theme.dim
+                                    font.bold: ctl.marked
                                 }
                             }
                         }
@@ -968,6 +984,9 @@ Item {
                     }
                 }
             }
+            // What is left over (a tab shorter than the tallest) stays empty below
+            // the rows, so the rows never spread out.
+            Item { Layout.fillHeight: true }
         }
     }
 
