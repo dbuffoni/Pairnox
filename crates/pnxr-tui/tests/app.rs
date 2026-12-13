@@ -3995,9 +3995,10 @@ async fn a_connection_is_edited_with_guidance_and_tested_with_a_log() {
     assert!(hint.contains("Ctrl+T: test") && hint.contains("Enter: save"), "{hint}");
     save_screen("form-connection-edit", &h.screen());
 
-    // A wrong address is shown next to the field and the form stays open.
+    // A wrong address is red, with no message, and the form stays open.
     h.type_text("sftp://nas:99999/srv");
-    assert!(h.screen().contains("1 and 65535"), "{}", h.screen());
+    assert_eq!(address_validity(&h), Some(false));
+    assert!(!h.screen().contains("1 and 65535"), "{}", h.screen());
     h.key("Enter");
     assert!(matches!(h.app.overlay(), Some(Overlay::Form(_))), "closed on a bad address");
     assert_eq!(field(&h, "address"), "sftp://nas:99999/srv", "the text is kept");
@@ -4334,10 +4335,16 @@ async fn a_new_connection_can_be_tested_before_it_is_saved() {
     assert!(result.starts_with("Test: it works"), "{result}");
     assert!(h.screen().contains("Test: it works"), "{}", h.screen());
     assert!(h.app.context().config.connections.is_empty(), "nothing saved by testing");
-    // A wrong address is not tested: the form says why.
+    // A wrong address is not tested: it is red, and says nothing.
     h.type_text("sftp://nas:99999/");
+    assert_eq!(address_validity(&h), Some(false));
     h.key("Ctrl+T");
-    assert!(h.screen().contains("1 and 65535"), "{}", h.screen());
+    assert!(!field(&h, "test").starts_with("Testing"), "{}", field(&h, "test"));
+}
+
+/// Whether the address field of the open form is drawn valid (blue), not valid (red) or neither.
+fn address_validity(h: &Harness) -> Option<bool> {
+    form(h).view().rows.iter().flatten().find(|c| c.id == "address").and_then(|c| c.validity)
 }
 
 #[tokio::test]
