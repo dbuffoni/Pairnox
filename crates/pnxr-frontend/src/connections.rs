@@ -91,7 +91,8 @@ pub fn prompt() -> &'static str {
 /// One sample address of every kind of server, each on its own line, for
 /// under the field while nothing is typed yet.
 pub fn examples() -> Vec<String> {
-    let mut lines = vec!["Address patterns ([:port] is optional; the user has its own field):".to_owned()];
+    let mut lines =
+        vec!["Address patterns ([:port] is optional; the user has its own field):".to_owned()];
     lines.extend(KINDS.iter().map(|k| format!("  {:<32} {}", k.sample, k.name)));
     lines
 }
@@ -307,7 +308,8 @@ pub fn check(text: &str) -> Result<Checked, String> {
 fn matching_examples(text: &str) -> Vec<String> {
     let typed = text.trim().to_ascii_lowercase();
     let fits: Vec<&Kind> = KINDS.iter().filter(|k| k.sample.starts_with(&typed)).collect();
-    let mut lines = vec!["Address patterns ([:port] is optional; the user has its own field):".to_owned()];
+    let mut lines =
+        vec!["Address patterns ([:port] is optional; the user has its own field):".to_owned()];
     lines.extend(fits.iter().map(|k| format!("  {:<32} {}", k.sample, k.name)));
     lines
 }

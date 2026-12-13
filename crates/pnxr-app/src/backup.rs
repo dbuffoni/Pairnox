@@ -54,7 +54,12 @@ pub struct ExportOptions {
 impl ExportOptions {
     /// Settings, scripts and plugins; no secrets, no state of this computer.
     pub fn standard() -> Self {
-        ExportOptions { scripts: true, plugins: true, machine_state: false, secrets_passphrase: None }
+        ExportOptions {
+            scripts: true,
+            plugins: true,
+            machine_state: false,
+            secrets_passphrase: None,
+        }
     }
 }
 
@@ -172,28 +177,33 @@ pub fn export(
         exported_by: format!("Pairnox {}", env!("CARGO_PKG_VERSION")),
         secrets: options.secrets_passphrase.is_some(),
     };
-    put(&mut zip, MANIFEST, toml::to_string_pretty(&manifest).map_err(|e| e.to_string())?.as_bytes())?;
-    let settings =
-        toml::to_string_pretty(&ExportBundle::new(config)).map_err(|e| e.to_string())?;
+    put(
+        &mut zip,
+        MANIFEST,
+        toml::to_string_pretty(&manifest).map_err(|e| e.to_string())?.as_bytes(),
+    )?;
+    let settings = toml::to_string_pretty(&ExportBundle::new(config)).map_err(|e| e.to_string())?;
     put(&mut zip, SETTINGS, settings.as_bytes())?;
     report.lines.push("settings".into());
 
-    let folder = |zip: &mut zip::ZipWriter<_>, dir: PathBuf, prefix: &str| -> Result<usize, String> {
-        let mut files = Vec::new();
-        walk(&dir, &dir, &mut files);
-        for (name, path) in &files {
-            let data = std::fs::read(path).map_err(io)?;
-            put(zip, &format!("{prefix}{name}"), &data)?;
-        }
-        Ok(files.len())
-    };
+    let folder =
+        |zip: &mut zip::ZipWriter<_>, dir: PathBuf, prefix: &str| -> Result<usize, String> {
+            let mut files = Vec::new();
+            walk(&dir, &dir, &mut files);
+            for (name, path) in &files {
+                let data = std::fs::read(path).map_err(io)?;
+                put(zip, &format!("{prefix}{name}"), &data)?;
+            }
+            Ok(files.len())
+        };
     if options.scripts {
         let n = folder(&mut zip, paths.scripts_dir(), "scripts/")?;
         report.lines.push(format!("{n} script file(s)"));
     }
     if options.plugins {
         let n = folder(&mut zip, paths.plugins_dir(), "plugins/")?;
-        for (name, path) in [(LOCK, paths.plugin_lock_file()), (GRANTS, paths.plugin_grants_file())] {
+        for (name, path) in [(LOCK, paths.plugin_lock_file()), (GRANTS, paths.plugin_grants_file())]
+        {
             if let Ok(data) = std::fs::read(path) {
                 put(&mut zip, name, &data)?;
             }
@@ -229,7 +239,11 @@ pub fn export(
                 logins.login.push(LoginEntry { host, user: found.user, password: found.password });
             }
         }
-        seal(&mut zip, LOGINS, toml::to_string_pretty(&logins).map_err(|e| e.to_string())?.as_bytes())?;
+        seal(
+            &mut zip,
+            LOGINS,
+            toml::to_string_pretty(&logins).map_err(|e| e.to_string())?.as_bytes(),
+        )?;
         let mut key_files = vec![pnxr_config::AiProvider::anthropic().key_file(&paths.config_dir)];
         key_files.extend(config.ai.providers.iter().map(|p| p.key_file(&paths.config_dir)));
         key_files.sort();
@@ -252,7 +266,12 @@ pub fn export(
             tls.len()
         ));
     }
-    zip.finish().map_err(zip_err)?.into_inner().map_err(|e| e.to_string())?.sync_all().map_err(io)?;
+    zip.finish()
+        .map_err(zip_err)?
+        .into_inner()
+        .map_err(|e| e.to_string())?
+        .sync_all()
+        .map_err(io)?;
     std::fs::rename(&target, file).map_err(io)?;
     Ok(report)
 }
@@ -265,7 +284,8 @@ impl Backup {
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let origin = file.display().to_string();
         if !bytes.starts_with(b"PK") {
-            let text = String::from_utf8(bytes).map_err(|_| format!("{origin}: not a settings file"))?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| format!("{origin}: not a settings file"))?;
             let bundle = ExportBundle::parse(&text, &origin).map_err(|e| e.to_string())?;
             return Ok(Backup {
                 bundle,
@@ -277,7 +297,8 @@ impl Backup {
         }
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
             .map_err(|e| format!("{origin}: {e}"))?;
-        let names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
+        let names: Vec<String> =
+            zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
         let mut parts = BTreeMap::new();
         let mut secrets = BTreeMap::new();
         let mut manifest = None;
@@ -311,10 +332,9 @@ impl Backup {
             }
         }
         let wrong = || format!("{origin}: this is not a Pairnox settings file");
-        let manifest: Manifest = toml::from_str(
-            std::str::from_utf8(&manifest.ok_or_else(wrong)?).map_err(|_| wrong())?,
-        )
-        .map_err(|_| wrong())?;
+        let manifest: Manifest =
+            toml::from_str(std::str::from_utf8(&manifest.ok_or_else(wrong)?).map_err(|_| wrong())?)
+                .map_err(|_| wrong())?;
         if manifest.format != FORMAT {
             return Err(wrong());
         }
@@ -391,27 +411,30 @@ impl Backup {
         report.lines.push("settings".into());
 
         let replace = mode == ImportMode::Replace;
-        let folder = |prefix: &str, dir: PathBuf, report: &mut Report, what: &str| -> Result<(), String> {
-            let members: Vec<_> = self.parts.iter().filter(|(n, _)| n.starts_with(prefix)).collect();
-            if members.is_empty() {
-                return Ok(());
-            }
-            if replace {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-            for (name, data) in &members {
-                let target = dir.join(&name[prefix.len()..]);
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent).map_err(io)?;
+        let folder =
+            |prefix: &str, dir: PathBuf, report: &mut Report, what: &str| -> Result<(), String> {
+                let members: Vec<_> =
+                    self.parts.iter().filter(|(n, _)| n.starts_with(prefix)).collect();
+                if members.is_empty() {
+                    return Ok(());
                 }
-                std::fs::write(&target, data).map_err(io)?;
-            }
-            report.lines.push(format!("{} {what} file(s)", members.len()));
-            Ok(())
-        };
+                if replace {
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+                for (name, data) in &members {
+                    let target = dir.join(&name[prefix.len()..]);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent).map_err(io)?;
+                    }
+                    std::fs::write(&target, data).map_err(io)?;
+                }
+                report.lines.push(format!("{} {what} file(s)", members.len()));
+                Ok(())
+            };
         folder("scripts/", paths.scripts_dir(), &mut report, "script")?;
         folder("plugins/", paths.plugins_dir(), &mut report, "plugin")?;
-        for (name, file) in [(LOCK, paths.plugin_lock_file()), (GRANTS, paths.plugin_grants_file())] {
+        for (name, file) in [(LOCK, paths.plugin_lock_file()), (GRANTS, paths.plugin_grants_file())]
+        {
             if let Some(data) = self.parts.get(name) {
                 write_json(&file, data, replace)?;
                 if name == GRANTS {
@@ -561,18 +584,33 @@ mod tests {
             backup.import(&clean, &fresh, &Config::default(), ImportMode::Replace).unwrap();
         assert_eq!(settings, config);
         assert!(report.lines.iter().any(|l| l.contains("1 saved login")), "{report:?}");
-        assert_eq!(std::fs::read_to_string(clean.scripts_dir().join("sub/two.rhai")).unwrap(), "log(\"2\");");
+        assert_eq!(
+            std::fs::read_to_string(clean.scripts_dir().join("sub/two.rhai")).unwrap(),
+            "log(\"2\");"
+        );
         assert_eq!(std::fs::read(clean.plugins_dir().join("p1/plugin.wasm")).unwrap(), b"\0asm");
-        assert_eq!(std::fs::read_to_string(clean.plugin_lock_file()).unwrap(), r#"{"p1":{"version":"1"}}"#);
-        assert_eq!(std::fs::read_to_string(clean.plugin_grants_file()).unwrap(), r#"{"p1":["read"]}"#);
-        assert_eq!(std::fs::read_to_string(clean.config_dir.join("anthropic-api-key")).unwrap(), "sk-secret-key");
+        assert_eq!(
+            std::fs::read_to_string(clean.plugin_lock_file()).unwrap(),
+            r#"{"p1":{"version":"1"}}"#
+        );
+        assert_eq!(
+            std::fs::read_to_string(clean.plugin_grants_file()).unwrap(),
+            r#"{"p1":["read"]}"#
+        );
+        assert_eq!(
+            std::fs::read_to_string(clean.config_dir.join("anthropic-api-key")).unwrap(),
+            "sk-secret-key"
+        );
         assert_eq!(std::fs::read_to_string(clean.tls_dir().join("ca.pem")).unwrap(), "PEM-DATA");
         assert_eq!(std::fs::read_to_string(clean.data_dir.join("window-size")).unwrap(), "800 600");
         assert_eq!(fresh.lookup("nas.example", Some("anna")).unwrap().password, "pw-of-anna");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(clean.config_dir.join("anthropic-api-key")).unwrap().permissions().mode();
+            let mode = std::fs::metadata(clean.config_dir.join("anthropic-api-key"))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
     }
@@ -623,7 +661,8 @@ mod tests {
         let backup = Backup::read(&file, None).unwrap();
         assert!(backup.has_secrets() && !backup.secrets_unlocked());
         let fresh = MemorySecrets::new();
-        let (_, report) = backup.import(&clean, &fresh, &Config::default(), ImportMode::Replace).unwrap();
+        let (_, report) =
+            backup.import(&clean, &fresh, &Config::default(), ImportMode::Replace).unwrap();
         assert!(report.lines.iter().any(|l| l.contains("skipped (no passphrase)")));
         assert!(!clean.config_dir.join("anthropic-api-key").exists());
         assert!(fresh.lookup("nas.example", None).is_none());
@@ -639,7 +678,17 @@ mod tests {
         let mine = AppPaths::in_dir(to.path());
         std::fs::create_dir_all(mine.scripts_dir()).unwrap();
         std::fs::write(mine.scripts_dir().join("mine.rhai"), "x").unwrap();
-        std::fs::write(mine.plugin_grants_file().parent().map(|p| { std::fs::create_dir_all(p).unwrap(); mine.plugin_grants_file() }).unwrap(), r#"{"other":["write"]}"#).unwrap();
+        std::fs::write(
+            mine.plugin_grants_file()
+                .parent()
+                .map(|p| {
+                    std::fs::create_dir_all(p).unwrap();
+                    mine.plugin_grants_file()
+                })
+                .unwrap(),
+            r#"{"other":["write"]}"#,
+        )
+        .unwrap();
         let backup = Backup::read(&file, None).unwrap();
         backup.import(&mine, &MemorySecrets::new(), &Config::default(), ImportMode::Merge).unwrap();
         assert!(mine.scripts_dir().join("mine.rhai").exists());
@@ -648,7 +697,9 @@ mod tests {
         assert!(grants.contains("other") && grants.contains("p1"), "{grants}");
         // Replace removes what the file does not hold.
         let backup = Backup::read(&file, None).unwrap();
-        backup.import(&mine, &MemorySecrets::new(), &Config::default(), ImportMode::Replace).unwrap();
+        backup
+            .import(&mine, &MemorySecrets::new(), &Config::default(), ImportMode::Replace)
+            .unwrap();
         assert!(!mine.scripts_dir().join("mine.rhai").exists());
     }
 
@@ -677,7 +728,8 @@ mod tests {
         zip.start_file(MANIFEST, o).unwrap();
         zip.write_all(b"format = \"pairnox-backup\"\nversion = 2\n").unwrap();
         zip.start_file(SETTINGS, o).unwrap();
-        zip.write_all(toml::to_string(&ExportBundle::new(&Config::default())).unwrap().as_bytes()).unwrap();
+        zip.write_all(toml::to_string(&ExportBundle::new(&Config::default())).unwrap().as_bytes())
+            .unwrap();
         zip.start_file("scripts/../../evil", o).unwrap();
         zip.write_all(b"x").unwrap();
         zip.finish().unwrap();

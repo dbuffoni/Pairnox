@@ -1782,7 +1782,10 @@ async fn the_complete_export_asks_a_passphrase_for_secrets() {
     h.type_text("open sesame");
     h.key("Enter");
     assert!(h.status().starts_with("Imported:"), "{}", h.status());
-    assert_eq!(fs::read_to_string(paths.config_dir.join("anthropic-api-key")).unwrap(), "sk-ui-secret");
+    assert_eq!(
+        fs::read_to_string(paths.config_dir.join("anthropic-api-key")).unwrap(),
+        "sk-ui-secret"
+    );
     assert!(paths.scripts_dir().join("one.rhai").exists());
 }
 
@@ -5545,7 +5548,12 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     save_screen("scripts-form-test", &h.screen());
     assert!(!dir.join("sort-photos.rhai").exists(), "nothing is written before Save");
     h.key("Ctrl+S");
-    assert!(h.status().contains("Saved as command \"Sort photos\""), "{}\n{}", h.status(), h.screen());
+    assert!(
+        h.status().contains("Saved as command \"Sort photos\""),
+        "{}\n{}",
+        h.status(),
+        h.screen()
+    );
     let text = fs::read_to_string(dir.join("sort-photos.rhai")).unwrap();
     assert!(text.starts_with("// title: Sort photos\n// description: Moves photos"), "{text}");
 

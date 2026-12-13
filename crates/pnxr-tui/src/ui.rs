@@ -1270,7 +1270,10 @@ fn draw_form(frame: &mut Frame, view: &FormView) -> Vec<Hit> {
             spans.push(if i == view.tab && !view.tab_dim {
                 Span::styled(text, highlight())
             } else if i == view.tab {
-                Span::styled(text, Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED))
+                Span::styled(
+                    text,
+                    Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                )
             } else {
                 Span::raw(text)
             });

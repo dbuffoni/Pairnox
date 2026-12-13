@@ -304,7 +304,10 @@ fn complete_export_round_trips_with_secrets_and_a_passphrase() {
         .env("PNXR_PASSPHRASE", "open sesame")
         .assert()
         .success();
-    assert!(!String::from_utf8_lossy(&fs::read(from.path("all.zip")).unwrap()).contains("sk-very-secret"));
+    assert!(
+        !String::from_utf8_lossy(&fs::read(from.path("all.zip")).unwrap())
+            .contains("sk-very-secret")
+    );
     // Secrets need a passphrase to export.
     from.pnxr().args(["config", "export", "--secrets", "x.zip"]).write_stdin("").assert().failure();
 

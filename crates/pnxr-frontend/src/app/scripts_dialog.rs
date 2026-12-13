@@ -255,8 +255,7 @@ impl App {
 
     /// The category choice: the built-in categories, or Other.
     fn category_control(current: &str) -> Control {
-        let mut values: Vec<&str> =
-            pnxr_config::Category::ALL.iter().map(|c| c.title()).collect();
+        let mut values: Vec<&str> = pnxr_config::Category::ALL.iter().map(|c| c.title()).collect();
         values.push(OTHER);
         let chosen = Self::category_choice(current);
         let at = values.iter().position(|v| *v == chosen).unwrap_or(values.len() - 1);
@@ -394,7 +393,6 @@ impl App {
         };
         let mut dialog = ChooseDialog::new(
             "Functions a script can call",
-
             items,
             ChoosePurpose::ScriptFunctions { form: Box::new(form), words },
         );
@@ -730,7 +728,9 @@ fn function_detail_lines(doc: &FunctionDoc) -> Vec<String> {
     lines.push("Example".to_owned());
     lines.extend(doc.example.lines().map(|l| format!("  {l}")));
     lines.push(String::new());
-    lines.push("Enter or Esc: back to the list (there Enter writes the name into the code).".to_owned());
+    lines.push(
+        "Enter or Esc: back to the list (there Enter writes the name into the code).".to_owned(),
+    );
     lines
 }
 

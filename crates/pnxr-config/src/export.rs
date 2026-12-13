@@ -202,13 +202,18 @@ mod tests {
             url: "https://example.org/mine.git".into(),
             reference: None,
         });
-        mine.ai.providers.push(crate::AiProvider { name: "mine".into(), ..crate::AiProvider::anthropic() });
+        mine.ai
+            .providers
+            .push(crate::AiProvider { name: "mine".into(), ..crate::AiProvider::anthropic() });
         let mut theirs = Config::default();
         theirs.plugins.repositories.push(crate::config::PluginRepository {
             url: "https://example.org/theirs.git".into(),
             reference: None,
         });
-        theirs.ai.providers.push(crate::AiProvider { name: "theirs".into(), ..crate::AiProvider::anthropic() });
+        theirs
+            .ai
+            .providers
+            .push(crate::AiProvider { name: "theirs".into(), ..crate::AiProvider::anthropic() });
         let merged = ExportBundle::new(&theirs).apply(&mine, ImportMode::Merge);
         assert_eq!(merged.plugins.repositories.len(), 2);
         assert_eq!(merged.ai.providers.len(), 2);

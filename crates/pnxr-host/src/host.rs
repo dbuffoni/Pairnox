@@ -514,7 +514,9 @@ fn archive_scheme(archive: &str) -> Result<&'static str, HostError> {
     } else {
         return Err(HostError::new(
             "InvalidArgument",
-            format!("{archive:?} is not an archive file name (zip, tar, tgz, 7z, rar, gz, xz, bz2, zst)"),
+            format!(
+                "{archive:?} is not an archive file name (zip, tar, tgz, 7z, rar, gz, xz, bz2, zst)"
+            ),
         ));
     };
     Ok(scheme)

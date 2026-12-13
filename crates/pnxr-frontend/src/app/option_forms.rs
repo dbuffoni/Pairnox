@@ -132,7 +132,9 @@ impl App {
                 let wants_secrets = dialog.form.checked("secrets");
                 let passphrase = dialog.form.value("passphrase");
                 if wants_secrets && passphrase.is_empty() {
-                    dialog.form.set_error("passphrase", Some("Type a passphrase for the secrets".into()));
+                    dialog
+                        .form
+                        .set_error("passphrase", Some("Type a passphrase for the secrets".into()));
                 } else if file.extension().is_some_and(|e| e == "toml") {
                     match ExportBundle::new(&self.context.config).write(&file) {
                         Ok(()) => {

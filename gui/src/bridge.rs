@@ -501,9 +501,7 @@ fn mouse_steps(text: &str) -> Option<Vec<(crate::ffi::MouseStep, i32, i32)>> {
     let n: Vec<i32> = numbers.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
     match (name, n.as_slice()) {
         ("Click", &[x, y]) => Some(vec![(Press, x, y), (Release, x, y)]),
-        ("Double", &[x, y]) => {
-            Some(vec![(Press, x, y), (Release, x, y), (DoubleClick, x, y)])
-        }
+        ("Double", &[x, y]) => Some(vec![(Press, x, y), (Release, x, y), (DoubleClick, x, y)]),
         ("Drag", &[x1, y1, x2, y2]) => Some(vec![
             (Press, x1, y1),
             (Move, (x1 + x2) / 2, (y1 + y2) / 2),

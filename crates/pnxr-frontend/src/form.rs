@@ -655,7 +655,8 @@ impl Form {
                             Kind::Multi if c.wrap => 3,
                             Kind::Multi => 6,
                             Kind::Code => {
-                                c.code.as_ref().map_or(4, |code| code.window.line_count().max(4)) + 2
+                                c.code.as_ref().map_or(4, |code| code.window.line_count().max(4))
+                                    + 2
                             }
                             Kind::List => LIST_ROWS + 1,
                             _ => 1,
@@ -712,9 +713,7 @@ impl Form {
         let mut extra: Vec<&str> = FormKey::ALL
             .iter()
             .copied()
-            .filter(|k| {
-                keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some() && !quiet)
-            })
+            .filter(|k| keys.contains(k) || (*k == FormKey::Undo && self.undo.is_some() && !quiet))
             .map(FormKey::hint)
             .collect();
         if with_extra {
@@ -746,7 +745,8 @@ impl Form {
             if let Key::Char(c) = chord.key
                 && let Some(k) = FormKey::ALL.iter().find(|k| k.chord() == c)
                 && (self.keys_here().0.contains(k)
-                    || (*k == FormKey::Undo && self.undo.is_some()
+                    || (*k == FormKey::Undo
+                        && self.undo.is_some()
                         && !self.tab_keys.iter().any(|(t, ..)| *t == self.tab)))
                 && (*k != FormKey::Undo || self.undo.is_some())
             {
