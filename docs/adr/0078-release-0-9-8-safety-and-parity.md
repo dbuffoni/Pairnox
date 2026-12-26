@@ -1,0 +1,33 @@
+# 0078. Release 0.9.8: safer helpers and imports, one clipboard, one list of scenarios
+
+Status: accepted (0.9.8)
+
+## Decisions
+
+- **The SSH password helper is the program itself (SC-409).** `SSH_ASKPASS` names the running
+  `pnxr` or `pnxr-gui`; `ssh` starts it with `PNXR_SSH_ASKPASS` in its environment and each
+  `main` calls `pnxr_ssh::run_askpass_if_requested()` first, which prints the password and
+  exits. No script is written to `/tmp` (no planted folder or symlink, nothing left behind) and
+  no `cmd.exe` expands `% ^ & | < >`. Replaces the `askpass.sh` / `askpass.cmd` files.
+- **A symlink in an archive cannot redirect later members (SC-411).** Checked with tests for
+  tar and zip, absolute and relative targets: the archive index lists no children below a
+  symlink member, so nothing is written through it. The tests stay as regression tests.
+- **Settings import (SC-412).** Replacing the scripts or plugins folder writes a new folder
+  next to it and swaps the two only when it is complete (`replace_folder`); an error restores
+  the old folder. The export carries an id of the computer (`computer-id` in the data folder);
+  permissions of plugins from another computer (or a file with no id) are asked about
+  (window, terminal) or left out (`pnxr config import`, unless `--trust-plugin-grants`).
+- **Picture fallback (SC-417).** When Qt's image loader fails (`Image.Error`), the window asks
+  the program to decode the picture itself (`App::picture_failed`) and shows the PNG; if that
+  fails too, the viewer says the picture cannot be read. The packages are checked for the WebP
+  and TIFF plugins.
+- **System file clipboard in the window (SC-418, decided by Daniele 2026-12-22).** Ctrl+C and
+  Ctrl+X put the files on the system clipboard (URL list, `x-special/gnome-copied-files`,
+  `application/x-kde-cutselection`, `Preferred DropEffect` on Windows); Ctrl+V takes files found
+  there and falls back to the internal list. The terminal keeps its own clipboard.
+- **One list of scenarios for both interfaces (SC-421).** `pnxr_frontend::parity::SCENARIOS`
+  is run by the terminal's tests and by the window's tests; the manual has the table of
+  intended differences.
+- **Connection test (SC-408).** The test log has the steps target, resolve, connect, log in,
+  read; the failed step shows the whole error and a hint from a small table
+  (`connections::hint_for`); the log wraps and scrolls in a window of its own.

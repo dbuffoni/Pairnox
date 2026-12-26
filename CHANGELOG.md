@@ -1,6 +1,35 @@
 # Changelog
 
-## 0.9.7 (in progress)
+## 0.9.8 (in progress)
+
+- **Safer SSH password helper.** `ssh` now runs the program itself to read the saved password:
+  no helper file is written to the temporary folder (nobody can plant one there) and Windows
+  passwords with `% ^ & | < >` reach `ssh` unchanged.
+- **Archives.** Checked that a symlink inside an archive cannot send later files outside the
+  folder they are extracted to; the tests stay.
+- **Importing settings is safer.** Replacing the scripts or plugins folder builds the new one
+  first and swaps it in only when it is complete; a failure keeps what you had. Permissions of
+  plugins that come in a file made on another computer are asked about first (or left out:
+  `pnxr config import` skips them unless `--trust-plugin-grants`).
+- **Connection test.** The log lists every step (target, host name, TCP connection, login,
+  folder) with its time; a failure shows the whole error, a hint for the known ones, wraps at
+  the window and scrolls; `c` copies it.
+- **Pictures the window cannot load** are decoded by the program and still shown; if that fails
+  too, the viewer says so. The packages are checked for the WebP and TIFF plugins.
+- **Files copied in a file manager can be pasted with Ctrl+V in the window, and the reverse**
+  (Ctrl+C and Ctrl+X put the files on the system clipboard, a cut moves them). The terminal
+  keeps its own clipboard.
+- **PDF in the quick view:** every page is drawn on white and opaque, and a test turns the
+  pages with Shift+PgDn.
+- **Terminal and window** are tested with the same key scripts; the manual has the table of
+  the differences that are on purpose.
+- **Housekeeping.** The workspace version is 0.9.8; `ci.yml` has read-only permissions; the
+  rclone port is checked (a new one is tried when it was taken), AI key files get mode 0600
+  also when they existed, and settings files are written through a temporary name of their
+  own. The **Release** workflow is started by hand with the version number and prepares a
+  draft release (docs/releasing.md).
+
+## 0.9.7
 
 - **Cloud drives through rclone.** `rclone:REMOTE:path` opens a remote you made with
   `rclone config` (Google Drive, Dropbox, OneDrive…) like any folder. Pairnox starts
@@ -14,7 +43,19 @@
   that fits what you type in bold, `rclone:REMOTE:path` among them) and the address is red
   until it is valid, then blue; no error text while you type.
 
-## 0.9.5 (in progress)
+## 0.9.6
+
+- **Script editor** in the same text window as View and Edit: line numbers, Rhai colours,
+  the syntax problem under the code, a list of names, and **Ctrl+L**, the catalogue of every
+  function a script can call. Scripts show a λ in the command list and have categories.
+- **Text boxes** work with the mouse in every dialog (click, drag to select, double click),
+  and the box to ask the AI keeps its cursor.
+- **Settings export** to one zip: settings, scripts, plugins and their permissions, the state
+  of the computer, and (with a passphrase, AES-256) saved logins, AI keys and certificates.
+  `pnxr config export` and `import`, and the forms in the program.
+- **Connection addresses** list their patterns; the user has a field of its own.
+
+## 0.9.5
 
 - **Ctrl+C, Ctrl+X and Ctrl+V are cut, copy and paste, everywhere.** In the panels they work on
   files: Ctrl+C or Ctrl+X puts the selection (or the item under the cursor) on the file
@@ -28,7 +69,7 @@
   does leaving the folder. A picture with no twin says `no match` instead of an empty cell.
   Plugin manifests can mark a column `"on_demand": ["command"]` for this.
 
-## 0.9.4 (in progress)
+## 0.9.4
 
 - **About shows the version of the release.** The release workflows take the version from the
   tag (`vX.Y.Z`) and write it into the Cargo workspace before building, so a tag no longer

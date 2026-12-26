@@ -15,6 +15,8 @@ const USAGE: &str = "usage: pnxr-gui [LEFT] [RIGHT]\n\n\
     window pixels: Click:x,y  Double:x,y  Drag:x1,y1,x2,y2.";
 
 fn main() {
+    // `ssh` starts this program as its password helper (SC-409).
+    pnxr_ssh::run_askpass_if_requested();
     let mut startup = pnxr_gui::Startup::default();
     let mut places = Vec::new();
     let (mut test, mut keys, mut shot) = (None, String::new(), None);

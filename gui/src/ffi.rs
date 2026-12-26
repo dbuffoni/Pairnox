@@ -85,6 +85,11 @@ pub mod qobject {
         #[qinvokable]
         fn form_tab(self: Pin<&mut Commander>, tab: i32);
 
+        /// The window's image loader failed on the picture of the viewer
+        /// (the quick view when `quick`): the program decodes it itself.
+        #[qinvokable]
+        fn picture_failed(self: Pin<&mut Commander>, quick: bool);
+
         /// A click in the field of a question, `column` screen columns in.
         #[qinvokable]
         fn input_click(self: Pin<&mut Commander>, column: i32);
@@ -158,6 +163,9 @@ pub mod qobject {
 unsafe extern "C" {
     fn pnxr_set_window_icon(data: *const u8, length: u64);
     fn pnxr_use_consistent_style();
+    fn pnxr_clipboard_set_files(paths: *const u8, length: u64, cut: bool);
+    fn pnxr_clipboard_files(cut: *mut bool) -> u64;
+    fn pnxr_clipboard_files_text(out: *mut u8);
     fn pnxr_load_bundled_fonts();
     fn pnxr_send_mouse(kind: i32, x: i32, y: i32);
     fn pnxr_item_point(
@@ -219,4 +227,31 @@ pub fn item_point(name: &str, dx: i32, dy: i32) -> Option<(i32, i32)> {
     // SAFETY: `name` is a C string that outlives the call; `x` and `y` are
     // valid for writes.
     unsafe { pnxr_item_point(name.as_ptr(), dx, dy, &mut x, &mut y) }.then_some((x, y))
+}
+
+/// Puts files on the system clipboard (copied, or cut with the cut marker of
+/// the desktop), so that file managers can paste them.
+pub fn set_clipboard_files(paths: &[std::path::PathBuf], cut: bool) {
+    let text = paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n");
+    // SAFETY: the pointer and length describe `text`, which outlives the call;
+    // Qt copies what it needs.
+    unsafe { pnxr_clipboard_set_files(text.as_ptr(), text.len() as u64, cut) }
+}
+
+/// The local files on the system clipboard (put there by a file manager or
+/// by this program) and whether they were cut.
+pub fn clipboard_files() -> Option<(Vec<std::path::PathBuf>, bool)> {
+    let mut cut = false;
+    // SAFETY: `cut` is valid for writes; the second call fills a buffer of
+    // exactly the length the first one reported.
+    let length = unsafe { pnxr_clipboard_files(&mut cut) } as usize;
+    if length == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u8; length];
+    unsafe { pnxr_clipboard_files_text(buffer.as_mut_ptr()) };
+    let text = String::from_utf8_lossy(&buffer).into_owned();
+    let paths: Vec<_> =
+        text.lines().filter(|l| !l.is_empty()).map(std::path::PathBuf::from).collect();
+    (!paths.is_empty()).then_some((paths, cut))
 }

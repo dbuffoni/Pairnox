@@ -202,7 +202,15 @@ impl qobject::Commander {
 
     pub(crate) fn paste(mut self: Pin<&mut Self>, text: &QString) {
         let text = text.to_string();
-        self.as_mut().rust_mut().with_app(|app| app.paste(&text));
+        self.as_mut().rust_mut().with_app(|app| {
+            // Files copied in a file manager are what Ctrl+V pastes in a panel.
+            if app.pastes_files()
+                && let Some((files, cut)) = crate::ffi::clipboard_files()
+            {
+                app.set_files_from_system(files, cut);
+            }
+            app.paste(&text)
+        });
         self.refresh();
     }
 
@@ -280,6 +288,11 @@ impl qobject::Commander {
 
     pub(crate) fn form_tab(mut self: Pin<&mut Self>, tab: i32) {
         self.as_mut().rust_mut().with_app(|app| app.form_tab(tab.max(0) as usize));
+        self.refresh();
+    }
+
+    pub(crate) fn picture_failed(mut self: Pin<&mut Self>, quick: bool) {
+        self.as_mut().rust_mut().with_app(|app| app.picture_failed(quick));
         self.refresh();
     }
 
@@ -401,6 +414,9 @@ impl qobject::Commander {
         let running = app.is_running();
         let external = app.take_external();
         let clipboard = app.take_clipboard();
+        if let Some((files, cut)) = app.take_system_files() {
+            crate::ffi::set_clipboard_files(&files, cut);
+        }
         let json = serde_json::to_string(&Screen::of(app, rows, viewer_rows)).unwrap_or_default();
         let changed = json != rust.last;
         if changed {

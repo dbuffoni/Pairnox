@@ -33,6 +33,12 @@ if (-not (Test-Path (Join-Path $fusion "qmldir"))) {
 }
 if (-not (Test-Path (Join-Path $fusion "qmldir"))) { throw "the Fusion style is not in the package" }
 
+# Pictures the window shows itself: PNG, JPEG... are always there; WebP and
+# TIFF come from plugins that must be in the package (SC-417).
+foreach ($format in "qwebp", "qtiff") {
+    if (-not (Test-Path (Join-Path $app "imageformats/$format.dll"))) { throw "the image plugin $format is not in the package" }
+}
+
 # The Visual C++ runtime, next to the programs: they then start on a PC
 # without the redistributable, and installing needs no administrator.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"

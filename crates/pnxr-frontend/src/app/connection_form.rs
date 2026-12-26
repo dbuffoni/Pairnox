@@ -277,15 +277,9 @@ impl App {
             return;
         }
         state.testing = None;
-        let line = if let Some(failed) = lines.iter().find(|l| l.contains("Failed:")) {
-            let step = failed.split("Failed:").nth(1).unwrap_or("").trim();
-            let why = lines
-                .iter()
-                .skip_while(|l| !l.contains("Failed:"))
-                .nth(1)
-                .map(|l| l.trim().to_owned())
-                .unwrap_or_default();
-            format!("Test failed: {step}. {why}")
+        let failed = lines.iter().any(|l| l.contains("Failed:"));
+        let line = if failed {
+            "Test failed: the log shows every step and the whole error".to_owned()
         } else {
             lines
                 .iter()
@@ -294,6 +288,14 @@ impl App {
                 .map_or_else(String::new, |r| format!("Test: {r}"))
         };
         form.set_line("test", &line);
+        if failed {
+            // The whole log, wrapped at the window and scrolling, over the
+            // form; Enter or Esc comes back to it, `c` copies the log.
+            let mut log = MessageDialog::new(crate::dialogs::CONNECTION_TEST, lines);
+            log.back_stash = true;
+            self.stash = self.overlay.take();
+            self.overlay = Some(Overlay::Message(log));
+        }
     }
 
     /// Enter: checks the form and stores the connection. `false` when

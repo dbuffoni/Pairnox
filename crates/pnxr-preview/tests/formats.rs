@@ -154,6 +154,8 @@ fn pdf_pages_are_drawn() {
     assert!(red[0] > 200 && red[1] < 60, "the square: {red:?}");
     let white = page.get_pixel(300, 100).0;
     assert!(white.iter().all(|c| *c > 240), "the paper: {white:?}");
+    // SC-423: a page is always fully opaque, so it can never show as black.
+    assert!(page.pixels().all(|p| p.0[3] == 255));
     assert!(pdf::render_page(&data, 3, 100, 100).is_err());
     assert!(pdf::page_count(&Arc::new(b"%PDF-broken".to_vec())).is_err());
 }

@@ -84,3 +84,4 @@ Template:
 | 0075 | [Cloud drives through the system rclone, served as local WebDAV](0075-cloud-drives-through-rclone.md) | Accepted |
 | 0076 | [Dialogs keep their layout across tabs, and Up goes back to the tab bar](0076-dialogs-keep-their-layout-across-tabs.md) | Accepted |
 | 0077 | [The new-connection form keeps its size and colours the address](0077-connection-form-keeps-its-size.md) | Accepted |
+| 0078 | [Release 0.9.8: safer helpers and imports, one clipboard, one list of scenarios](0078-release-0-9-8-safety-and-parity.md) | Accepted |

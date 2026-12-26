@@ -20,6 +20,7 @@ pnxr-frontend = { workspace = true, features = ["scripting"] }
 pnxr-app = { workspace = true, features = ["desktop", "remote"] }
 pnxr-config.workspace = true
 pnxr-vfs.workspace = true
+pnxr-ssh.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 cxx = "1"

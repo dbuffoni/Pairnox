@@ -71,6 +71,10 @@ struct Manifest {
     exported_by: String,
     #[serde(default)]
     secrets: bool,
+    /// Identifies the computer that made the file (see [`computer_id`]), so
+    /// that an import can tell its own files from someone else's.
+    #[serde(default)]
+    computer: String,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -88,7 +92,7 @@ struct LoginEntry {
 
 /// A read export file. Nothing is changed on this computer until
 /// [`Backup::import`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Backup {
     bundle: ExportBundle,
     /// Plain parts: name in the zip, content.
@@ -98,6 +102,8 @@ pub struct Backup {
     /// The file holds secrets (the passphrase was missing when it was read).
     secrets_present: bool,
     version: u32,
+    /// The computer that made the file (empty in older files).
+    computer: String,
 }
 
 /// What an import did, one line each.
@@ -112,6 +118,30 @@ impl Report {
     pub fn one_line(&self) -> String {
         self.lines.join("; ")
     }
+}
+
+/// A random name of this installation, kept in the data folder (made on the
+/// first export or import). An export file carries it, so that an import
+/// knows whether the file came from this computer.
+pub fn computer_id(paths: &AppPaths) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let file = paths.data_dir.join("computer-id");
+    if let Ok(text) = std::fs::read_to_string(&file)
+        && !text.trim().is_empty()
+    {
+        return text.trim().to_owned();
+    }
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    hasher.write_u32(std::process::id());
+    let id = format!("{:016x}", hasher.finish());
+    let _ = std::fs::create_dir_all(&paths.data_dir);
+    let _ = std::fs::write(&file, &id);
+    id
 }
 
 fn safe(name: &str) -> Option<PathBuf> {
@@ -176,6 +206,7 @@ pub fn export(
         version: VERSION,
         exported_by: format!("Pairnox {}", env!("CARGO_PKG_VERSION")),
         secrets: options.secrets_passphrase.is_some(),
+        computer: computer_id(paths),
     };
     put(
         &mut zip,
@@ -293,6 +324,7 @@ impl Backup {
                 secrets: BTreeMap::new(),
                 secrets_present: false,
                 version: 1,
+                computer: String::new(),
             });
         }
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
@@ -344,7 +376,14 @@ impl Backup {
         let settings = parts.remove(SETTINGS).ok_or_else(wrong)?;
         let text = String::from_utf8(settings).map_err(|_| wrong())?;
         let bundle = ExportBundle::parse(&text, &origin).map_err(|e| e.to_string())?;
-        Ok(Backup { bundle, parts, secrets, secrets_present, version: manifest.version })
+        Ok(Backup {
+            bundle,
+            parts,
+            secrets,
+            secrets_present,
+            version: manifest.version,
+            computer: manifest.computer,
+        })
     }
 
     /// Whether the file holds secrets (saved logins, keys, certificates).
@@ -360,6 +399,25 @@ impl Backup {
     /// The settings as they would be after the import.
     pub fn settings(&self) -> &Config {
         &self.bundle.settings
+    }
+
+    /// The permissions of plugins that the file would install, as one line,
+    /// when the file was NOT made on this computer (or does not say). Such
+    /// permissions must be confirmed by the user before they are applied;
+    /// see [`Backup::without_grants`].
+    pub fn foreign_grants(&self, paths: &AppPaths) -> Option<String> {
+        let data = self.parts.get(GRANTS)?;
+        let mine = paths.data_dir.join("computer-id");
+        let same = !self.computer.is_empty()
+            && std::fs::read_to_string(mine).is_ok_and(|id| id.trim() == self.computer);
+        (!same).then(|| grants_summary(data))
+    }
+
+    /// The same file without the permissions of plugins: the plugins are
+    /// installed and ask for their permissions at their first use.
+    pub fn without_grants(mut self) -> Backup {
+        self.parts.remove(GRANTS);
+        self
     }
 
     /// What the file holds, one line each.
@@ -418,15 +476,20 @@ impl Backup {
                 if members.is_empty() {
                     return Ok(());
                 }
-                if replace {
-                    let _ = std::fs::remove_dir_all(&dir);
-                }
-                for (name, data) in &members {
-                    let target = dir.join(&name[prefix.len()..]);
-                    if let Some(parent) = target.parent() {
-                        std::fs::create_dir_all(parent).map_err(io)?;
+                let write = |root: &Path| -> Result<(), String> {
+                    for (name, data) in &members {
+                        let target = root.join(&name[prefix.len()..]);
+                        if let Some(parent) = target.parent() {
+                            std::fs::create_dir_all(parent).map_err(io)?;
+                        }
+                        std::fs::write(&target, data).map_err(io)?;
                     }
-                    std::fs::write(&target, data).map_err(io)?;
+                    Ok(())
+                };
+                if replace {
+                    replace_folder(&dir, write)?;
+                } else {
+                    write(&dir)?;
                 }
                 report.lines.push(format!("{} {what} file(s)", members.len()));
                 Ok(())
@@ -485,6 +548,46 @@ impl Backup {
         }
         Ok((settings, report))
     }
+}
+
+/// Replaces the folder `dir` by what `write` puts in a new folder next to
+/// it. The old folder is only moved aside once the new one is complete, and
+/// comes back when anything fails, so a full disk or a permission error
+/// never leaves a half-restored or empty folder.
+fn replace_folder(
+    dir: &Path,
+    write: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let io = |e: std::io::Error| e.to_string();
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (new, old) = (
+        dir.with_file_name(format!("{name}.import-new")),
+        dir.with_file_name(format!("{name}.import-old")),
+    );
+    let _ = std::fs::remove_dir_all(&new);
+    let _ = std::fs::remove_dir_all(&old);
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(io)?;
+    }
+    std::fs::create_dir(&new).map_err(io)?;
+    if let Err(e) = write(&new) {
+        let _ = std::fs::remove_dir_all(&new);
+        return Err(e);
+    }
+    let existed = dir.exists();
+    if existed && let Err(e) = std::fs::rename(dir, &old) {
+        let _ = std::fs::remove_dir_all(&new);
+        return Err(e.to_string());
+    }
+    if let Err(e) = std::fs::rename(&new, dir) {
+        if existed {
+            let _ = std::fs::rename(&old, dir);
+        }
+        let _ = std::fs::remove_dir_all(&new);
+        return Err(e.to_string());
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
 }
 
 /// Writes a file that only its owner may read.
@@ -740,5 +843,55 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("unsafe"), "{err}");
         assert!(!dir.path().join("p").exists());
+    }
+
+    #[test]
+    fn a_failing_replace_keeps_the_old_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let scripts = dir.path().join("scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        std::fs::write(scripts.join("keep.rhai"), "old").unwrap();
+        let result = replace_folder(&scripts, |new| {
+            std::fs::write(new.join("half.rhai"), "new").unwrap();
+            Err("disk full".into())
+        });
+        assert_eq!(result.unwrap_err(), "disk full");
+        assert_eq!(std::fs::read_to_string(scripts.join("keep.rhai")).unwrap(), "old");
+        assert!(!scripts.join("half.rhai").exists());
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(names.len(), 1, "no leftover staging folder");
+        // A good write swaps the folders.
+        replace_folder(&scripts, |new| {
+            std::fs::write(new.join("a.rhai"), "new").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert!(!scripts.join("keep.rhai").exists());
+        assert_eq!(std::fs::read_to_string(scripts.join("a.rhai")).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn grants_from_another_computer_are_not_applied_without_asking() {
+        let from = tempfile::tempdir().unwrap();
+        let (paths, config) = profile(from.path());
+        let file = from.path().join("s.zip");
+        export(&paths, &config, &MemorySecrets::new(), &ExportOptions::standard(), &file).unwrap();
+
+        // Another computer: the question is needed, and a "no" imports the
+        // plugins without their permissions.
+        let to = tempfile::tempdir().unwrap();
+        let other = AppPaths::in_dir(to.path());
+        let backup = Backup::read(&file, None).unwrap();
+        assert!(backup.foreign_grants(&other).unwrap().contains("1 plugin"));
+        backup
+            .without_grants()
+            .import(&other, &MemorySecrets::new(), &Config::default(), ImportMode::Replace)
+            .unwrap();
+        assert!(other.plugins_dir().join("p1/plugin.wasm").exists());
+        assert!(!other.plugin_grants_file().exists());
+
+        // The computer that made the file imports it silently.
+        let again = Backup::read(&file, None).unwrap();
+        assert!(again.foreign_grants(&paths).is_none());
     }
 }

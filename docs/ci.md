@@ -91,14 +91,11 @@ them: unpack or mount into a temporary place and run `pnxr --version` and
 `pnxr-gui --version`. On macOS the copy of the app runs with the runner's Qt
 hidden and, unsigned, opens its window off screen; any error of
 `macdeployqt` fails the build. The Windows test still runs with Qt installed.
-The full CI tier (nightly) runs it; the release workflow runs it too and
-publishes the files on a `v*` tag.
-
-The version a tag builds is the tag's: every build job of a tag starts with
-`scripts/stamp-version.sh vX.Y.Z`, which writes `X.Y.Z` into the Cargo
-workspace version (and the workspace crates in `Cargo.lock`) in the checkout
-of that build. Nothing is committed, so no bump is needed before tagging;
-builds of `main` and local builds show the version written in `Cargo.toml`.
+The full CI tier (nightly) runs it. The release workflow is started by hand with the version
+number and prepares a draft release: see [releasing.md](releasing.md). It needs
+`Cargo.toml` to hold that version already (the workflow checks it), so About and
+`pnxr --version` show the version of the release; builds of `main` and local builds show the
+version written in `Cargo.toml`.
 
 Without signing secrets the files are named `-unsigned` (macOS: signed ad hoc,
 so it runs on the Mac that built it; other Macs ask in Gatekeeper). Secrets,

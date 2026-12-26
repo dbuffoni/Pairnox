@@ -131,6 +131,22 @@ pub fn choose_help(purpose: &ChoosePurpose, cursor: usize) -> Option<Help> {
                 ],
             ),
         },
+        ChoosePurpose::ImportGrants { .. } => match cursor {
+            0 => one(
+                "With the permissions",
+                &[
+                    "The plugins arrive with what they may already do (read, write, run...).",
+                    "Only choose this for a file you made or trust.",
+                ],
+            ),
+            _ => one(
+                "Without the permissions",
+                &[
+                    "The plugins are installed, and each one asks you what it may do",
+                    "the first time it is used.",
+                ],
+            ),
+        },
         ChoosePurpose::ImportMode(_) => match cursor {
             0 => one(
                 "Replace all settings",

@@ -17,6 +17,8 @@ use clap::Parser;
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // `ssh` starts this program as its password helper (SC-409).
+    pnxr_ssh::run_askpass_if_requested();
     let cli = cli::Cli::parse();
     match commands::run(cli).await {
         Ok(code) => code,

@@ -448,10 +448,6 @@ impl App {
                 }
                 Some(Overlay::Choose(dialog))
             }
-            Overlay::Message(dialog) if dialog.back_stash => match key {
-                Some(Key::Enter | Key::Esc) => self.stash.take(),
-                _ => Some(Overlay::Message(dialog)),
-            },
             Overlay::Message(dialog) if dialog.back_to_settings.is_some() => match key {
                 Some(Key::Enter | Key::Esc) => {
                     dialog.back_to_settings.map(|s| Overlay::Settings(*s))
@@ -462,6 +458,7 @@ impl App {
                 if press.chord.key == Key::Char('c')
                     && !press.chord.alt
                     && (press.chord.ctrl || press.text.is_some())
+                    && (!dialog.back_stash || dialog.title == crate::dialogs::CONNECTION_TEST)
                     && dialog.can_copy() =>
             {
                 // The log of a window (an install, a test) goes to the
@@ -469,6 +466,10 @@ impl App {
                 self.copy_text(dialog.lines.join("\n"), "the log");
                 Some(Overlay::Message(dialog))
             }
+            Overlay::Message(dialog) if dialog.back_stash => match key {
+                Some(Key::Enter | Key::Esc) => self.stash.take(),
+                _ => Some(Overlay::Message(dialog)),
+            },
             Overlay::Message(dialog) => match key {
                 Some(Key::Enter) => dialog
                     .then

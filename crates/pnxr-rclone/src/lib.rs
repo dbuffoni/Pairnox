@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use pnxr_vfs::{Provider, ProviderFactory, ProviderRegistry, Result, VfsError, VfsPath};
 use pnxr_webdav::{WebDavProvider, netrc::Login};
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
 /// How long `rclone serve webdav` has to start listening.
@@ -142,17 +142,40 @@ impl RcloneFactory {
     }
 
     /// Starts the server for `remote`; returns it with the address and login.
+    /// The free port is found by binding and dropping a listener, so another
+    /// program can take it before rclone does: when rclone stops at once, or
+    /// the program answering on the port does not know the password made for
+    /// this connection, a new port is tried (three times).
     async fn serve(&self, remote: &str) -> Result<(Server, String, Login)> {
+        let mut last = None;
+        for _ in 0..3 {
+            match self.serve_once(remote).await {
+                Ok(started) => return Ok(started),
+                Err((error, true)) => last = Some(error),
+                Err((error, false)) => return Err(error),
+            }
+        }
+        Err(last.unwrap_or_else(|| VfsError::Other("rclone did not start".into())))
+    }
+
+    /// One try of [`serve`](Self::serve); the flag says that a new port may
+    /// help.
+    async fn serve_once(
+        &self,
+        remote: &str,
+    ) -> std::result::Result<(Server, String, Login), (VfsError, bool)> {
+        let fail = |e: VfsError| (e, false);
         // A free port: ask the system for one and hand it over (rclone has no
         // way to report a port it chose, apart from its log).
         let port = {
             let listener = std::net::TcpListener::bind("127.0.0.1:0")
-                .map_err(|e| VfsError::Other(format!("no free local port: {e}")))?;
-            listener.local_addr().map_err(|e| VfsError::Other(e.to_string()))?.port()
+                .map_err(|e| fail(VfsError::Other(format!("no free local port: {e}"))))?;
+            listener.local_addr().map_err(|e| fail(VfsError::Other(e.to_string())))?.port()
         };
         let mut bytes = [0u8; 24];
-        getrandom::fill(&mut bytes)
-            .map_err(|e| VfsError::Other(format!("no random numbers for the password: {e}")))?;
+        getrandom::fill(&mut bytes).map_err(|e| {
+            fail(VfsError::Other(format!("no random numbers for the password: {e}")))
+        })?;
         let password = hex::encode(bytes);
         let login = Login { user: "pnxr".to_owned(), password };
         let addr = format!("127.0.0.1:{port}");
@@ -183,33 +206,49 @@ impl RcloneFactory {
             }
         };
         let mut child = spawned.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
+            fail(if e.kind() == std::io::ErrorKind::NotFound {
                 self.not_found()
             } else {
                 VfsError::Other(format!("cannot start {}: {e}", self.program))
-            }
+            })
         })?;
         let mut stderr = child.stderr.take();
         let started = Instant::now();
         loop {
-            if let Some(status) = child.try_wait().map_err(|e| VfsError::Other(e.to_string()))? {
+            if let Some(status) =
+                child.try_wait().map_err(|e| fail(VfsError::Other(e.to_string())))?
+            {
                 let said = read_all(stderr.as_mut()).await;
-                return Err(VfsError::Other(format!(
-                    "rclone stopped at once ({status}): {}",
-                    last_lines(&said)
-                )));
+                return Err((
+                    VfsError::Other(format!(
+                        "rclone stopped at once ({status}): {}",
+                        last_lines(&said)
+                    )),
+                    // Most likely the port was taken meanwhile.
+                    true,
+                ));
             }
             if tokio::net::TcpStream::connect(&addr).await.is_ok() {
-                break;
+                // Is it our rclone that answers (it alone knows the password)?
+                if accepts_only_this_login(&addr, &login).await {
+                    break;
+                }
+                let _ = child.start_kill();
+                return Err((
+                    VfsError::Other(format!(
+                        "another program answers on {addr}, not rclone with this login"
+                    )),
+                    true,
+                ));
             }
             if started.elapsed() > START_TIMEOUT {
                 let _ = child.start_kill();
                 let said = read_all(stderr.as_mut()).await;
-                return Err(VfsError::Other(format!(
+                return Err(fail(VfsError::Other(format!(
                     "rclone did not start listening within {} s: {}",
                     START_TIMEOUT.as_secs(),
                     last_lines(&said)
-                )));
+                ))));
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -218,6 +257,56 @@ impl RcloneFactory {
         drop(stderr);
         Ok((Server { child }, format!("http://{addr}"), login))
     }
+}
+
+/// Whether the server at `addr` accepts `login` and refuses a wrong
+/// password (what rclone does with `--user/--pass`; a program that merely
+/// holds the port does not).
+async fn accepts_only_this_login(addr: &str, login: &Login) -> bool {
+    let right = http_status(addr, &login.user, &login.password).await;
+    let wrong = http_status(addr, &login.user, "not-the-password").await;
+    right.is_some_and(|s| s != 401) && wrong == Some(401)
+}
+
+/// The status code of `GET /` with basic authentication.
+async fn http_status(addr: &str, user: &str, password: &str) -> Option<u16> {
+    let request = format!(
+        "GET / HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Basic {}\r\nConnection: close\r\n\r\n",
+        base64(format!("{user}:{password}").as_bytes())
+    );
+    let exchange = async {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.ok()?;
+        stream.write_all(request.as_bytes()).await.ok()?;
+        let mut head = [0u8; 32];
+        let mut got = 0;
+        while got < 12 {
+            let n = stream.read(&mut head[got..]).await.ok()?;
+            if n == 0 {
+                break;
+            }
+            got += n;
+        }
+        let line = std::str::from_utf8(&head[..got]).ok()?;
+        line.split(' ').nth(1)?.parse().ok()
+    };
+    tokio::time::timeout(Duration::from_secs(5), exchange).await.ok().flatten()
+}
+
+/// Standard base64 with padding (only for the Authorization header).
+fn base64(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// "Text file busy": the program file is still open for writing somewhere.
@@ -239,6 +328,17 @@ fn last_lines(text: &str) -> String {
     let from = lines.len().saturating_sub(3);
     let joined = lines[from..].join(" / ");
     if joined.is_empty() { "no message".to_owned() } else { joined }
+}
+
+#[cfg(test)]
+mod serve_tests {
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(super::base64(b"pnxr:secret"), "cG54cjpzZWNyZXQ=");
+        assert_eq!(super::base64(b"ab"), "YWI=");
+        assert_eq!(super::base64(b"abc"), "YWJj");
+        assert_eq!(super::base64(b""), "");
+    }
 }
 
 #[async_trait]
@@ -334,11 +434,16 @@ case "$1" in
     echo "$RCLONE_USER:$RCLONE_PASS" > "$LOG.login"
     port=${5##*:}
     exec python3 -c "
-import socket, sys, time
+import base64, os, socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(('127.0.0.1', $port)); s.listen(5)
+want = base64.b64encode((os.environ['RCLONE_USER'] + ':' + os.environ['RCLONE_PASS']).encode()).decode()
 while True:
-    c, _ = s.accept(); c.close()
+    c, _ = s.accept()
+    data = c.recv(4096).decode('latin1')
+    ok = ('Authorization: Basic ' + want) in data
+    c.sendall(('HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n' if ok else 'HTTP/1.1 401 Unauthorized\\r\\nContent-Length: 0\\r\\n\\r\\n').encode())
+    c.close()
 ";;
 esac
 "#;

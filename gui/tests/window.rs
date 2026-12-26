@@ -413,3 +413,34 @@ fn the_mouse_moves_the_cursor_and_selects_in_a_form_text_box() {
         assert!(to > from + 3, "{size}: the drag selected {selection}");
     }
 }
+
+/// SC-421: the key scripts shared with the terminal's tests (pnxr-frontend's
+/// parity module) lead the real window to the same state.
+#[test]
+fn the_shared_scenarios_pass_in_the_window() {
+    for scenario in pnxr_frontend::parity::SCENARIOS {
+        let home = home();
+        // The cursor starts on `..`: one Down reaches notes.txt.
+        let keys = format!("Down {}", scenario.keys);
+        let run = run(home.path(), &keys, None);
+        assert_no_qml_warnings(&run);
+        if let Err(e) = scenario.check(&run.screen, home.path()) {
+            panic!("{e}");
+        }
+    }
+}
+
+/// SC-418: Ctrl+C and Ctrl+V on files go through the system clipboard of the
+/// window (Qt's offscreen platform has one): the copy arrives, a cut moves.
+#[test]
+fn files_go_through_the_system_clipboard() {
+    let home = home();
+    let run = run(home.path(), "Down Ctrl+C Tab Ctrl+V", None);
+    assert_no_qml_warnings(&run);
+    assert!(home.path().join("right/notes.txt").exists(), "{}", run.screen["status"]);
+    assert!(home.path().join("left/notes.txt").exists());
+    let home = self::home();
+    run_with(home.path(), "Down Ctrl+X Tab Ctrl+V", None, &[]);
+    assert!(home.path().join("right/notes.txt").exists());
+    assert!(!home.path().join("left/notes.txt").exists(), "a cut moves");
+}

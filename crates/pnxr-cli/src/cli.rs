@@ -440,6 +440,10 @@ pub enum ConfigAction {
         /// instead of replacing.
         #[arg(long)]
         merge: bool,
+        /// Also apply the permissions of plugins when the file was made on
+        /// another computer (otherwise the plugins ask when first used).
+        #[arg(long)]
+        trust_plugin_grants: bool,
     },
     /// Send these settings to other machines: `agent://host` or
     /// `scs://host` (the agent knows where its settings live), or the

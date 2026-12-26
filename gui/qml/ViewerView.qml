@@ -180,6 +180,12 @@ Item {
                 mipmap: true
                 // A phone's JPEG is stored sideways with a note to turn it.
                 autoTransform: true
+                // Qt could not read it (damaged, 16-bit, CMYK, a missing image
+                // plugin): the program decodes it itself and hands over a PNG,
+                // or says it cannot be read (SC-417).
+                onStatusChanged: if (status === Image.Error && viewer.view
+                                         && viewer.view.mode === "image")
+                    viewer.theme.app.picture_failed(viewer.compact)
                 // In the quick view with "do not enlarge small pictures" a picture
                 // smaller than the space keeps its own size (never above 1).
                 readonly property real fit: sourceSize.width > 0
