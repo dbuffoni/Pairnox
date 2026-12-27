@@ -21,6 +21,11 @@
   keeps its own clipboard.
 - **PDF in the quick view:** every page is drawn on white and opaque, and a test turns the
   pages with Shift+PgDn.
+- **Script privileges (SC-407, SC-422).** A script of yours can say what it may do in a
+  `// privileges:` header line: read and change files (nothing, the active panel, the other
+  panel, anywhere), programs to run, hosts to reach, plugin calls. No line keeps what scripts
+  always had. The script editor has a Privileges tab that writes the line; a refusal tells you
+  where to allow it; `pnxr run --privileges` uses the same line.
 - **Terminal and window** are tested with the same key scripts; the manual has the table of
   the differences that are on purpose.
 - **Housekeeping.** The workspace version is 0.9.8; `ci.yml` has read-only permissions; the

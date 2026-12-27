@@ -528,10 +528,15 @@ pub(super) async fn run_choice(
                 Ok(source) => source,
                 Err(e) => return (name, Err(format!("{}: {e}", script.display()))),
             };
-            let mut permissions = Permissions::none();
-            permissions.allow_write(panel.clone()).allow_read(other.clone());
-            // The user's own scripts may call any function of an allowed plugin.
-            permissions.allow_api("*");
+            // What the script's `privileges` header line allows (no line: what
+            // scripts always had).
+            let privileges = match pnxr_script::privileges::Privileges::of_source(&source)
+                .and_then(|p| p.check().map(|()| p))
+            {
+                Ok(p) => p,
+                Err(e) => return (name, Err(e)),
+            };
+            let permissions: Permissions = privileges.permissions(&panel, &other);
             let caller = Context {
                 panel: Some(panel.clone()),
                 other: Some(other.clone()),
@@ -558,9 +563,21 @@ pub(super) async fn run_choice(
             options.jobs = jobs;
             options.apis = Some(apis);
             let result = pnxr_script::run(&script.display().to_string(), &source, options).await;
-            (name, result.map_err(|e| e.to_string()))
+            (name, result.map_err(|e| with_privileges_hint(e.to_string())))
         }
         PluginChoice::Store => ("Plugins".into(), Ok(())),
+    }
+}
+
+/// A refusal of a script of the user says where to allow it.
+#[cfg(feature = "scripting")]
+fn with_privileges_hint(error: String) -> String {
+    if error.contains("no permission") {
+        format!(
+            "{error}\nAllow it in the script's Privileges tab (the privileges line of its header)"
+        )
+    } else {
+        error
     }
 }
 

@@ -5544,7 +5544,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     // Ctrl+N: a form from the template; Metadata names it.
     h.key("Ctrl+N");
     let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the form") };
-    assert_eq!(form.form.tabs, ["Code", "Metadata", "Sandbox test"]);
+    assert_eq!(form.form.tabs, ["Code", "Metadata", "Privileges", "Sandbox test"]);
     save_screen("scripts-form-code", &h.screen());
     h.key("Ctrl+PageDown");
     h.key("Down"); // from the tab bar into the first field
@@ -5554,6 +5554,15 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     h.key("Tab");
     h.type_text("Moves photos into year folders");
     save_screen("scripts-form-metadata", &h.screen());
+    h.key("Ctrl+PageDown");
+    let screen = h.screen();
+    assert!(
+        screen.contains("Read files")
+            && screen.contains("Run programs")
+            && screen.contains("Plugin calls"),
+        "{screen}"
+    );
+    save_screen("scripts-form-privileges", &screen);
     h.key("Ctrl+PageDown");
     save_screen("scripts-form-test", &h.screen());
     assert!(!dir.join("sort-photos.rhai").exists(), "nothing is written before Save");
@@ -6243,4 +6252,53 @@ async fn a_failed_connection_test_opens_its_log_over_the_form() {
     h.key("Esc");
     assert_eq!(field(&h, "address"), "sftp://me@nas.invalid/srv", "back in the form");
     assert!(field(&h, "test").starts_with("Test failed"), "{}", field(&h, "test"));
+}
+
+/// The Privileges tab writes the `privileges` line of the header; the
+/// default writes no line at all.
+#[tokio::test]
+async fn the_privileges_tab_writes_the_privileges_line() {
+    let mut h = Harness::new().await;
+    let dir = h.app.context.paths.scripts_dir();
+    h.app.perform(Action::AiScript);
+    h.key("Ctrl+N");
+    h.key("Ctrl+PageDown");
+    h.key("Down");
+    h.type_text("tidy.rhai");
+    h.key("Tab");
+    h.type_text("Tidy");
+    // The default privileges: nothing is written.
+    h.key("Ctrl+S");
+    let text = fs::read_to_string(dir.join("tidy.rhai")).unwrap();
+    assert!(!text.contains("privileges"), "{text}");
+
+    // Read-only, one program and one host.
+    h.key("F4");
+    h.key("Ctrl+PageDown");
+    h.key("Ctrl+PageDown");
+    h.key("Down"); // from the tab bar into Read files
+    h.key("Tab"); // Change files
+    h.key("Left"); // Active panel -> Nothing
+    h.key("Tab");
+    h.type_text("bsdtar");
+    h.key("Tab");
+    h.type_text("api.example.com");
+    h.key("Ctrl+S");
+    let text = fs::read_to_string(dir.join("tidy.rhai")).unwrap();
+    assert!(
+        text.contains(
+            "// privileges: read=other, write=none, run=bsdtar, net=api.example.com, api=*"
+        ),
+        "{text}"
+    );
+
+    // Reading everywhere without changing is refused where it is chosen.
+    h.key("F4");
+    h.key("Ctrl+PageDown");
+    h.key("Ctrl+PageDown");
+    h.key("Down");
+    h.key("Right"); // Other panel -> Anywhere
+    h.key("Ctrl+S");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still the form") };
+    assert!(form.form.control("read").unwrap().error.is_some());
 }

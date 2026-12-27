@@ -143,7 +143,8 @@ for theme in dark light; do
     # the export and import of the settings.
     shot script-tab-code $theme $size "F9 s c r i p t s Enter Ctrl+N Down"
     shot script-tab-metadata $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown"
-    shot script-tab-sandbox $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Ctrl+PageDown"
+    shot script-tab-privileges $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Ctrl+PageDown"
+    shot script-tab-sandbox $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Ctrl+PageDown Ctrl+PageDown"
     shot script-catalogue $theme $size "F9 s c r i p t s Enter Ctrl+N Down Ctrl+L"
     shot script-catalogue-details $theme $size "F9 s c r i p t s Enter Ctrl+N Down Ctrl+L Right"
     shot commands-script-glyph $theme $size "F9 d a t e"

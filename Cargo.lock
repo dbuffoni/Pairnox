@@ -4033,6 +4033,7 @@ dependencies = [
  "pnxr-archive",
  "pnxr-config",
  "pnxr-hash",
+ "pnxr-host",
  "pnxr-index",
  "pnxr-ops",
  "pnxr-panel",

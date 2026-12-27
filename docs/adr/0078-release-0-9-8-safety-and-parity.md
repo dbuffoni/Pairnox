@@ -28,6 +28,12 @@ Status: accepted (0.9.8)
 - **One list of scenarios for both interfaces (SC-421).** `pnxr_frontend::parity::SCENARIOS`
   is run by the terminal's tests and by the window's tests; the manual has the table of
   intended differences.
+- **Script privileges (SC-407, SC-422): decided by Daniele on 2026-12-27, option A, the header
+  only.** The `privileges` line of the script's header is what it may do; there is no grants
+  file. The reason is that scripts are the user's own files, and a second store would only be
+  a second thing to keep in step. The cost, accepted: a script that comes from elsewhere asks
+  for what it likes, so the Privileges tab shows the line and docs/scripting.md says to read it.
+  Defaults (no line) are what scripts always had. Code: `pnxr_host::privileges`.
 - **Connection test (SC-408).** The test log has the steps target, resolve, connect, log in,
   read; the failed step shows the whole error and a hint from a small table
   (`connections::hint_for`); the log wraps and scrolls in a window of its own.

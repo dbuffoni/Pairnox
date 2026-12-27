@@ -7,6 +7,7 @@
 //! // category: Files
 //! // short: DatePfx
 //! // id: date-prefix.rhai
+//! // privileges: read=other, write=panel, run=none, net=none, api=*
 //! ```
 //!
 //! The `id` is the name of the file when the script was first saved, and it
@@ -23,7 +24,7 @@ pub const REMOVED: &str = ".removed";
 pub const EXTENSIONS: [&str; 1] = [".rhai"];
 
 /// The header keys, in the order they are written.
-const KEYS: [&str; 5] = ["title", "description", "category", "short", "id"];
+const KEYS: [&str; 6] = ["title", "description", "category", "short", "id", "privileges"];
 
 /// What a script says about itself in its header comment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +39,9 @@ pub struct Meta {
     pub short: String,
     /// What the command is known by; empty: the name of the file.
     pub id: String,
+    /// What it may do (the `privileges` line); empty: what scripts always
+    /// had. See `pnxr_script::privileges`.
+    pub privileges: String,
 }
 
 /// The header of `source`: the `// key: value` lines of its leading comment.
@@ -59,6 +63,7 @@ pub fn parse(source: &str) -> Meta {
             "category" => meta.category = value,
             "short" => meta.short = value,
             "id" => meta.id = value,
+            "privileges" => meta.privileges = value,
             _ => {}
         }
     }
@@ -92,6 +97,7 @@ pub fn with_meta(source: &str, meta: &Meta) -> String {
         ("category", &meta.category),
         ("short", &meta.short),
         ("id", &meta.id),
+        ("privileges", &meta.privileges),
     ] {
         if !value.trim().is_empty() {
             out.push_str(&format!("// {key}: {}\n", value.trim()));

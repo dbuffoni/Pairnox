@@ -417,3 +417,47 @@ log("done");"#,
     .unwrap();
     pnxr(&dir).arg("test").arg(&plugin).assert().failure().stdout(contains("expected"));
 }
+
+/// The `privileges` line of a script's header decides what `--privileges`
+/// lets it do; a script with no line keeps today's default.
+#[test]
+fn the_privileges_line_of_the_header_limits_a_script() {
+    let dir = TempDir::new().unwrap();
+    for folder in ["panel", "other"] {
+        fs::create_dir(dir.path().join(folder)).unwrap();
+        fs::write(dir.path().join(folder).join("f.txt"), "x").unwrap();
+    }
+    let panel = dir.path().join("panel").display().to_string();
+    let other = dir.path().join("other").display().to_string();
+    let body = format!("list(\"{other}\");\nremove(\"{panel}/f.txt\");\n");
+    let run = |header: &str, name: &str| {
+        fs::write(dir.path().join(name), format!("{header}{body}")).unwrap();
+        let mut command = pnxr(&dir);
+        command.args(["run", name, "--privileges", "--panel", &panel, "--other", &other]);
+        command
+    };
+
+    // No line: the panel is changed, the other panel is read.
+    run("", "default.rhai").assert().success();
+    assert!(!dir.path().join("panel/f.txt").exists());
+
+    // Read-only: the same script is refused and nothing is removed.
+    fs::write(dir.path().join("panel/f.txt"), "x").unwrap();
+    run("// privileges: read=other, write=none\n", "readonly.rhai")
+        .assert()
+        .failure()
+        .stderr(contains("no permission"));
+    assert!(dir.path().join("panel/f.txt").exists());
+
+    // Nothing but the panel: the other folder cannot be listed.
+    run("// privileges: read=none, write=panel\n", "panelonly.rhai")
+        .assert()
+        .failure()
+        .stderr(contains("no permission"));
+
+    // A line that cannot be understood stops the script.
+    run("// privileges: read=everywhere\n", "bad.rhai")
+        .assert()
+        .failure()
+        .stderr(contains("privileges"));
+}

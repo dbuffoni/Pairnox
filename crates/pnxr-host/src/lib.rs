@@ -15,6 +15,7 @@
 pub mod dispatch;
 mod host;
 pub mod permissions;
+pub mod privileges;
 pub mod ui;
 
 use std::time::Duration;

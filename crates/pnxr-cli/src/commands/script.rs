@@ -27,6 +27,19 @@ pub async fn run(context: &AppContext, args: RunArgs) -> CmdResult {
     let source = std::fs::read_to_string(&name).map_err(|e| format!("{name}: {e}"))?;
 
     let mut permissions = if args.allow_all { Permissions::all() } else { Permissions::none() };
+    if args.privileges {
+        let privileges = pnxr_script::privileges::Privileges::of_source(&source)?;
+        privileges.check()?;
+        let panel = match &args.panel {
+            Some(panel) => crate::location::parse(panel)?,
+            None => crate::location::parse(&std::env::current_dir()?.display().to_string())?,
+        };
+        let other = match &args.other {
+            Some(other) => crate::location::parse(other)?,
+            None => panel.clone(),
+        };
+        permissions = privileges.permissions(&panel, &other);
+    }
     for location in &args.allow_read {
         permissions.allow_read(crate::location::parse(location)?);
     }
