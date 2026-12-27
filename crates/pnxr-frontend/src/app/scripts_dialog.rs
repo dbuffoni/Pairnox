@@ -255,9 +255,11 @@ impl App {
             Control::read_only(
                 "privnote",
                 "",
-                "Change: write, rename, move, delete, pack. Lists take names with spaces between.",
+                "Change: write, rename, move, delete, pack, unpack.",
             )
             .on_tab(TAB_PRIVILEGES),
+            Control::read_only("privnote2", "", "Programs, hosts, calls: names with spaces.")
+                .on_tab(TAB_PRIVILEGES),
             Control::read_only(
                 "testline",
                 "",
