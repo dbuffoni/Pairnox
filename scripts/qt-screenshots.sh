@@ -55,9 +55,11 @@ shot() { # NAME THEME SIZE KEYS
   env "${env[@]}" "$gui" --self-test --size="$3" --keys="$4" \
     --screenshot="$out/$1-$2-$3.png" "$home/left" "$home/right" >/dev/null 2>"$out/$1-$2-$3.log" \
     || { echo "FAILED: $1-$2-$3" >&2; failed=1; }
-  if grep -q 'qrc:/' "$out/$1-$2-$3.log"; then
+  # "Unsupported image format" is the case the program handles itself: when the
+  # Qt picture plugin is missing it decodes the picture (SC-417), so it is no defect.
+  if grep 'qrc:/' "$out/$1-$2-$3.log" | grep -qv 'Unsupported image format'; then
     echo "QML warnings in $1-$2-$3" >&2
-    grep -m3 'qrc:/' "$out/$1-$2-$3.log" | cut -c1-300 >&2
+    grep 'qrc:/' "$out/$1-$2-$3.log" | grep -v 'Unsupported image format' | head -3 | cut -c1-300 >&2
     warned=1
   fi
 }
