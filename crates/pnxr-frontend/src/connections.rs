@@ -456,16 +456,77 @@ pub async fn run_test(registry: Arc<ProviderRegistry>, location: String) -> Vec<
     let path = checked.path;
     say(&mut log, format!("Address: {path}"));
     say(&mut log, format!("It is {}", checked.summary));
+    // 1. Target (never the password).
+    let user = user_of(&path);
+    let host = host_of(&path);
+    let port = port_of(&path);
+    let login = if !uses_password(&path) {
+        "no password (keys or none)"
+    } else if pnxr_secrets::netrc::lookup(&host, user.as_deref()).is_some() {
+        "a saved login (typed, ~/.netrc or the keyring)"
+    } else {
+        "none known: it will be asked"
+    };
+    say(
+        &mut log,
+        format!(
+            "Target: {} on {host}{} as {}, login from {login}",
+            path.scheme(),
+            port.map(|p| format!(" port {p}")).unwrap_or_default(),
+            user.as_deref().unwrap_or("(no user)")
+        ),
+    );
+    // 2. Resolve and 3. connect, for the protocols that go to a host.
+    if let (false, Some(port)) = (host.is_empty() || path.scheme() == "file", port) {
+        let target = format!("{host}:{port}");
+        let resolved = tokio::time::timeout(STEP_TIMEOUT, tokio::net::lookup_host(&target)).await;
+        let addresses: Vec<std::net::SocketAddr> = match resolved {
+            Ok(Ok(found)) => found.collect(),
+            Ok(Err(e)) => {
+                return failed(log, started, "cannot resolve the host", &format!("{host}: {e}"));
+            }
+            Err(_) => {
+                return failed(log, started, "cannot resolve the host", "no answer in 30 seconds");
+            }
+        };
+        let shown: Vec<String> = addresses.iter().take(3).map(|a| a.ip().to_string()).collect();
+        say(&mut log, format!("Resolved {host}: {}", shown.join(", ")));
+        let first = addresses.first().copied();
+        if let Some(address) = first {
+            match tokio::time::timeout(STEP_TIMEOUT, tokio::net::TcpStream::connect(address)).await
+            {
+                Ok(Ok(_)) => say(&mut log, format!("TCP connection to {address}: OK")),
+                Ok(Err(e)) => {
+                    return failed(
+                        log,
+                        started,
+                        "cannot reach the host",
+                        &format!("{address}: {e}"),
+                    );
+                }
+                Err(_) => {
+                    return failed(
+                        log,
+                        started,
+                        "cannot reach the host",
+                        "no answer in 30 seconds",
+                    );
+                }
+            }
+        }
+    }
 
     // A cached connection would hide a broken one.
     registry.forget(&path);
-    say(&mut log, format!("Opening the {}:// connection…", path.scheme()));
+    say(&mut log, format!("Opening the {}:// connection (negotiate and log in)…", path.scheme()));
     let provider = match tokio::time::timeout(STEP_TIMEOUT, registry.provider_for(&path)).await {
         Ok(Ok(provider)) => provider,
-        Ok(Err(e)) => return failed(log, started, "cannot connect", &e.to_string()),
-        Err(_) => return failed(log, started, "cannot connect", "no answer in 30 seconds"),
+        Ok(Err(e)) => return failed(log, started, "cannot connect or log in", &e.to_string()),
+        Err(_) => {
+            return failed(log, started, "cannot connect or log in", "no answer in 30 seconds");
+        }
     };
-    say(&mut log, "Connected".into());
+    say(&mut log, "Connected and logged in".into());
 
     say(&mut log, format!("Reading {}…", path.path()));
     let read = async {
@@ -502,21 +563,7 @@ fn failed(mut log: Vec<String>, started: Instant, step: &str, error: &str) -> Ve
     for line in error.lines().filter(|l| !l.trim().is_empty()) {
         log.push(format!("    {line}"));
     }
-    let lower = error.to_lowercase();
-    let hint = if lower.contains("permission denied") || lower.contains("authentication") {
-        Some("Check the user name and the key, agent, keyring or ~/.netrc entry for this host")
-    } else if lower.contains("refused") {
-        Some("The host answers but nothing listens on that port: check the port and the service")
-    } else if lower.contains("resolve")
-        || lower.contains("name or service")
-        || lower.contains("lookup")
-    {
-        Some("The host name is not known: check the spelling and the network")
-    } else if lower.contains("timed out") || lower.contains("no answer") {
-        Some("The host does not answer: check the address, the port and a firewall")
-    } else {
-        None
-    };
+    let hint = hint_for(error);
     if let Some(hint) = hint {
         log.push(format!("Hint: {hint}"));
     }
@@ -524,9 +571,94 @@ fn failed(mut log: Vec<String>, started: Instant, step: &str, error: &str) -> Ve
     log
 }
 
+/// The port of an address: the one typed, or the usual one of its protocol.
+fn port_of(path: &VfsPath) -> Option<u16> {
+    let authority = path.authority();
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let typed = host.rsplit_once(':').filter(|(_, p)| !host.ends_with(']') || p.len() < 6);
+    if let Some((_, port)) = typed
+        && let Ok(port) = port.parse()
+    {
+        return Some(port);
+    }
+    match path.scheme() {
+        "sftp" | "ssh" | "agent" => Some(22),
+        "smb" => Some(445),
+        "davs" | "https" | "s3" => Some(443),
+        "dav" | "http" => Some(80),
+        "scs" => Some(7443),
+        _ => None,
+    }
+}
+
+/// What a known error usually means, in one line. A small table: add the
+/// messages that turn up (the first match wins).
+pub fn hint_for(error: &str) -> Option<&'static str> {
+    const TABLE: &[(&[&str], &str)] = &[
+        (
+            &["status_logon_failure", "logon failure", "logon_failure"],
+            "Wrong user or password, or the login source was not used: check them",
+        ),
+        (
+            &["host key verification failed", "remote host identification has changed"],
+            "The server's host key changed or is not known: check ~/.ssh/known_hosts",
+        ),
+        (
+            &["permission denied", "authentication", "unauthorized", "401"],
+            "Check the user name and the key, agent, keyring or ~/.netrc entry for this host",
+        ),
+        (
+            &["refused"],
+            "The host answers but nothing listens on that port: check the port and the service",
+        ),
+        (
+            &["resolve", "name or service", "lookup", "no such host"],
+            "The host name is not known: check the spelling and the network",
+        ),
+        (
+            &["timed out", "no answer"],
+            "The host does not answer: check the address, the port and a firewall",
+        ),
+        (
+            &["certificate", "tls", "ssl"],
+            "The certificate is not accepted: check the date, the name and the CA",
+        ),
+        (&["no such file", "not found", "no such share"], "The folder or share does not exist"),
+    ];
+    let lower = error.to_lowercase();
+    TABLE.iter().find(|(words, _)| words.iter().any(|w| lower.contains(w))).map(|(_, hint)| *hint)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn known_errors_get_a_hint() {
+        let smb = "smb://nas.home:445: Protocol error: STATUS_LOGON_FAILURE";
+        assert!(hint_for(smb).unwrap().contains("Wrong user or password"));
+        assert!(hint_for("Connection refused (os error 111)").unwrap().contains("nothing listens"));
+        assert!(hint_for("Host key verification failed.").unwrap().contains("known_hosts"));
+        assert!(hint_for("something nobody has seen").is_none());
+    }
+
+    #[test]
+    fn the_failed_step_shows_the_whole_error_even_when_it_is_long() {
+        let long = format!("Protocol error: {}", "x".repeat(300));
+        let log = failed(Vec::new(), Instant::now(), "cannot connect or log in", &long);
+        assert!(log.iter().any(|l| l.contains(&"x".repeat(300))), "{log:?}");
+        assert!(log.iter().any(|l| l.contains("Failed: cannot connect")));
+        assert_eq!(log.last().unwrap(), "Result: failed");
+    }
+
+    #[test]
+    fn ports_are_the_typed_or_the_usual_one() {
+        let port = |s: &str| port_of(&VfsPath::parse(s).unwrap());
+        assert_eq!(port("sftp://me@h/x"), Some(22));
+        assert_eq!(port("sftp://me@h:2222/x"), Some(2222));
+        assert_eq!(port("smb://h/share"), Some(445));
+        assert_eq!(port("/tmp"), None);
+    }
 
     #[test]
     fn good_addresses_are_described() {
@@ -672,11 +804,24 @@ mod tests {
         let registry = Arc::new(ProviderRegistry::new());
         let log = run_test(registry.clone(), "sftp://".into()).await;
         assert!(log.last().unwrap().contains("not tested"), "{log:?}");
-        let log = run_test(registry, "sftp://me@nas/srv".into()).await;
+        // Something listens: the host resolves, TCP connects, the empty
+        // registry then has no provider to log in with.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let log = run_test(registry.clone(), format!("sftp://me@127.0.0.1:{port}/srv")).await;
         let text = log.join("\n");
+        assert!(text.contains("Target: sftp on 127.0.0.1 port"), "{text}");
+        assert!(text.contains("TCP connection to 127.0.0.1"), "{text}");
         assert!(text.contains("Opening the sftp:// connection"), "{text}");
         assert!(text.contains("Failed: cannot connect"), "{text}");
         assert!(text.contains("no provider"), "{text}");
+        assert_eq!(log.last().unwrap(), "Result: failed");
+        // Nothing listens: the step that failed is the TCP connection.
+        drop(listener);
+        let log = run_test(registry, format!("sftp://me@127.0.0.1:{port}/srv")).await;
+        let text = log.join("\n");
+        assert!(text.contains("Failed: cannot reach the host"), "{text}");
+        assert!(text.contains("Hint: The host answers but nothing listens"), "{text}");
         assert_eq!(log.last().unwrap(), "Result: failed");
     }
 }

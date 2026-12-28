@@ -417,19 +417,19 @@ Rectangle {
                         // the other); selected entries are tinted and bold.
                         readonly property bool strong: entry.cursor && panel.view.active
                         // Drag a row to the other panel, or out to another
-                        // program (local files only), and click or double
-                        // click it.
-                        Drag.active: rowDrag.active
-                        Drag.dragType: Drag.Automatic
-                        Drag.supportedActions: Qt.CopyAction
-                        Drag.mimeData: entry.url !== ""
-                            ? { "application/x-pairnox": panel.side + ":" + index,
-                                "text/uri-list": entry.url }
-                            : { "application/x-pairnox": panel.side + ":" + index }
+                        // program (local files only); the drag is a system
+                        // drag started by the program (the whole selection
+                        // goes when the row is selected). Click or double
+                        // click it as usual.
                         DragHandler {
                             id: rowDrag
                             target: null
                             acceptedButtons: Qt.LeftButton
+                            onActiveChanged: {
+                                if (active && row.entry.url !== "")
+                                    panel.theme.app.start_drag(row.entry.url,
+                                        panel.side + ":" + index, row.entry.name)
+                            }
                         }
                         TapHandler {
                             onTapped: {

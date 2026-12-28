@@ -174,6 +174,22 @@ impl App {
         Some(Overlay::Form(dialog))
     }
 
+    /// Applies a read settings file and saves the new settings.
+    pub(super) fn run_import(&mut self, backup: Backup, mode: ImportMode) -> Result<(), String> {
+        let (config, report) = backup.import(
+            &self.context.paths,
+            self.context.secrets.as_ref(),
+            &self.context.config,
+            mode,
+        )?;
+        self.context.config = config;
+        self.apply_settings();
+        if self.save_settings() {
+            self.set_status(format!("Imported: {}", report.one_line()));
+        }
+        Ok(())
+    }
+
     /// A key in the Import form.
     pub(super) fn import_form_key(
         &mut self,
@@ -201,21 +217,21 @@ impl App {
                         } else {
                             ImportMode::Replace
                         };
-                        let imported = backup.import(
-                            &self.context.paths,
-                            self.context.secrets.as_ref(),
-                            &self.context.config,
-                            mode,
-                        );
-                        match imported {
-                            Ok((config, report)) => {
-                                self.context.config = config;
-                                self.apply_settings();
-                                if self.save_settings() {
-                                    self.set_status(format!("Imported: {}", report.one_line()));
-                                }
-                                return None;
-                            }
+                        // Permissions of plugins from another computer are
+                        // never applied without asking.
+                        if let Some(summary) = backup.foreign_grants(&self.context.paths) {
+                            let items = vec![
+                                format!("Import with the plugins' permissions ({summary})"),
+                                "Import without them (plugins ask when first used)".to_owned(),
+                            ];
+                            return Some(Overlay::Choose(ChooseDialog::new(
+                                "This file did not come from this computer",
+                                items,
+                                ChoosePurpose::ImportGrants { backup: Box::new(backup), mode },
+                            )));
+                        }
+                        match self.run_import(backup, mode) {
+                            Ok(()) => return None,
                             Err(e) => dialog.form.set_error("file", Some(e)),
                         }
                     }

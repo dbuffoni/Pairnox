@@ -180,15 +180,26 @@ Item {
                 mipmap: true
                 // A phone's JPEG is stored sideways with a note to turn it.
                 autoTransform: true
+                // Qt could not read it (damaged, 16-bit, CMYK, a missing image
+                // plugin): the program decodes it itself and hands over a PNG,
+                // or says it cannot be read (SC-417).
+                onStatusChanged: if (status === Image.Error && viewer.view
+                                         && viewer.view.mode === "image")
+                    viewer.theme.app.picture_failed(viewer.compact)
                 // In the quick view with "do not enlarge small pictures" a picture
                 // smaller than the space keeps its own size (never above 1).
-                readonly property real fit: sourceSize.width > 0
-                    ? Math.min(content.width / sourceSize.width,
-                               content.height / sourceSize.height,
+                // The size comes from implicitWidth/implicitHeight (the picture as
+                // it is), never from sourceSize: sourceSize follows an explicit
+                // width, so a width worked out from it stays 0 once the source
+                // changes (a PDF page turned, a picture after another), and the
+                // picture is never drawn (SC-423).
+                readonly property real fit: implicitWidth > 0
+                    ? Math.min(content.width / implicitWidth,
+                               content.height / implicitHeight,
                                viewer.view && viewer.view.actual_size ? 1 : 1e9) : 1
                 readonly property real zoom: viewer.view ? viewer.view.zoom : 1
-                width: sourceSize.width * fit * zoom
-                height: sourceSize.height * fit * zoom
+                width: implicitWidth * fit * zoom
+                height: implicitHeight * fit * zoom
                 x: content.width / 2 - (viewer.view ? viewer.view.center[0] : 0.5) * width
                 y: content.height / 2 - (viewer.view ? viewer.view.center[1] : 0.5) * height
             }

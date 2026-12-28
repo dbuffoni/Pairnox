@@ -565,6 +565,9 @@ pub struct ConfirmDialog {
     pub purpose: ConfirmPurpose,
 }
 
+/// Title of the window that shows the log of a connection test.
+pub const CONNECTION_TEST: &str = "Test connection";
+
 /// What a [`ChooseDialog`] is for.
 #[derive(Debug, Clone)]
 pub enum ChoosePurpose {
@@ -588,6 +591,14 @@ pub enum ChoosePurpose {
     SearchResults(Vec<VfsPath>),
     /// Replace or merge imported settings.
     ImportMode(Box<ExportBundle>),
+    /// The settings file came from another computer and holds permissions
+    /// of plugins: with them (first row) or without (second row).
+    ImportGrants {
+        /// The file, read.
+        backup: Box<pnxr_app::backup::Backup>,
+        /// Replace or merge.
+        mode: pnxr_config::ImportMode,
+    },
     /// Run one of these plugin commands or scripts.
     Plugin(Vec<crate::app::PluginChoice>),
     /// One of the items a plugin offered (`pick(...)`); the answer is its place.
@@ -891,7 +902,11 @@ impl MessageDialog {
     /// A log (the steps of an install, a connection test) is read from its
     /// end; any other text from its start, and it scrolls with the keys.
     pub fn is_log(&self) -> bool {
-        self.busy || self.lines.first().is_some_and(|l| l.starts_with('['))
+        // The connection test is read from its start: it wraps at the window's
+        // width, scrolls, and its long errors are never cut.
+        self.busy
+            || (self.title != CONNECTION_TEST
+                && self.lines.first().is_some_and(|l| l.starts_with('[')))
     }
 
     /// The hint below the text: `Enter: <next dialog>   Esc: close`.
@@ -902,7 +917,8 @@ impl MessageDialog {
             return crate::hints::status("Working…", &crate::hints::message(None, &extra));
         }
         if self.back_stash {
-            return crate::hints::message(Some("back"), &[]);
+            let copy = (self.title == CONNECTION_TEST && self.can_copy()).then_some("c: copy");
+            return crate::hints::message(Some("back"), &copy.into_iter().collect::<Vec<_>>());
         }
         if self.back {
             return crate::hints::message(Some("back"), &extra);

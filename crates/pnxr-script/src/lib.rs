@@ -14,6 +14,7 @@ pub mod release;
 pub mod source;
 
 pub use pnxr_host::permissions;
+pub use pnxr_host::privileges;
 pub use pnxr_host::{
     Access, ApiCall, Apis, CopyReport, DEFAULT_HEAP_LIMIT, HostError, Invocation, JobKind,
     JobReport, JobRequest, Jobs, Output, Permissions, READ_TEXT_LIMIT, ReplySlot, ScriptError,

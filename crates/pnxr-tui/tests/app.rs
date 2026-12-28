@@ -4038,7 +4038,10 @@ async fn a_connection_is_edited_with_guidance_and_tested_with_a_log() {
     h.settle().await;
     let Some(Overlay::Message(log)) = h.app.overlay() else { panic!("no log") };
     let text = log.lines.join("\n");
-    assert!(text.contains("Opening the sftp:// connection"), "{text}");
+    // Every step is told; this host does not exist, so it stops at its name.
+    assert!(text.contains("Target: sftp on nas.invalid port 2222"), "{text}");
+    assert!(text.contains("Failed: cannot resolve the host"), "{text}");
+    assert!(text.contains("Hint: The host name is not known"), "{text}");
     assert_eq!(log.lines.last().unwrap(), "Result: failed", "{text}");
     h.key("Esc");
 
@@ -5541,7 +5544,7 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     // Ctrl+N: a form from the template; Metadata names it.
     h.key("Ctrl+N");
     let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("the form") };
-    assert_eq!(form.form.tabs, ["Code", "Metadata", "Sandbox test"]);
+    assert_eq!(form.form.tabs, ["Code", "Metadata", "Privileges", "Sandbox test"]);
     save_screen("scripts-form-code", &h.screen());
     h.key("Ctrl+PageDown");
     h.key("Down"); // from the tab bar into the first field
@@ -5551,6 +5554,15 @@ async fn the_scripts_dialog_creates_renames_and_removes_a_script() {
     h.key("Tab");
     h.type_text("Moves photos into year folders");
     save_screen("scripts-form-metadata", &h.screen());
+    h.key("Ctrl+PageDown");
+    let screen = h.screen();
+    assert!(
+        screen.contains("Read files")
+            && screen.contains("Run programs")
+            && screen.contains("Plugin calls"),
+        "{screen}"
+    );
+    save_screen("scripts-form-privileges", &screen);
     h.key("Ctrl+PageDown");
     save_screen("scripts-form-test", &h.screen());
     assert!(!dir.join("sort-photos.rhai").exists(), "nothing is written before Save");
@@ -6090,4 +6102,238 @@ async fn the_script_ai_says_when_it_cannot_and_asks_closed_questions() {
     });
     h.key("Esc");
     assert!(!h.screen().contains("Which photos?"), "{}", h.screen());
+}
+
+/// SC-423: in the quick view of a multi-page PDF, Shift+PgDn / Shift+PgUp
+/// turn the pages and every page is a drawn picture, never a black one.
+#[tokio::test]
+async fn quick_view_turns_pdf_pages_and_never_goes_black() {
+    let mut h = with_samples().await;
+    h.key("Ctrl+Q");
+    h.focus("report.pdf");
+    h.settle().await;
+    let picture = |h: &Harness| match &h.app.quick_view {
+        Some(Some(viewer)) => (viewer.image.clone(), viewer.pdf.as_ref().map(|p| p.2)),
+        _ => panic!("no quick view"),
+    };
+    // Light pixels: the page background is white, the text dark.
+    let light = |image: &image::RgbaImage| {
+        image.pixels().filter(|p| p.0[..3].iter().all(|&c| c > 200)).count() * 2
+            > (image.width() * image.height()) as usize
+    };
+    let (first, page) = picture(&h);
+    assert_eq!(page, Some(0));
+    assert!(light(&first.expect("page 1 drawn")), "page 1 is a white page");
+    for expected in [1, 2] {
+        h.key("Shift+PageDown");
+        h.settle().await;
+        let (image, page) = picture(&h);
+        assert_eq!(page, Some(expected), "Shift+PgDn turns the page");
+        let image = image.expect("the page is drawn");
+        assert!(light(&image), "page {} is not black", expected + 1);
+        assert!(
+            !match &h.app.quick_view {
+                Some(Some(v)) => v.rendering,
+                _ => true,
+            },
+            "nothing is still being drawn"
+        );
+    }
+    h.key("Shift+PageUp");
+    h.settle().await;
+    assert_eq!(picture(&h).1, Some(1));
+    assert_eq!(h.current(), "report.pdf", "the cursor of the panel stayed");
+}
+
+/// SC-417: when the window's image loader cannot read a picture, the
+/// program decodes it itself and gives the window a PNG; when that fails
+/// too, the viewer says so.
+#[tokio::test]
+async fn a_picture_the_window_cannot_read_is_decoded_by_the_program() {
+    let mut h = Harness::new().await;
+    h.app.graphical = true;
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 200, 0, 255]))
+        .save(h.path("left/green.png"))
+        .unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.focus("green.png");
+    h.key("F3");
+    h.settle().await;
+    let state = |h: &Harness| match h.app.overlay() {
+        Some(Overlay::Viewer(v)) => (v.picture_file.clone(), v.error.clone()),
+        _ => panic!("no viewer"),
+    };
+    // A plain local picture is read by the window itself: no file yet.
+    assert_eq!(state(&h), (None, None));
+    h.app.picture_failed(false);
+    h.settle().await;
+    let (file, error) = state(&h);
+    assert!(file.as_ref().is_some_and(|f| f.exists()), "a PNG for the window");
+    assert_eq!(error, None);
+    // The PNG failed too: say so, no blank area.
+    h.app.picture_failed(false);
+    let (_, error) = state(&h);
+    assert!(error.is_some_and(|e| e.contains("cannot be read")));
+}
+
+/// SC-418: in a window, Ctrl+C and Ctrl+X hand the files to the system
+/// clipboard (with the cut marker), and files found there (copied in a file
+/// manager) are what Ctrl+V pastes. The terminal keeps its own clipboard.
+#[tokio::test]
+async fn a_window_shares_the_file_clipboard_with_the_system() {
+    // The terminal has no system file clipboard.
+    let mut h = Harness::new().await;
+    h.focus("a.txt");
+    h.key("Ctrl+C");
+    assert!(h.app.take_system_files().is_none());
+
+    let mut h = Harness::new().await;
+    h.app.graphical = true;
+    h.focus("a.txt");
+    h.key("Ctrl+C");
+    let (files, cut) = h.app.take_system_files().expect("files for the clipboard");
+    assert_eq!((files, cut), (vec![h.path("left/a.txt")], false));
+    assert!(h.app.take_system_files().is_none(), "handed over once");
+    h.key("Ctrl+X");
+    assert_eq!(h.app.take_system_files().map(|(_, cut)| cut), Some(true));
+
+    // Files copied elsewhere (another program) are pasted here.
+    let other = h.path("left/notes.txt");
+    assert!(h.app.pastes_files());
+    h.app.set_files_from_system(vec![other], false);
+    h.key("Tab");
+    h.key("Ctrl+V");
+    h.settle().await;
+    assert!(h.path("right/notes.txt").exists());
+    assert!(h.path("left/notes.txt").exists(), "a copy leaves the original");
+    assert!(!h.path("right/a.txt").exists(), "the system files replaced the cut of a.txt");
+}
+
+/// SC-421: the scenarios shared with the window (pnxr-frontend's parity
+/// module) run on the terminal's application and must give the same state.
+#[tokio::test]
+async fn the_shared_scenarios_pass_in_the_terminal() {
+    for scenario in pnxr_frontend::parity::SCENARIOS {
+        let mut h = Harness::new().await;
+        // The fixture of the scenarios (the window's tests write the same).
+        fs::write(h.path("left/notes.txt"), "first line\nsecond line\n").unwrap();
+        h.focus("notes.txt");
+        for token in scenario.keys.split_whitespace() {
+            let mut chars = token.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => h.press(KeyPress::char(c)),
+                _ => h.key(token),
+            }
+        }
+        h.settle().await;
+        let screen = pnxr_frontend::view::Screen::of(&mut h.app, 20, 20);
+        let json = serde_json::to_value(&screen).unwrap();
+        if let Err(e) = scenario.check(&json, h.dir.path()) {
+            panic!("{e}");
+        }
+    }
+}
+
+/// SC-408: a failed test from the connection form opens the whole log in a
+/// window of its own (wrapped, scrolling, copyable); Esc comes back to the form.
+#[tokio::test]
+async fn a_failed_connection_test_opens_its_log_over_the_form() {
+    let mut h = Harness::new().await;
+    new_connection(&mut h);
+    h.type_text("sftp://me@nas.invalid/srv");
+    h.key("Ctrl+T");
+    h.settle().await;
+    let Some(Overlay::Message(log)) = h.app.overlay() else { panic!("no log over the form") };
+    assert!(log.lines.iter().any(|l| l.contains("Failed: cannot resolve the host")));
+    assert!(!log.is_log(), "read from its start: it wraps and scrolls");
+    h.key("c");
+    assert!(h.status().contains("Copied") || !h.status().is_empty(), "{}", h.status());
+    h.key("Esc");
+    assert_eq!(field(&h, "address"), "sftp://me@nas.invalid/srv", "back in the form");
+    assert!(field(&h, "test").starts_with("Test failed"), "{}", field(&h, "test"));
+}
+
+/// The Privileges tab writes the `privileges` line of the header; the
+/// default writes no line at all.
+#[tokio::test]
+async fn the_privileges_tab_writes_the_privileges_line() {
+    let mut h = Harness::new().await;
+    let dir = h.app.context.paths.scripts_dir();
+    h.app.perform(Action::AiScript);
+    h.key("Ctrl+N");
+    h.key("Ctrl+PageDown");
+    h.key("Down");
+    h.type_text("tidy.rhai");
+    h.key("Tab");
+    h.type_text("Tidy");
+    // The default privileges: nothing is written.
+    h.key("Ctrl+S");
+    let text = fs::read_to_string(dir.join("tidy.rhai")).unwrap();
+    assert!(!text.contains("privileges"), "{text}");
+
+    // Read-only, one program and one host.
+    h.key("F4");
+    h.key("Ctrl+PageDown");
+    h.key("Ctrl+PageDown");
+    h.key("Down"); // from the tab bar into Read files
+    h.key("Tab"); // Change files
+    h.key("Left"); // Active panel -> Nothing
+    h.key("Tab");
+    h.type_text("bsdtar");
+    h.key("Tab");
+    h.type_text("api.example.com");
+    h.key("Ctrl+S");
+    let text = fs::read_to_string(dir.join("tidy.rhai")).unwrap();
+    assert!(
+        text.contains(
+            "// privileges: read=other, write=none, run=bsdtar, net=api.example.com, api=*"
+        ),
+        "{text}"
+    );
+
+    // Reading everywhere without changing is refused where it is chosen.
+    h.key("F4");
+    h.key("Ctrl+PageDown");
+    h.key("Ctrl+PageDown");
+    h.key("Down");
+    h.key("Right"); // Other panel -> Anywhere
+    h.key("Ctrl+S");
+    let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still the form") };
+    assert!(form.form.control("read").unwrap().error.is_some());
+}
+
+/// What a row carries out of the window (`url` in the screen description,
+/// which the window hands to the system drag): its own file, or the whole
+/// selection when it is a selected row; nothing for `..`.
+#[tokio::test]
+async fn a_row_dragged_out_carries_its_file_or_the_whole_selection() {
+    let mut h = Harness::new().await;
+    let rows = |h: &mut Harness| {
+        let screen = pnxr_frontend::view::Screen::of(&mut h.app, 20, 20);
+        screen.panels[0].rows.iter().map(|r| (r.name.clone(), r.url.clone())).collect::<Vec<_>>()
+    };
+    let url_of = |rows: &[(String, String)], name: &str| {
+        rows.iter().find(|(n, _)| n == name).map(|(_, u)| u.clone()).unwrap()
+    };
+    let before = rows(&mut h);
+    assert_eq!(url_of(&before, ".."), "", "the parent entry is not a file");
+    let a = url_of(&before, "a.txt");
+    assert!(a.starts_with("file://") && a.ends_with("/a.txt\r\n"), "{a:?}");
+    assert_eq!(a.matches("file://").count(), 1, "an unselected row carries only itself");
+
+    h.focus("a.txt");
+    h.key("Insert");
+    h.key("Insert");
+    let after = rows(&mut h);
+    let a = url_of(&after, "a.txt");
+    assert!(a.contains("/a.txt\r\n") && a.contains("/notes.txt\r\n"), "{a:?}");
+    assert_eq!(a, url_of(&after, "notes.txt"), "every selected row carries the selection");
+    assert!(
+        after
+            .iter()
+            .filter(|(n, _)| n.starts_with("docs"))
+            .all(|(_, u)| u.matches("file://").count() == 1),
+        "{after:?}"
+    );
 }

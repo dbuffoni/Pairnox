@@ -17,6 +17,29 @@ warned=0
 home="$(mktemp -d)"; chmod 700 "$home"; trap 'rm -rf "$home"' EXIT
 mkdir -p "$home/left/docs" "$home/right" "$home/cfg" "$home/data"
 echo hi > "$home/left/notes.txt"; echo x > "$home/right/a.md"
+# A TIFF (a format only a Qt plugin reads) for the picture viewer, 0.9.8.
+if command -v python3 >/dev/null 2>&1; then
+python3 - "$home/left/pic.tif" <<'PY'
+import struct, sys
+w = h = 16
+pixels = bytes(v for y in range(h) for x in range(w) for v in (x * 16, y * 16, 128))
+entries = [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 3, 0), (259, 3, 1, 1), (262, 3, 1, 2),
+           (273, 4, 1, 0), (277, 3, 1, 3), (278, 3, 1, h), (279, 4, 1, len(pixels))]
+ifd_at = 8 + len(pixels) + 6
+bits_at = 8 + len(pixels)
+out = b"II*\0" + struct.pack("<I", ifd_at) + pixels + struct.pack("<HHH", 8, 8, 8)
+fixed = []
+for tag, kind, count, value in entries:
+    if tag == 258:
+        value = bits_at
+    if tag == 273:
+        value = 8
+    fixed.append(struct.pack("<HHII", tag, kind, count, value) if kind == 4 or tag == 258
+                 else struct.pack("<HHIHH", tag, kind, count, value, 0))
+out += struct.pack("<H", len(fixed)) + b"".join(fixed) + struct.pack("<I", 0)
+open(sys.argv[1], "wb").write(out)
+PY
+fi
 
 # A plugin that asks every kind of dialog.
 mkdir -p "$home/data/plugins/demo-dialogs" "$home/data/scripts"
@@ -32,9 +55,11 @@ shot() { # NAME THEME SIZE KEYS
   env "${env[@]}" "$gui" --self-test --size="$3" --keys="$4" \
     --screenshot="$out/$1-$2-$3.png" "$home/left" "$home/right" >/dev/null 2>"$out/$1-$2-$3.log" \
     || { echo "FAILED: $1-$2-$3" >&2; failed=1; }
-  if grep -q 'qrc:/' "$out/$1-$2-$3.log"; then
+  # "Unsupported image format" is the case the program handles itself: when the
+  # Qt picture plugin is missing it decodes the picture (SC-417), so it is no defect.
+  if grep 'qrc:/' "$out/$1-$2-$3.log" | grep -qv 'Unsupported image format'; then
     echo "QML warnings in $1-$2-$3" >&2
-    grep -m3 'qrc:/' "$out/$1-$2-$3.log" | cut -c1-300 >&2
+    grep 'qrc:/' "$out/$1-$2-$3.log" | grep -v 'Unsupported image format' | head -3 | cut -c1-300 >&2
     warned=1
   fi
 }
@@ -92,6 +117,9 @@ for theme in dark light; do
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
+    # 0.9.8: a picture only a Qt plugin reads, and the log of a failed connection test.
+    shot viewer-tiff $theme $size "Down Down Down F3"
+    shot connection-test-log $theme $size "Shift+F1 End Enter s f t p : / / m e @ n a s . i n v a l i d / x Ctrl+T"
     # 0.9.4: the common help format (key caps, readable width), the fonts settings.
     shot help-script $theme $size "F9 s c r i p t s Enter Ctrl+N F1"
     shot help-viewer $theme $size "Down Down F3 F1"
@@ -115,7 +143,8 @@ for theme in dark light; do
     # the export and import of the settings.
     shot script-tab-code $theme $size "F9 s c r i p t s Enter Ctrl+N Down"
     shot script-tab-metadata $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown"
-    shot script-tab-sandbox $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Ctrl+PageDown"
+    shot script-tab-privileges $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Ctrl+PageDown"
+    shot script-tab-sandbox $theme $size "F9 s c r i p t s Enter Ctrl+N Ctrl+PageDown Ctrl+PageDown Ctrl+PageDown"
     shot script-catalogue $theme $size "F9 s c r i p t s Enter Ctrl+N Down Ctrl+L"
     shot script-catalogue-details $theme $size "F9 s c r i p t s Enter Ctrl+N Down Ctrl+L Right"
     shot commands-script-glyph $theme $size "F9 d a t e"

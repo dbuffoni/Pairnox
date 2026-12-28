@@ -571,6 +571,9 @@ pub struct App {
     /// The file clipboard: what Ctrl+C or Ctrl+X took, and whether Ctrl+V
     /// moves it (cut) instead of copying it.
     file_clipboard: Option<(Vec<VfsPath>, bool)>,
+    /// Files just copied or cut that the window puts on the system
+    /// clipboard (local paths, and whether they were cut).
+    system_files_out: Option<(Vec<std::path::PathBuf>, bool)>,
     /// Per panel side: the folder where the plugin columns that are switched
     /// on by a command are showing.
     column_session: [Option<VfsPath>; 2],
@@ -963,6 +966,7 @@ impl App {
             git: [None, None],
             folder_text: [None, None],
             file_clipboard: None,
+            system_files_out: None,
             column_session: [None, None],
             column_cells: [ColumnCells::default(), ColumnCells::default()],
             plugin_store: PluginStoreState::default(),
@@ -1182,7 +1186,7 @@ impl App {
         self.spawn_task(async move {
             let lines = crate::connections::run_test(registry, location).await;
             AppEvent::Show(Box::new(Overlay::Message(MessageDialog {
-                title: "Test connection".into(),
+                title: crate::dialogs::CONNECTION_TEST.into(),
                 lines,
                 then: back,
                 then_choose: choose,
@@ -1279,6 +1283,28 @@ impl App {
         }
     }
 
+    /// The files to put on the system clipboard after Ctrl+C or Ctrl+X in a
+    /// window, once.
+    pub fn take_system_files(&mut self) -> Option<(Vec<std::path::PathBuf>, bool)> {
+        self.system_files_out.take().filter(|(files, _)| !files.is_empty())
+    }
+
+    /// Whether Ctrl+V would paste files now (a panel has the keys, no text
+    /// field is open).
+    pub fn pastes_files(&self) -> bool {
+        self.overlay.is_none() && self.filter_bar().is_none()
+    }
+
+    /// Files found on the system clipboard (copied or cut in a file manager)
+    /// become the file clipboard, so the next paste takes them.
+    pub fn set_files_from_system(&mut self, files: Vec<std::path::PathBuf>, cut: bool) {
+        let paths: Vec<VfsPath> =
+            files.iter().filter_map(|f| VfsPath::from_local(f).ok()).collect();
+        if !paths.is_empty() {
+            self.file_clipboard = Some((paths, cut));
+        }
+    }
+
     /// Ctrl+V: copies or moves the clipboard's items into this folder.
     fn paste_files(&mut self) {
         let Some((paths, cut)) = self.file_clipboard.clone() else {
@@ -1324,6 +1350,12 @@ impl App {
             Action::ClipCopy | Action::ClipCut => {
                 let cut = action == Action::ClipCut;
                 let text = Self::count_text(&targets);
+                // A window also puts local files on the system clipboard, so
+                // that file managers can paste them (the terminal has none).
+                self.system_files_out = self.graphical.then(|| {
+                    let local: Vec<_> = targets.iter().filter_map(VfsPath::to_local_path).collect();
+                    (local, cut)
+                });
                 self.file_clipboard = Some((targets, cut));
                 self.set_status(format!(
                     "{} {text} on the clipboard; Ctrl+V pastes",
@@ -2078,6 +2110,12 @@ impl App {
                     )));
                 }
             },
+            ChoosePurpose::ImportGrants { backup, mode } => {
+                let backup = if cursor == 0 { *backup } else { backup.without_grants() };
+                if let Err(e) = self.run_import(backup, mode) {
+                    self.set_status(e);
+                }
+            }
             ChoosePurpose::ImportMode(bundle) => {
                 let mode = if cursor == 0 { ImportMode::Replace } else { ImportMode::Merge };
                 self.context.config = bundle.apply(&self.context.config, mode);
@@ -2175,13 +2213,59 @@ impl App {
     /// windows; plain pictures of this disk need none, the window reads
     /// the file itself).
     fn render_picture(&mut self, path: VfsPath, quick: bool, source: crate::preview::Source) {
+        self.render_picture_as(path, quick, source, false);
+    }
+
+    /// The window's image loader could not read the picture of the viewer
+    /// (damaged, an unusual colour model, a format plugin that is not
+    /// there). The terminal decoder of this program may: its picture goes
+    /// to the window as a PNG. When that fails too (or the PNG fails), the
+    /// viewer says so instead of staying blank.
+    pub fn picture_failed(&mut self, quick: bool) {
+        let viewer = if quick {
+            match &mut self.quick_view {
+                Some(Some(viewer)) => viewer,
+                _ => return,
+            }
+        } else {
+            match &mut self.overlay {
+                Some(Overlay::Viewer(viewer)) => viewer,
+                _ => return,
+            }
+        };
+        if viewer.pdf.is_some() || viewer.model.is_some() {
+            return;
+        }
+        let path = viewer.path.clone();
+        match (viewer.picture_file.is_some(), viewer.image.clone()) {
+            (false, Some(image)) => {
+                viewer.generation += 1;
+                self.render_picture_as(path, quick, crate::preview::Source::Picture(image), true);
+            }
+            _ => {
+                viewer.error = Some(
+                    "This picture cannot be read: it is damaged or in a format \
+                     this program does not know"
+                        .into(),
+                );
+            }
+        }
+    }
+
+    fn render_picture_as(
+        &mut self,
+        path: VfsPath,
+        quick: bool,
+        source: crate::preview::Source,
+        force_png: bool,
+    ) {
         let Some(generation) = self.viewer_for(&path, quick).map(|v| v.generation) else { return };
         // The window reads a plain picture of this disk itself, except HEIC
         // and RAW, which its loader does not know.
         let local_picture = matches!(source, crate::preview::Source::Picture(_))
             && path.to_local_path().is_some()
             && !pnxr_picture::needs_conversion(path.file_name().unwrap_or(""));
-        let png = self.graphical && !local_picture;
+        let png = self.graphical && (!local_picture || force_png);
         if matches!(source, crate::preview::Source::Picture(_)) && !png {
             return;
         }

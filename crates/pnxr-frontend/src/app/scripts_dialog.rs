@@ -16,6 +16,7 @@ use crate::hints;
 use crate::manager::{self, ManagerRow};
 use crate::masks::AiScript;
 use crate::scripts::{self, Meta, Script};
+use pnxr_host::privileges::{Privileges, Reach};
 
 /// The longest file name, title and description of a script: they are shown in
 /// the Scripts list, and the Scripts window must hold them on a line.
@@ -26,9 +27,16 @@ const DESCRIPTION_MAX: usize = 48;
 const OTHER: &str = "Other (in Scripts)";
 
 /// The tabs of the script form.
-const TABS: [&str; 3] = ["Code", "Metadata", "Sandbox test"];
+const TABS: [&str; 4] = ["Code", "Metadata", "Privileges", "Sandbox test"];
 const TAB_CODE: usize = 0;
-const TAB_TEST: usize = 2;
+const TAB_PRIVILEGES: usize = 2;
+const TAB_TEST: usize = 3;
+/// The scopes of the read and change switches, in the order of their choices.
+const REACHES: [Reach; 4] = {
+    use Reach::*;
+    [None, Panel, Other, Any]
+};
+const REACH_CHOICES: [&str; 4] = ["Nothing", "Active panel", "Other panel", "Anywhere"];
 
 impl App {
     // ----------------------------------------------------------------- list
@@ -208,6 +216,8 @@ impl App {
     /// The form for `source` saved (or to be saved) as `name`.
     fn script_form(name: &str, source: &str, _state: &ScriptState) -> Form {
         let meta = scripts::parse(source);
+        // A line that cannot be read shows the default; saving writes what the tab says.
+        let privileges = Privileges::of_source(source).unwrap_or_default();
         let code = scripts::with_meta(source, &Meta::default());
         let title = if source.is_empty() { "New script" } else { "Edit script" };
         let controls = vec![
@@ -231,6 +241,25 @@ impl App {
                 "The title and description show in the list and in F9; keys are given in F9.",
             )
             .on_tab(1),
+            Self::reach_control("read", "Read files   ", privileges.read).on_tab(TAB_PRIVILEGES),
+            Self::reach_control("write", "Change files ", privileges.write).on_tab(TAB_PRIVILEGES),
+            Control::text("run", "Run programs ", &privileges.run.join(" "))
+                .max_len(80)
+                .on_tab(TAB_PRIVILEGES),
+            Control::text("net", "Network hosts", &privileges.net.join(" "))
+                .max_len(80)
+                .on_tab(TAB_PRIVILEGES),
+            Control::text("api", "Plugin calls ", &privileges.api.join(" "))
+                .max_len(80)
+                .on_tab(TAB_PRIVILEGES),
+            Control::read_only(
+                "privnote",
+                "",
+                "Change: write, rename, move, delete, pack, unpack.",
+            )
+            .on_tab(TAB_PRIVILEGES),
+            Control::read_only("privnote2", "", "Programs, hosts, calls: names with spaces.")
+                .on_tab(TAB_PRIVILEGES),
             Control::read_only(
                 "testline",
                 "",
@@ -245,12 +274,45 @@ impl App {
             .with_extra(&["Ctrl+L: functions"])
             .with_tab_keys(TAB_TEST, &[FormKey::Test, FormKey::Save], false)
             .with_tab_keys(1, &[FormKey::Ai, FormKey::Test, FormKey::Save], false)
+            .with_tab_keys(TAB_PRIVILEGES, &[FormKey::Test, FormKey::Save], false)
             .with_tab_focus();
         form.focus = 0;
         if let Some(window) = form.code_window("code") {
             window.vocabulary = script_vocabulary();
         }
         form
+    }
+
+    /// A choice of where a script may read or change files.
+    fn reach_control(id: &'static str, label: &str, reach: Reach) -> Control {
+        let at = REACHES.iter().position(|r| *r == reach).unwrap_or(0);
+        Control::option(id, label, &REACH_CHOICES, at)
+    }
+
+    /// The privileges the Privileges tab shows.
+    fn form_privileges(form: &Form) -> Privileges {
+        let reach = |id: &str| {
+            let chosen = form.value(id);
+            REACH_CHOICES
+                .iter()
+                .position(|c| *c == chosen)
+                .map(|i| REACHES[i])
+                .unwrap_or(Reach::None)
+        };
+        let list = |id: &str| -> Vec<String> {
+            form.value(id)
+                .split(|c: char| c.is_whitespace() || c == '+' || c == ',')
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        };
+        Privileges {
+            read: reach("read"),
+            write: reach("write"),
+            run: list("run"),
+            net: list("net"),
+            api: list("api"),
+        }
     }
 
     /// The category choice: the built-in categories, or Other.
@@ -287,6 +349,15 @@ impl App {
             category: Self::category_of(&form.value("category")),
             short: form.value("short").trim().to_owned(),
             id,
+            // The default is written as no line, so a script keeps its header short.
+            privileges: {
+                let privileges = Self::form_privileges(form);
+                if privileges == Privileges::default() {
+                    String::new()
+                } else {
+                    privileges.to_line()
+                }
+            },
         };
         let mut code = form.value("code");
         if !code.ends_with('\n') {
@@ -464,7 +535,7 @@ impl App {
     /// list is open again); `false` when something is wrong (shown next to
     /// it) or the name is taken (a question is open).
     fn save_script(&mut self, form: &mut Form, state: &ScriptState, replace: bool) -> bool {
-        for id in ["name", "title"] {
+        for id in ["name", "title", "read"] {
             form.set_error(id, None);
         }
         let name = form.value("name").trim().to_owned();
@@ -476,6 +547,11 @@ impl App {
         if form.value("title").trim().is_empty() {
             form.set_error("title", Some("Give it a title".into()));
             form.tab = 1;
+            return false;
+        }
+        if let Err(e) = Self::form_privileges(form).check() {
+            form.set_error("read", Some(e.trim_start_matches("privileges: ").to_owned()));
+            form.tab = TAB_PRIVILEGES;
             return false;
         }
         let dir = self.context.paths.scripts_dir();
@@ -827,11 +903,15 @@ fn fill_log(form: &mut Form, lines: &[String], passed: bool) {
 fn script_help_lines() -> Vec<String> {
     [
         "A script is an automation on your files, written in Rhai (rhai.rs) with the script library:",
-        "panel, other, selection(), file() and dir(). It cannot open windows or reach the network.",
+        "panel, other, selection(), file() and dir(). It cannot reach the network or run programs unless its Privileges tab says so.",
         "",
         "  Code            the script; every step is commented",
         "  Metadata        title and description (shown in the list and in F9), category,",
         "                  the name of its bottom bar button and the file name",
+        "  Privileges      what it may do: read and change files (nothing, the active or the",
+        "                  other panel, anywhere), programs to run, hosts to reach, plugin",
+        "                  calls; the default is the active panel's files, the other panel's",
+        "                  folder to read and any plugin, with no programs and no network",
         "  Sandbox test    Ctrl+T runs it on sample files in a scratch folder and reports",
         "                  syntax, run time, output and the files it read or changed",
         "",
@@ -853,7 +933,7 @@ pub fn scripts_help_lines() -> Vec<String> {
         "describe it to the AI (Ctrl+A), which writes it, tests it in a scratch folder and shows",
         "the result in the edit form; nothing is saved until you press Save there.",
         "",
-        "  Enter   run on the active panel        F4      edit (Code, Metadata, Sandbox test)",
+        "  Enter   run on the active panel        F4      edit (Code, Metadata, Privileges, Sandbox test)",
         "  Ctrl+N  new, from a template           Ctrl+A  create with AI",
         "  Delete  remove (kept in .removed, its shortcut is dropped)",
         "  Type    filter the list",

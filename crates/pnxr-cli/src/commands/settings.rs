@@ -39,7 +39,7 @@ pub async fn config(mut context: AppContext, args: ConfigArgs) -> CmdResult {
             )?;
             crate::out!("exported to {file}: {}", report.one_line());
         }
-        ConfigAction::Import { file, merge } => {
+        ConfigAction::Import { file, merge, trust_plugin_grants } => {
             let path = Path::new(&file);
             // Ask for the passphrase only when the file needs one.
             let mut found = backup::Backup::read(path, None)?;
@@ -49,6 +49,14 @@ pub async fn config(mut context: AppContext, args: ConfigArgs) -> CmdResult {
                 found = backup::Backup::read(path, Some(&passphrase))?;
             }
             let mode = if merge { ImportMode::Merge } else { ImportMode::Replace };
+            // Permissions from another computer are never applied silently.
+            if !trust_plugin_grants && let Some(summary) = found.foreign_grants(&context.paths) {
+                eprintln!(
+                    "pnxr: the file is from another computer: {summary} not applied \
+                     (--trust-plugin-grants applies them)"
+                );
+                found = found.without_grants();
+            }
             let (settings, report) =
                 found.import(&context.paths, context.secrets.as_ref(), &context.config, mode)?;
             context.config = settings;

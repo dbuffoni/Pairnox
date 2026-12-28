@@ -413,3 +413,82 @@ fn the_mouse_moves_the_cursor_and_selects_in_a_form_text_box() {
         assert!(to > from + 3, "{size}: the drag selected {selection}");
     }
 }
+
+/// SC-421: the key scripts shared with the terminal's tests (pnxr-frontend's
+/// parity module) lead the real window to the same state.
+#[test]
+fn the_shared_scenarios_pass_in_the_window() {
+    for scenario in pnxr_frontend::parity::SCENARIOS {
+        let home = home();
+        // The cursor starts on `..`: one Down reaches notes.txt.
+        let keys = format!("Down {}", scenario.keys);
+        let run = run(home.path(), &keys, None);
+        assert_no_qml_warnings(&run);
+        if let Err(e) = scenario.check(&run.screen, home.path()) {
+            panic!("{e}");
+        }
+    }
+}
+
+/// SC-418: Ctrl+C and Ctrl+V on files go through the system clipboard of the
+/// window (Qt's offscreen platform has one): the copy arrives, a cut moves.
+#[test]
+fn files_go_through_the_system_clipboard() {
+    let home = home();
+    let run = run(home.path(), "Down Ctrl+C Tab Ctrl+V", None);
+    assert_no_qml_warnings(&run);
+    assert!(home.path().join("right/notes.txt").exists(), "{}", run.screen["status"]);
+    assert!(home.path().join("left/notes.txt").exists());
+    let home = self::home();
+    run_with(home.path(), "Down Ctrl+X Tab Ctrl+V", None, &[]);
+    assert!(home.path().join("right/notes.txt").exists());
+    assert!(!home.path().join("left/notes.txt").exists(), "a cut moves");
+}
+
+/// How much of the quick view (the right half of the window, between its
+/// title and its footer) differs from the panel's own background: a page has
+/// its paper, frame and text; an empty or blank panel has nothing.
+fn drawn_in_right_half(picture: &Path) -> f64 {
+    let image = image::open(picture).expect("the screenshot").to_rgb8();
+    let (width, height) = image.dimensions();
+    let background = image.get_pixel(width - 4, 60).0;
+    let (mut drawn, mut all) = (0u64, 0u64);
+    for y in 40..height.saturating_sub(120) {
+        for x in width / 2 + 8..width - 8 {
+            let pixel = image.get_pixel(x, y).0;
+            all += 1;
+            if pixel.iter().zip(background).any(|(a, b)| a.abs_diff(b) > 24) {
+                drawn += 1;
+            }
+        }
+    }
+    drawn as f64 / all as f64
+}
+
+/// SC-423: turning the pages of a PDF in the quick view (Shift+PgDn) left the
+/// panel empty from the second page on: the picture's size was worked out
+/// from `sourceSize`, which stays 0 once the source changes.
+#[test]
+fn a_pdf_turned_in_the_quick_view_is_always_drawn() {
+    let home = home();
+    for (name, data) in pnxr_preview::samples::all() {
+        std::fs::write(home.path().join("left").join(name), data).unwrap();
+    }
+    // left/: .., budget.xlsx, guide.md, kickoff.pptx, notes.txt, offer.docx, report.pdf, ...
+    let shot = home.path().join("page.png");
+    // The pause lets the first page be drawn before it is turned: the failure
+    // needs a picture on show when the source changes.
+    for (turns, page) in [
+        ("", 1),
+        ("Wait:1500 Shift+PageDown", 2),
+        ("Wait:1500 Shift+PageDown Wait:1500 Shift+PageUp Wait:1500 Shift+PageDown", 2),
+    ] {
+        let keys = format!("{}Ctrl+Q {turns}", "Down ".repeat(6));
+        let run = run(home.path(), keys.trim(), Some(&shot));
+        assert_no_qml_warnings(&run);
+        let view = &run.screen["panels"][1]["quick_view"];
+        assert_eq!(view["info"], format!("page {page} of 3"), "{keys}: {view}");
+        let drawn = drawn_in_right_half(&shot);
+        assert!(drawn > 0.03, "{keys}: the page is not drawn (drawn {drawn:.3})");
+    }
+}

@@ -27,6 +27,7 @@ pnxr-app = { workspace = true, default-features = false }
 pnxr-tui = { workspace = true, optional = true }
 pnxr-agent.workspace = true
 pnxr-tls.workspace = true
+pnxr-ssh.workspace = true
 pnxr-script = { workspace = true, optional = true }
 pnxr-rhai = { workspace = true, optional = true }
 pnxr-mcp = { workspace = true, optional = true }

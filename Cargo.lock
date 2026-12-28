@@ -3884,7 +3884,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-agent"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "blake3",
@@ -3907,7 +3907,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-api"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "serde",
  "toml",
@@ -3915,7 +3915,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-app"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "futures",
@@ -3944,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-archive"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3971,7 +3971,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-cli"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "assert_cmd",
  "async-trait",
@@ -3988,6 +3988,7 @@ dependencies = [
  "pnxr-panel",
  "pnxr-rhai",
  "pnxr-script",
+ "pnxr-ssh",
  "pnxr-tls",
  "pnxr-transfer",
  "pnxr-tui",
@@ -4006,7 +4007,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-config"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "directories",
  "pnxr-index",
@@ -4020,7 +4021,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-frontend"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4032,6 +4033,7 @@ dependencies = [
  "pnxr-archive",
  "pnxr-config",
  "pnxr-hash",
+ "pnxr-host",
  "pnxr-index",
  "pnxr-ops",
  "pnxr-panel",
@@ -4053,16 +4055,18 @@ dependencies = [
 
 [[package]]
 name = "pnxr-gui"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "image",
  "pnxr-app",
  "pnxr-config",
  "pnxr-frontend",
  "pnxr-preview",
+ "pnxr-ssh",
  "pnxr-vfs",
  "serde_json",
  "tempfile",
@@ -4072,7 +4076,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-hash"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "blake3",
  "hex",
@@ -4085,7 +4089,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-host"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "pnxr-api",
  "pnxr-archive",
@@ -4105,7 +4109,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-index"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "futures",
  "globset",
@@ -4122,14 +4126,14 @@ dependencies = [
 
 [[package]]
 name = "pnxr-libarchive"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "cmake",
 ]
 
 [[package]]
 name = "pnxr-mcp"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "futures",
  "pnxr-hash",
@@ -4147,7 +4151,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-ops"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4167,7 +4171,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-panel"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "jiff",
  "pnxr-archive",
@@ -4179,7 +4183,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-picture"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "heifer",
  "image",
@@ -4187,7 +4191,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-preview"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "calamine",
  "gltf",
@@ -4203,7 +4207,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-proto"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "bytes",
  "hyper-util",
@@ -4219,7 +4223,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-providers"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4237,7 +4241,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-rclone"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "getrandom 0.3.4",
@@ -4250,7 +4254,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-rhai"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "jiff",
  "pnxr-api",
@@ -4266,7 +4270,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-s3"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4294,7 +4298,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-script"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "image",
  "pnxr-api",
@@ -4326,7 +4330,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-secrets"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "directories",
  "windows-sys 0.61.2",
@@ -4334,7 +4338,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-sftp"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "futures",
@@ -4349,7 +4353,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-smb"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4366,7 +4370,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-ssh"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "pnxr-secrets",
  "pnxr-vfs",
@@ -4375,7 +4379,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-tls"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "base64 0.22.1",
  "rcgen",
@@ -4391,7 +4395,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-transfer"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "pnxr-archive",
@@ -4409,7 +4413,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-tui"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "crossterm",
@@ -4437,7 +4441,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-vfs"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bitflags 2.13.2",
@@ -4453,7 +4457,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-wasm"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "pnxr-api",
  "pnxr-host",
@@ -4469,7 +4473,7 @@ dependencies = [
 
 [[package]]
 name = "pnxr-webdav"
-version = "0.9.5"
+version = "0.9.8"
 dependencies = [
  "async-trait",
  "bytes",

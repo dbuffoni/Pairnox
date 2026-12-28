@@ -120,11 +120,34 @@ Ctrl+N creates, Ctrl+A creates with the AI, Delete removes (the file goes to
 // category: Files
 // short: DatePfx
 // id: date-prefix.rhai
+// privileges: read=other, write=panel, run=none, net=none, api=*
 ```
 
 `id` is the file name when the script was first saved; it stays when the
-file is renamed, so shortcuts keep working. The edit form has Code, Metadata
-and Sandbox test tabs; Ctrl+T tests the code like `pnxr test`.
+file is renamed, so shortcuts keep working. The edit form has Code, Metadata,
+Privileges and Sandbox test tabs; Ctrl+T tests the code like `pnxr test`.
+
+### Script privileges
+
+The optional `privileges` line says what the script may do. It is your own file,
+so whoever writes the script writes the line too; check it when a script comes
+from somewhere else (the Privileges tab of the editor shows it). A script cannot
+change it: the line is read once, when the script starts.
+
+| Switch  | Values                                          | Without a line |
+| ------- | ----------------------------------------------- | -------------- |
+| `read`  | `none`, `panel`, `other`, `any`                 | `other`        |
+| `write` | `none`, `panel`, `other`, `any` (write, rename, move, delete, pack, unpack) | `panel` |
+| `run`   | programs by bare name, joined with `+`, or `none` | `none`       |
+| `net`   | hosts (`api.example.com`, `*.example.com`) joined with `+`, or `none` | `none` |
+| `api`   | plugin functions (`text.*`, `*`) joined with `+`, or `none` | `*` |
+
+`panel` and `other` are the folders of the panels the script was started on. What
+a script may change it may read. `read=any` needs `write=any`, because the host
+has one switch for every file; a line with a switch that is not named turns it
+off. A refused call says "Allow it in the script's Privileges tab".
+`pnxr run script.rhai --privileges --panel DIR --other DIR` gives the script
+the same permissions from the command line.
 
 In the terminal UI and the window, **Ctrl+Shift+P** (Tools, "Plugins and
 scripts…") lists the plugin commands, and offers to run the `.rhai`

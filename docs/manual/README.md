@@ -37,6 +37,7 @@ the real window on a demo folder.
 17. [The command line](#the-command-line)
 18. [Settings](#settings)
 19. [All shortcuts](#all-shortcuts)
+20. [Terminal and window](#terminal-and-window)
 
 ## Getting started
 
@@ -1405,6 +1406,27 @@ Every command, with all its shortcuts, is in the [command list (F9)](#commands-f
   tmux or screen); otherwise block characters. *Settings, Pictures in the
   terminal* (or the variable `PNXR_IMAGES=kitty|iterm2|sixel|blocks|sextants`)
   forces one; sextants are sharper but need a font that has them.
+
+## Terminal and window
+
+Both interfaces draw the same screens from the same description, so a key
+script gives the same result in both. These are the differences on purpose:
+
+| | Terminal (`pnxr`) | Window (`pnxr-gui`) |
+| --- | --- | --- |
+| Help (F1) in the viewer | any key closes it | scrolls; Esc closes |
+| Renaming many files in your editor | `$EDITOR` | the editor set in Settings (one that waits) |
+| *Open terminal here* | ends the program in that folder (needs `pnxr shell-init`) | opens a terminal window |
+| Pictures | kitty, iTerm2 or sixel graphics, or block characters | drawn by Qt |
+| Ctrl+C, Ctrl+X, Ctrl+V on files | the program's own clipboard | also the system clipboard: files copied in a file manager paste here, and the reverse (a cut moves) |
+| Keys with Ctrl+Shift, Ctrl+Tab | need a terminal with the kitty keyboard protocol | always |
+| Fonts, icons, themes | the terminal's | the settings of the window |
+| Mouse | where the terminal reports it | everywhere |
+
+Keeping them equal is tested: `crates/pnxr-frontend/src/parity.rs` lists key
+scripts (command list, copy and move, settings, viewer, rename, connection) with
+the state each must reach; the terminal's tests and the window's tests run the
+same list.
 
 ## Script library
 

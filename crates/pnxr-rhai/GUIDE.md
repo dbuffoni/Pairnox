@@ -163,7 +163,12 @@ if confirm(`Remove ${names.len()} files?`, #{ destructive: true }) {
 Run with `pnxr run script.rhai --allow-write LOCATION -- ARGS`. Read arguments
 from `args`. In `pnxr test` the script may change everything in the test
 folder. A script starts with comment lines the Scripts window reads
-(`// title:`, `// description:`, `// category:`, `// short:`).
+(`// title:`, `// description:`, `// category:`, `// short:`). A script that needs
+more or less than the default (change the active panel's folder, read the other
+panel's folder, call any plugin; no programs, no network) says so with
+`// privileges: read=other, write=panel, run=bsdtar+git, net=api.example.com, api=*`
+(`read`/`write`: `none`, `panel`, `other`, `any`; the others are names joined with
+`+`, or `none`). Test it with `pnxr run script.rhai --privileges --panel DIR`.
 
 ```rhai
 // title: Remove empty files

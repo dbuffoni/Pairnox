@@ -440,6 +440,10 @@ pub enum ConfigAction {
         /// instead of replacing.
         #[arg(long)]
         merge: bool,
+        /// Also apply the permissions of plugins when the file was made on
+        /// another computer (otherwise the plugins ask when first used).
+        #[arg(long)]
+        trust_plugin_grants: bool,
     },
     /// Send these settings to other machines: `agent://host` or
     /// `scs://host` (the agent knows where its settings live), or the
@@ -582,6 +586,11 @@ pub struct RunArgs {
     /// Let the script read and write everything this user can.
     #[arg(long)]
     pub allow_all: bool,
+    /// Take the permissions from the `privileges` line of the script's
+    /// header (what the Privileges tab of the script editor writes). Needs
+    /// --panel (and --other) for the panel scopes; the --allow flags add to it.
+    #[arg(long)]
+    pub privileges: bool,
     /// Let the script call this function of an installed plugin
     /// (`namespace.name`, `namespace.*` or `*`; repeatable). The plugin
     /// must be allowed (`pnxr plugin allow`) and answers with what both

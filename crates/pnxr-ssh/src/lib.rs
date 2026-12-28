@@ -151,7 +151,7 @@ fn password_of(target: &Target) -> Option<String> {
 }
 
 /// The environment that lets `ssh` read the password of `authority` from
-/// the helper script (`SSH_ASKPASS`), without a terminal; empty when no
+/// the helper program (`SSH_ASKPASS`), without a terminal; empty when no
 /// password is known. Pass it to [`spawn_env`].
 pub fn password_env(authority: &str) -> Vec<(String, String)> {
     Target::parse(authority).map(|t| target_env(&t)).unwrap_or_default()
@@ -165,33 +165,41 @@ pub fn target_env(target: &Target) -> Vec<(String, String)> {
         ("SSH_ASKPASS".into(), helper.display().to_string()),
         ("SSH_ASKPASS_REQUIRE".into(), "force".into()),
         ("PNXR_SSH_PASSWORD".into(), password),
+        (ASKPASS_MARKER.into(), "1".into()),
     ]
 }
 
-/// A script that prints `$PNXR_SSH_PASSWORD`, which `ssh` runs to ask for
-/// the password. It holds no secret: the password travels in the
-/// environment of the `ssh` process only.
+/// The program `ssh` runs to ask for the password: this very program
+/// (`pnxr` or `pnxr-gui`), started with [`ASKPASS_MARKER`] in its
+/// environment. There is no helper file: nothing is written to a shared
+/// folder (so nothing can be planted or followed through a symlink there,
+/// and nothing is left behind), and no shell or `cmd.exe` ever reads the
+/// password, so characters such as `% ^ & | < >` reach `ssh` unchanged.
+/// Each program calls [`run_askpass_if_requested`] first thing in `main`.
 fn askpass_helper() -> Option<std::path::PathBuf> {
-    static HELPER: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    HELPER
-        .get_or_init(|| {
-            let dir = std::env::temp_dir().join(format!("pnxr-askpass-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).ok()?;
-            let (name, text) = if cfg!(windows) {
-                ("askpass.cmd", "@echo off\r\necho %PNXR_SSH_PASSWORD%\r\n")
-            } else {
-                ("askpass.sh", "#!/bin/sh\nprintf '%s\\n' \"$PNXR_SSH_PASSWORD\"\n")
-            };
-            let file = dir.join(name);
-            std::fs::write(&file, text).ok()?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).ok()?;
-            }
-            Some(file)
-        })
-        .clone()
+    std::env::current_exe().ok()
+}
+
+/// Set in the environment of the `ssh` process; tells the program that
+/// `ssh` starts as `SSH_ASKPASS` to print the password and nothing else.
+pub const ASKPASS_MARKER: &str = "PNXR_SSH_ASKPASS";
+
+/// Call first in `main`. When this process was started by `ssh` as its
+/// password helper, prints `$PNXR_SSH_PASSWORD` verbatim (one line) and
+/// exits; otherwise returns at once.
+pub fn run_askpass_if_requested() {
+    if std::env::var_os(ASKPASS_MARKER).is_none() {
+        return;
+    }
+    let code = match std::env::var("PNXR_SSH_PASSWORD") {
+        Ok(password) => {
+            use std::io::Write;
+            let mut out = std::io::stdout().lock();
+            if writeln!(out, "{password}").and_then(|()| out.flush()).is_ok() { 0 } else { 1 }
+        }
+        Err(_) => 1,
+    };
+    std::process::exit(code);
 }
 
 /// A command line from the environment variable `variable`, if set, with
@@ -274,14 +282,9 @@ mod tests {
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap();
         assert_eq!(get("PNXR_SSH_PASSWORD"), "pa ss");
         assert_eq!(get("SSH_ASKPASS_REQUIRE"), "force");
-        #[cfg(unix)]
-        {
-            let out = std::process::Command::new(get("SSH_ASKPASS"))
-                .env("PNXR_SSH_PASSWORD", "pa ss")
-                .output()
-                .unwrap();
-            assert_eq!(String::from_utf8_lossy(&out.stdout), "pa ss\n");
-        }
+        // The helper is this program itself: no file in a shared folder.
+        assert_eq!(get("SSH_ASKPASS"), std::env::current_exe().unwrap().display().to_string());
+        assert_eq!(get(ASKPASS_MARKER), "1");
         // A user the login is not for gets nothing.
         let other = Target::parse("someone@askpass-host.invalid").unwrap();
         assert!(target_env(&other).is_empty());

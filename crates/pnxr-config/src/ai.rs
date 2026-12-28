@@ -261,6 +261,12 @@ pub fn save_key(provider: &AiProvider, config_dir: &Path, key: &str) -> std::io:
             .truncate(true)
             .mode(0o600)
             .open(&file)?;
+        // The mode above applies only when the file is made: an older key
+        // file with looser permissions is tightened too.
+        {
+            use std::os::unix::fs::PermissionsExt;
+            out.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
         out.write_all(key.as_bytes())?;
     }
     #[cfg(not(unix))]

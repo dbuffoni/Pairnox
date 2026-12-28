@@ -45,7 +45,18 @@ pub fn render_page(
         &settings,
     );
     let (w, h) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
-    // On a white background the premultiplied pixels are the plain ones.
-    RgbaImage::from_raw(w, h, pixmap.data_as_u8_slice().to_vec())
-        .ok_or_else(|| "the page could not be drawn".into())
+    let mut data = pixmap.data_as_u8_slice().to_vec();
+    // The pixels are premultiplied. Normally the white background makes them
+    // opaque and equal to the plain ones, but a page whose transparency
+    // groups leave some pixels not fully covered would show as black holes
+    // (or a black page) in a viewer that ignores alpha: put every pixel over
+    // white explicitly, so a page is always opaque.
+    for pixel in data.chunks_exact_mut(4) {
+        let missing = 255 - pixel[3];
+        for channel in &mut pixel[..3] {
+            *channel = channel.saturating_add(missing);
+        }
+        pixel[3] = 255;
+    }
+    RgbaImage::from_raw(w, h, data).ok_or_else(|| "the page could not be drawn".into())
 }

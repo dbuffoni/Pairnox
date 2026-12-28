@@ -12,9 +12,11 @@ const USAGE: &str = "usage: pnxr-gui [LEFT] [RIGHT]\n\n\
     For tests: --self-test [--keys=\"F1 Esc\"] [--screenshot=FILE.png] presses\n\
     the keys once the listings are loaded, prints the screen as JSON, saves\n\
     a picture of the window and quits. A key can also be a mouse step in\n\
-    window pixels: Click:x,y  Double:x,y  Drag:x1,y1,x2,y2.";
+    window pixels: Click:x,y  Double:x,y  Drag:x1,y1,x2,y2  Wait:ms.";
 
 fn main() {
+    // `ssh` starts this program as its password helper (SC-409).
+    pnxr_ssh::run_askpass_if_requested();
     let mut startup = pnxr_gui::Startup::default();
     let mut places = Vec::new();
     let (mut test, mut keys, mut shot) = (None, String::new(), None);

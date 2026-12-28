@@ -42,6 +42,15 @@ if grep '^ERROR:' "$work/macdeployqt.log" | grep -Ev "$harmless" >&2; then
     exit 1
 fi
 
+# Pictures the window shows itself: WebP and TIFF come from plugins that must
+# be in the package (SC-417).
+for format in qwebp qtiff; do
+    [ -e "$app/Contents/PlugIns/imageformats/lib$format.dylib" ] || {
+        echo "build-dmg.sh: the image plugin $format is not in the package" >&2
+        exit 1
+    }
+done
+
 # Licence and third-party notices (Qt, libarchive, crates).
 install -m644 "$root/LICENSE" "$app/Contents/Resources/LICENSE.txt"
 python3 "$root/scripts/third_party.py" -o "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
