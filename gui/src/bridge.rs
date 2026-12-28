@@ -369,6 +369,15 @@ impl qobject::Commander {
         self.refresh();
     }
 
+    pub(crate) fn start_drag(
+        self: Pin<&mut Self>,
+        urls: &QString,
+        internal: &QString,
+        label: &QString,
+    ) -> bool {
+        crate::ffi::start_drag(&urls.to_string(), &internal.to_string(), &label.to_string())
+    }
+
     pub(crate) fn drop_files(mut self: Pin<&mut Self>, side: i32, urls: &QString) {
         let files: Vec<std::path::PathBuf> = urls
             .to_string()

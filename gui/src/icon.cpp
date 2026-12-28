@@ -18,6 +18,11 @@
 #include <QtGui/QWindow>
 #include <QtCore/QMetaObject>
 #include <QtCore/QVariant>
+#include <QtCore/QTimer>
+#include <QtCore/QElapsedTimer>
+#include <QtGui/QDrag>
+#include <QtGui/QPainter>
+#include <QtGui/QFontMetrics>
 
 extern "C" void pnxr_set_window_icon(const unsigned char *data, unsigned long long length)
 {
@@ -196,4 +201,68 @@ extern "C" unsigned long long pnxr_clipboard_files(bool *cut)
 extern "C" void pnxr_clipboard_files_text(char *out)
 {
     std::copy(clipboardFilesText.begin(), clipboardFilesText.end(), out);
+}
+
+// Dragging files out of the window, to a file manager or any other program.
+// The drag is started here, not by QML's `Drag.Automatic`: the data carries the
+// files as URLs (which Qt turns into each system's own file format: a URI list
+// on Linux, CF_HDROP on Windows, public.file-url on macOS), and the drag has a
+// picture, without which Wayland compositors and macOS may not start it. A
+// drag between the two panels carries `internal` ("side:row") as well.
+// Returns 1 when a drag was started (it runs when the event that asked for it
+// is over), 0 when there is nothing to drag.
+static bool dragging = false;
+static QElapsedTimer dragEnded;
+
+extern "C" int pnxr_start_drag(const char *urls, unsigned long long urls_length,
+                               const char *internal, unsigned long long internal_length,
+                               const char *label, unsigned long long label_length)
+{
+    // The pointer that ended a drag may still look like the start of another.
+    if (dragging || (dragEnded.isValid() && dragEnded.elapsed() < 400))
+        return 0;
+    const QString text = QString::fromUtf8(urls, static_cast<qsizetype>(urls_length));
+    QList<QUrl> list;
+    for (const QString &line : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QUrl url = QUrl::fromEncoded(line.trimmed().toUtf8());
+        if (url.isLocalFile())
+            list.append(url);
+    }
+    if (list.isEmpty())
+        return 0;
+    const QByteArray inside(internal, static_cast<qsizetype>(internal_length));
+    const QString name = QString::fromUtf8(label, static_cast<qsizetype>(label_length));
+    dragging = true;
+    QTimer::singleShot(0, qGuiApp, [list, inside, name]() {
+        auto *mime = new QMimeData;
+        mime->setUrls(list);
+        QStringList plain;
+        for (const QUrl &url : list)
+            plain.append(url.toLocalFile());
+        mime->setText(plain.join(QLatin1Char('\n')));
+        if (!inside.isEmpty())
+            mime->setData(QStringLiteral("application/x-pairnox"), inside);
+        QFont font = QGuiApplication::font();
+        const QFontMetrics metrics(font);
+        const QString shown = metrics.elidedText(name, Qt::ElideMiddle, 260);
+        const int width = metrics.horizontalAdvance(shown) + 24;
+        const int height = metrics.height() + 12;
+        QPixmap picture(width, height);
+        picture.fill(QColor(0x2a, 0x2a, 0x2a, 0xf0));
+        QPainter painter(&picture);
+        painter.setPen(QColor(0x3d, 0x8b, 0xfd));
+        painter.drawRect(0, 0, width - 1, height - 1);
+        painter.setPen(QColor(0xee, 0xee, 0xee));
+        painter.setFont(font);
+        painter.drawText(QRect(0, 0, width, height), Qt::AlignCenter, shown);
+        painter.end();
+        auto *drag = new QDrag(qGuiApp);
+        drag->setMimeData(mime);
+        drag->setPixmap(picture);
+        drag->setHotSpot(QPoint(12, height / 2));
+        drag->exec(Qt::CopyAction | Qt::MoveAction | Qt::LinkAction, Qt::CopyAction);
+        dragging = false;
+        dragEnded.start();
+    });
+    return 1;
 }

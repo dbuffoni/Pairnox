@@ -21,6 +21,10 @@
   keeps its own clipboard.
 - **PDF in the quick view:** every page is drawn on white and opaque, and a test turns the
   pages with Shift+PgDn.
+- **Dragging files out of the window (SC-424).** The program now starts the system drag
+  itself, with the files as real file URLs (the whole selection when you drag a selected row)
+  and a small picture of the name, so file managers and other programs accept the drop. It
+  was checked with a real X11 drag between the panels; Windows and macOS are not checked.
 - **Script privileges (SC-407, SC-422).** A script of yours can say what it may do in a
   `// privileges:` header line: read and change files (nothing, the active panel, the other
   panel, anywhere), programs to run, hosts to reach, plugin calls. No line keeps what scripts

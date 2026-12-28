@@ -6302,3 +6302,38 @@ async fn the_privileges_tab_writes_the_privileges_line() {
     let Some(Overlay::Form(form)) = h.app.overlay() else { panic!("still the form") };
     assert!(form.form.control("read").unwrap().error.is_some());
 }
+
+/// What a row carries out of the window (`url` in the screen description,
+/// which the window hands to the system drag): its own file, or the whole
+/// selection when it is a selected row; nothing for `..`.
+#[tokio::test]
+async fn a_row_dragged_out_carries_its_file_or_the_whole_selection() {
+    let mut h = Harness::new().await;
+    let rows = |h: &mut Harness| {
+        let screen = pnxr_frontend::view::Screen::of(&mut h.app, 20, 20);
+        screen.panels[0].rows.iter().map(|r| (r.name.clone(), r.url.clone())).collect::<Vec<_>>()
+    };
+    let url_of = |rows: &[(String, String)], name: &str| {
+        rows.iter().find(|(n, _)| n == name).map(|(_, u)| u.clone()).unwrap()
+    };
+    let before = rows(&mut h);
+    assert_eq!(url_of(&before, ".."), "", "the parent entry is not a file");
+    let a = url_of(&before, "a.txt");
+    assert!(a.starts_with("file://") && a.ends_with("/a.txt\r\n"), "{a:?}");
+    assert_eq!(a.matches("file://").count(), 1, "an unselected row carries only itself");
+
+    h.focus("a.txt");
+    h.key("Insert");
+    h.key("Insert");
+    let after = rows(&mut h);
+    let a = url_of(&after, "a.txt");
+    assert!(a.contains("/a.txt\r\n") && a.contains("/notes.txt\r\n"), "{a:?}");
+    assert_eq!(a, url_of(&after, "notes.txt"), "every selected row carries the selection");
+    assert!(
+        after
+            .iter()
+            .filter(|(n, _)| n.starts_with("docs"))
+            .all(|(_, u)| u.matches("file://").count() == 1),
+        "{after:?}"
+    );
+}

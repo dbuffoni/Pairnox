@@ -28,6 +28,14 @@ Status: accepted (0.9.8)
 - **One list of scenarios for both interfaces (SC-421).** `pnxr_frontend::parity::SCENARIOS`
   is run by the terminal's tests and by the window's tests; the manual has the table of
   intended differences.
+- **Dragging out of the window (SC-424).** QML's `Drag.Automatic` is replaced by `start_drag`
+  (`gui/src/icon.cpp`, `pnxr_start_drag`): a `QDrag` with `QMimeData::setUrls` (Qt writes each
+  system's own file format), the plain paths as text, `application/x-pairnox` for a drop on the
+  other panel, and a drawn pixmap (a drag without one may not start on Wayland or macOS). It
+  starts after the pointer event, and not again for 400 ms after one ends. Checked here with
+  a real X11 session (Xvfb, xdotool): the drag from a row onto the other panel copies the
+  file, and Ctrl+C offers `text/uri-list` and `x-special/gnome-copied-files` to `xclip`.
+  Not checked: Wayland, Windows, macOS, and dropping into another program.
 - **Script privileges (SC-407, SC-422): decided by Daniele on 2026-12-27, option A, the header
   only.** The `privileges` line of the script's header is what it may do; there is no grants
   file. The reason is that scripts are the user's own files, and a second store would only be

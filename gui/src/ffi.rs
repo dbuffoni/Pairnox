@@ -144,6 +144,17 @@ pub mod qobject {
         #[qinvokable]
         fn drop_files(self: Pin<&mut Commander>, side: i32, urls: &QString);
 
+        /// A row dragged out of the window: starts the system drag with the
+        /// files (the whole selection when the row is selected). `false`
+        /// when it carries no local file.
+        #[qinvokable]
+        fn start_drag(
+            self: Pin<&mut Commander>,
+            urls: &QString,
+            internal: &QString,
+            label: &QString,
+        ) -> bool;
+
         /// The window's size when it is closed, kept for the next start.
         #[qinvokable]
         fn remember_window(self: Pin<&mut Commander>, width: i32, height: i32);
@@ -165,6 +176,14 @@ unsafe extern "C" {
     fn pnxr_use_consistent_style();
     fn pnxr_clipboard_set_files(paths: *const u8, length: u64, cut: bool);
     fn pnxr_clipboard_files(cut: *mut bool) -> u64;
+    fn pnxr_start_drag(
+        urls: *const u8,
+        urls_length: u64,
+        internal: *const u8,
+        internal_length: u64,
+        label: *const u8,
+        label_length: u64,
+    ) -> i32;
     fn pnxr_clipboard_files_text(out: *mut u8);
     fn pnxr_load_bundled_fonts();
     fn pnxr_send_mouse(kind: i32, x: i32, y: i32);
@@ -236,6 +255,24 @@ pub fn set_clipboard_files(paths: &[std::path::PathBuf], cut: bool) {
     // SAFETY: the pointer and length describe `text`, which outlives the call;
     // Qt copies what it needs.
     unsafe { pnxr_clipboard_set_files(text.as_ptr(), text.len() as u64, cut) }
+}
+
+/// Starts dragging local files (`file:` URLs, one per line) out of the
+/// window; `internal` is what a drop on the other panel needs. `true` when a
+/// drag was started.
+pub fn start_drag(urls: &str, internal: &str, label: &str) -> bool {
+    // SAFETY: each pointer and length describe a string that outlives the
+    // call; Qt copies what it needs before the call returns.
+    unsafe {
+        pnxr_start_drag(
+            urls.as_ptr(),
+            urls.len() as u64,
+            internal.as_ptr(),
+            internal.len() as u64,
+            label.as_ptr(),
+            label.len() as u64,
+        ) != 0
+    }
 }
 
 /// The local files on the system clipboard (put there by a file manager or
