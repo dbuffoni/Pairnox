@@ -80,6 +80,9 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: "6.8.3"
+          # WebP and TIFF pictures come from this module (SC-417); the AppImage
+          # check below needs it.
+          modules: qtimageformats
           cache: true
       - name: Install packaging tools and the libraries Qt's X11 plugin needs
         run: |

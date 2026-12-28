@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.8 (in progress)
+## 0.9.8
 
 - **Safer SSH password helper.** `ssh` now runs the program itself to read the saved password:
   no helper file is written to the temporary folder (nobody can plant one there) and Windows
@@ -14,6 +14,10 @@
 - **Connection test.** The log lists every step (target, host name, TCP connection, login,
   folder) with its time; a failure shows the whole error, a hint for the known ones, wraps at
   the window and scrolls; `c` copies it.
+- **Packages carry the WebP and TIFF plugins.** The first release run stopped on the new
+  packaging check: Qt had been installed without its image-formats module, so the AppImage,
+  the Windows zip and the macOS disk image could not show WebP or TIFF pictures. The workflows
+  now install `qtimageformats`.
 - **Pictures the window cannot load** are decoded by the program and still shown; if that fails
   too, the viewer says so. The packages are checked for the WebP and TIFF plugins.
 - **Files copied in a file manager can be pasted with Ctrl+V in the window, and the reverse**

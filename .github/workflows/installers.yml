@@ -49,6 +49,9 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.9.3"
+          # WebP and TIFF pictures come from this module (SC-417): without it
+          # the packages cannot show them, and the packaging scripts refuse.
+          modules: qtimageformats
           cache: true
       # Qt's qyieldcpu.h calls the ARM intrinsic __yield without including
       # its header, which the current Xcode's clang rejects.

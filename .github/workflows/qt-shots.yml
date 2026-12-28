@@ -46,6 +46,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: "6.9.3"
+          modules: qtimageformats
           cache: true
       - if: runner.os == 'macOS'
         run: echo "CXXFLAGS=-include arm_acle.h" >> "$GITHUB_ENV"
