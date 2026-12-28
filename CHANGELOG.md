@@ -19,8 +19,10 @@
 - **Files copied in a file manager can be pasted with Ctrl+V in the window, and the reverse**
   (Ctrl+C and Ctrl+X put the files on the system clipboard, a cut moves them). The terminal
   keeps its own clipboard.
-- **PDF in the quick view:** every page is drawn on white and opaque, and a test turns the
-  pages with Shift+PgDn.
+- **PDF in the quick view (SC-423):** found with Daniele's own file: in the window, turning a
+  page (Shift+PgDn) left the panel empty, because the picture's size was worked out from a
+  value that stays 0 once the picture changes. Fixed; a window test turns pages and checks that
+  each is drawn (it fails without the fix). Pages are also drawn opaque on white.
 - **Dragging files out of the window (SC-424).** The program now starts the system drag
   itself, with the files as real file URLs (the whole selection when you drag a selected row)
   and a small picture of the name, so file managers and other programs accept the drop. It

@@ -4061,6 +4061,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "image",
  "pnxr-app",
  "pnxr-config",
  "pnxr-frontend",

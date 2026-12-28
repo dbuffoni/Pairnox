@@ -473,6 +473,20 @@ impl qobject::Commander {
                 self.as_mut().set_paste_seq(seq);
                 return self.refresh();
             }
+            // `Wait:ms`: lets the window draw what it was given (a picture
+            // loads in the background) before the next key.
+            if let Some(ms) = chord.strip_prefix("Wait:").and_then(|n| n.parse::<u64>().ok()) {
+                rust.waiting = true;
+                let thread = self.qt_thread();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(ms));
+                    let _ = thread.queue(move |mut this| {
+                        this.as_mut().rust_mut().waiting = false;
+                        this.refresh();
+                    });
+                });
+                return;
+            }
             // Mouse steps (window pixels): `Click:x,y`, `Double:x,y`,
             // `Drag:x1,y1,x2,y2`.
             if let Some((item, steps)) = mouse_steps(&chord) {

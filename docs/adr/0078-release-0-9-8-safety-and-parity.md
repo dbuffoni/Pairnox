@@ -28,6 +28,10 @@ Status: accepted (0.9.8)
 - **One list of scenarios for both interfaces (SC-421).** `pnxr_frontend::parity::SCENARIOS`
   is run by the terminal's tests and by the window's tests; the manual has the table of
   intended differences.
+- **PDF pages in the window (SC-423).** The cause was in `ViewerView.qml`: the `Image` width
+  came from `sourceSize`, which follows an explicit width, so once the source changed during a
+  page turn the width stayed 0 and nothing was drawn. The size now comes from `implicitWidth`.
+  The self-test has a `Wait:ms` step so a test can turn a page while the first one is on show.
 - **Dragging out of the window (SC-424).** QML's `Drag.Automatic` is replaced by `start_drag`
   (`gui/src/icon.cpp`, `pnxr_start_drag`): a `QDrag` with `QMimeData::setUrls` (Qt writes each
   system's own file format), the plain paths as text, `application/x-pairnox` for a drop on the
