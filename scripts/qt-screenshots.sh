@@ -105,14 +105,14 @@ for theme in dark light; do
     # 0.9.9: text selected in the viewer (SC-443), the video picture with and without ffmpeg
     # (SC-444), the command that opens with the system application (SC-445), the number keys
     # on the bar and in the settings (SC-406).
-    shot viewer-select $theme $size "Down Down Down Down F3 Shift+Down Shift+Down Shift+Right Shift+Right Shift+Right"
+    shot viewer-select $theme $size "Down Down Down Down Down F3 Shift+Down Shift+Down Shift+Right Shift+Right Shift+Right"
     shot commands-open-system $theme $size "F9 o p e n Space w i t h"
     shot settings-number-keys $theme $size "Ctrl+, n u m b e r"
     cfgdir="$home/cfg-noffmpeg"
-    shot quick-view-video-no-ffmpeg $theme $size "Down Down Down Down Down Ctrl+Q"
+    shot quick-view-video-no-ffmpeg $theme $size "Down Down Down Down Ctrl+Q"
     cfgdir="$home/cfg-ffmpeg"
     case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
-      shot quick-view-video $theme $size "Down Down Down Down Down Ctrl+Q" ;; esac
+      shot quick-view-video $theme $size "Down Down Down Down Ctrl+Q" ;; esac
     cfgdir="$home/cfg-numbers"
     shot number-keys-bar $theme $size "Down"
     cfgdir="$home/cfg"
