@@ -114,7 +114,7 @@ impl Harness {
     /// Moves the cursor of the focused panel to `name`.
     fn focus(&mut self, name: &str) {
         self.key("Ctrl+Home");
-        for _ in 0..100 {
+        for _ in 0..5000 {
             if self.current() == name {
                 return;
             }
@@ -4874,6 +4874,7 @@ if command == "column:chars" {
     fs::write(&grants, r#"{ "lens": { "read": ["$SELECTION"] } }"#).unwrap();
     h.key("Ctrl+R");
     h.settle_until(|app| !app.plugin_columns(SideId::Left).is_empty()).await;
+    h.settle().await;
     let screen = h.screen();
     assert!(screen.contains("Chars"), "{screen}");
     save_screen("plugin-column", &screen);
@@ -4892,6 +4893,159 @@ if command == "column:chars" {
     let screen = h.screen();
     assert!(screen.contains("Shouted") && screen.contains("ALPHA"), "{screen}");
     save_screen("plugin-previewer", &screen);
+}
+
+/// A plugin with a column that counts the calls of its script in a file:
+/// every call adds a line `batch SIZE`.
+#[cfg(feature = "scripting")]
+fn counting_column_plugin(h: &Harness, counter: &std::path::Path) {
+    let plugin = h.app.context().paths.plugins_dir().join("lens");
+    fs::create_dir_all(&plugin).unwrap();
+    let manifest = format!(
+        r#"{{
+        "name": "lens", "version": "1.0.0",
+        "columns": [{{ "id": "chars", "title": "Chars", "match": ["*.dat"], "width": 6 }}],
+        "permissions": {{ "read": ["$SELECTION", "{c}"], "write": ["{c}"] }}
+    }}"#,
+        c = counter.display()
+    );
+    fs::write(plugin.join("plugin.json"), manifest).unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        format!(
+            r##"let files = context.selection;
+let counter = "{c}";
+let before = if exists(counter) {{ read_text(counter) }} else {{ "" }};
+write_text(counter, before + "batch " + files.len() + "\n");
+for file in files {{ log(read_text(file).len().to_string()); }}"##,
+            c = counter.display()
+        ),
+    )
+    .unwrap();
+    let grants = h.app.context().paths.plugin_grants_file();
+    fs::create_dir_all(grants.parent().unwrap()).unwrap();
+    fs::write(
+        &grants,
+        format!(
+            r#"{{ "lens": {{ "read": ["$SELECTION", "{c}"], "write": ["{c}"] }} }}"#,
+            c = counter.display()
+        ),
+    )
+    .unwrap();
+}
+
+#[cfg(feature = "scripting")]
+fn batches(counter: &std::path::Path) -> Vec<usize> {
+    fs::read_to_string(counter)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("batch ")?.parse().ok())
+        .collect()
+}
+
+/// SC-427: a big folder is computed in batches of 50, every file (no cap of
+/// 300), the placeholders show first, and a second look at the folder asks the
+/// script for nothing (cache); a changed file is computed again alone.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn slow_plugin_columns_come_in_batches_and_are_cached() {
+    let mut h = Harness::new().await;
+    let counter = h.path("counter.txt");
+    for n in 0..120 {
+        fs::write(h.path(&format!("left/f{n:03}.dat")), "x".repeat(n + 1)).unwrap();
+    }
+    counting_column_plugin(&h, &counter);
+    h.key("Ctrl+R");
+    h.settle_until(|app| !app.plugin_columns(SideId::Left).is_empty()).await;
+    // The set-up came first: the cells not computed yet show the placeholder.
+    let placeholders = (0..120)
+        .filter(|n| h.app.plugin_cells(SideId::Left, &format!("f{n:03}.dat"))[0] == "…")
+        .count();
+    assert!(placeholders > 0, "the first screen shows … before the values");
+    h.settle().await;
+    let mut sizes = batches(&counter);
+    sizes.sort_unstable();
+    assert_eq!(sizes, vec![20, 50, 50], "120 files, batches of 50");
+    for n in [0usize, 49, 50, 119] {
+        assert_eq!(
+            h.app.plugin_cells(SideId::Left, &format!("f{n:03}.dat")),
+            vec![(n + 1).to_string()],
+            "file {n}"
+        );
+    }
+
+    // Listing again (and re-entering the folder) does not run the script.
+    h.key("Ctrl+R");
+    h.settle().await;
+    assert_eq!(batches(&counter).len(), 3, "everything came from the cache");
+    assert_eq!(h.app.plugin_cells(SideId::Left, "f007.dat"), vec!["8".to_owned()]);
+
+    // One changed file is computed again, alone.
+    fs::write(h.path("left/f007.dat"), "changed!!!").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    let mut sizes = batches(&counter);
+    assert_eq!(sizes.pop(), Some(1), "{sizes:?}");
+    assert_eq!(sizes.len(), 3);
+    assert_eq!(h.app.plugin_cells(SideId::Left, "f007.dat"), vec!["10".to_owned()]);
+    assert_eq!(h.app.plugin_cells(SideId::Left, "f008.dat"), vec!["9".to_owned()]);
+}
+
+/// SC-427: the rows near the cursor are computed before the rest.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn plugin_columns_start_with_the_rows_around_the_cursor() {
+    let mut h = Harness::new().await;
+    let counter = h.path("counter.txt");
+    for n in 0..200 {
+        fs::write(h.path(&format!("left/f{n:03}.dat")), "x").unwrap();
+    }
+    counting_column_plugin(&h, &counter);
+    // The cursor is far down the list when the columns start.
+    h.key("Ctrl+R");
+    h.settle_until(|app| app.workspace().active().entries().len() > 200).await;
+    h.settle().await;
+    let _ = fs::remove_file(&counter);
+    h.focus("f150.dat");
+    // A new look at the folder: the cache is stale only for changed files, so
+    // change all and watch which comes first.
+    for n in 0..200 {
+        fs::write(h.path(&format!("left/f{n:03}.dat")), "yy").unwrap();
+    }
+    h.key("Ctrl+R");
+    h.settle_until(|app| app.plugin_cells(SideId::Left, "f150.dat") == vec!["2".to_owned()]).await;
+    let row = |h: &Harness, n: usize| {
+        h.app.plugin_cells(SideId::Left, &format!("f{n:03}.dat"))[0].clone()
+    };
+    assert_eq!(row(&h, 150), "2");
+    h.settle().await;
+    assert_eq!(row(&h, 0), "2");
+    assert_eq!(batches(&counter).iter().sum::<usize>(), 200);
+}
+
+/// SC-427: leaving the folder stops the work and the answers of the old
+/// folder never reach the new one.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn leaving_a_folder_stops_its_plugin_columns() {
+    let mut h = Harness::new().await;
+    let counter = h.path("counter.txt");
+    fs::create_dir_all(h.path("left/big")).unwrap();
+    for n in 0..3000 {
+        fs::write(h.path(&format!("left/big/f{n:04}.dat")), "x").unwrap();
+    }
+    counting_column_plugin(&h, &counter);
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.focus("big");
+    h.key("Enter");
+    h.settle_until(|app| !app.plugin_columns(SideId::Left).is_empty()).await;
+    // Leave at once.
+    h.focus("..");
+    h.key("Enter");
+    h.settle().await;
+    assert!(batches(&counter).len() < 60, "stopped: {} of 60 batches ran", batches(&counter).len());
+    assert!(h.app.plugin_columns(SideId::Left).is_empty(), "no columns in the parent folder");
 }
 
 /// the F1 help keeps inside its border and leaves a gap between its

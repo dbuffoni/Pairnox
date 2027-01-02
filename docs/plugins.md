@@ -228,7 +228,14 @@ is what was built from the source.
   button says on the bottom bar and in the command list. Without it the first
   word of the title is used, and `pnxr plugin install` and `pnxr test` warn.
 - `columns` and `previewers`: panel columns and viewers for kinds of files
-  (see the manual, "Panel columns and viewers from plugins").
+  (see the manual, "Panel columns and viewers from plugins"). The contract of a
+  column script: it must be fast per file; it is called per batch of up to 50
+  files (`context.selection`, one printed line per file, in order), for the
+  rows near the cursor first and the rest of the folder later; it is called
+  again for a file only if the file changed (modification time or size) or the
+  plugin was installed or updated, so the answer must depend only on the file.
+  The whole folder is filled, there is no cap of files; keep the work per file
+  small (read a header with `read_bytes(path, 0, n)`, not the whole file).
 - `events`: commands that start by themselves (see Events below).
 - `limits`: memory in MiB and time in seconds.
 

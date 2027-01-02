@@ -7,6 +7,11 @@
   Folders open in the file manager; files on servers and in archives are opened from a temporary
   copy; more than 10 items ask first. Also in the F9 list. The help text of *Open / enter* no
   longer says it opens the file with the system's program.
+- **Plugin columns in the background (SC-427).** A column is computed in batches of 50 files,
+  the rows around the cursor first, and the whole folder is filled (the 300-file cap is gone).
+  Cells show `…` until their batch is done; each batch updates the panel at once. Values are
+  cached for the session by plugin version, file, modification time and size, so listing a
+  folder again asks the scripts for nothing. Leaving the folder stops the running batch.
 - **Plugin API: `read_bytes(path, offset, length)` (SC-425).** Reads only a range of a file (at
   most 16 MiB), so a plugin can read the header of a 4 GB video. One-argument calls are
   unchanged. Rhai, WASM and the Rust SDK (`fs::read_range`).

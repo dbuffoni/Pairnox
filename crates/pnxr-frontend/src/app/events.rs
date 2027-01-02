@@ -190,6 +190,8 @@ impl App {
             AppEvent::PluginJob { spec, password, reply } => self.plugin_job(spec, password, reply),
             AppEvent::PluginSay(reply, request) => self.plugin_said(reply, request),
             AppEvent::PluginCells(cells) => self.set_plugin_cells(*cells),
+            AppEvent::PluginCellsPart(part) => self.set_plugin_cells_part(*part),
+            AppEvent::PluginColumnsDone(folder, job) => self.plugin_columns_done(&folder, job),
             AppEvent::FolderText { path, blocks } => {
                 for side in [SideId::Left, SideId::Right] {
                     if self.workspace.side(side).panel().location() == &path {

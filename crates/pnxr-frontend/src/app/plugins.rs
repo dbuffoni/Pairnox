@@ -485,6 +485,30 @@ pub(super) async fn run_choice(
     jobs: JobsHandle,
     event: Option<serde_json::Value>,
 ) -> (String, Result<(), String>) {
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    run_choice_stoppable(
+        choice, panel, other, selection, registry, output, paths, ui, jobs, event, stop,
+    )
+    .await
+}
+
+/// [`run_choice`] for a command that can be stopped: setting `stop` ends the
+/// script at its next step or operation.
+#[cfg(feature = "scripting")]
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_choice_stoppable(
+    choice: PluginChoice,
+    panel: VfsPath,
+    other: VfsPath,
+    selection: Vec<VfsPath>,
+    registry: Arc<pnxr_vfs::ProviderRegistry>,
+    output: pnxr_script::Output,
+    paths: &AppPaths,
+    ui: UiHandle,
+    jobs: JobsHandle,
+    event: Option<serde_json::Value>,
+    stop: pnxr_host::StopSignal,
+) -> (String, Result<(), String>) {
     use pnxr_script::plugin::{Context, Grants, Plugin};
     use pnxr_script::{Invocation, Permissions, ScriptOptions};
 
@@ -517,6 +541,7 @@ pub(super) async fn run_choice(
                 event,
                 data_dir: Some(paths.data_dir.clone()),
                 apis: Some(api_setup(paths)),
+                stop,
                 ..Context::default()
             };
             let result = plugin.run(&command, &context, registry, output).await;

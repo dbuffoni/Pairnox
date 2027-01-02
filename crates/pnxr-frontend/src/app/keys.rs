@@ -10,6 +10,11 @@ impl App {
 
     /// Handles one key press.
     pub fn handle_key(&mut self, press: KeyPress) {
+        self.handle_key_inner(press);
+        self.sync_column_focus();
+    }
+
+    fn handle_key_inner(&mut self, press: KeyPress) {
         if !self.conflicts.is_empty() && !self.conflict_help {
             self.conflict_key(press);
             return;

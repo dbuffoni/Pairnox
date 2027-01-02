@@ -106,6 +106,10 @@ pub enum AppEvent {
     NeedPassword(VfsPath),
     /// The plugin columns of a folder were computed.
     PluginCells(Box<ColumnCells>),
+    /// A batch of plugin column cells.
+    PluginCellsPart(Box<plugin_views::CellsPart>),
+    /// The run for the plugin columns of a folder ended.
+    PluginColumnsDone(VfsPath, u64),
     /// The text of a folder's `pnxr_folder.md` arrived.
     FolderText {
         /// The folder.
@@ -304,7 +308,7 @@ impl AppEvent {
                 | AppEvent::NeedPassword(_)
                 | AppEvent::Git { .. }
                 | AppEvent::FolderText { .. }
-                | AppEvent::PluginCells(_)
+                | AppEvent::PluginColumnsDone(..)
                 | AppEvent::Show(_)
                 | AppEvent::SearchDone(_)
                 | AppEvent::Loaded { .. }
@@ -578,6 +582,9 @@ pub struct App {
     /// Per panel side: the folder where the plugin columns that are switched
     /// on by a command are showing.
     column_session: [Option<VfsPath>; 2],
+    /// The runs that fill the plugin columns, by folder.
+    column_jobs: HashMap<VfsPath, plugin_views::ColumnJob>,
+    next_column_job: u64,
     /// The plugin columns of the folder of each panel.
     pub column_cells: [ColumnCells; 2],
     /// The plugins the Plugins dialog lists.
@@ -972,6 +979,8 @@ impl App {
             file_clipboard: None,
             system_files_out: None,
             column_session: [None, None],
+            column_jobs: HashMap::new(),
+            next_column_job: 0,
             column_cells: [ColumnCells::default(), ColumnCells::default()],
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],

@@ -20,6 +20,7 @@
 
 pub mod about;
 mod app;
+pub mod columns;
 pub mod commands;
 pub mod connections;
 mod dialogs;

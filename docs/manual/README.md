@@ -1144,8 +1144,14 @@ See [scripting.md](../scripting.md).
   "width": 6}]` and `"previewers": [{"id": "csv", "title": "CSV table",
   "match": ["*.csv"]}]`. A column runs the script as the command
   `column:pages` with the matching files of the folder in
-  `pnxr.context.selection` (at most 300 at a time) and prints one line per
-  file, in that order: the text of the column. A previewer runs as
+  `pnxr.context.selection` (at most 50 at a time) and prints one line per
+  file, in that order: the text of the column. The whole folder is filled, batch by
+  batch: the rows around the cursor first, so the first screen shows values almost
+  at once; a cell shows `…` until its batch is done and `!` when the script failed
+  (the message is in the status line). The values are remembered for the session
+  (by plugin version, file, modification time and size): listing the folder again
+  or coming back to it asks the script for nothing, and a changed file is
+  computed again alone. Leaving the folder stops the work. A previewer runs as
   `preview:csv` with the file in `pnxr.context.selection` and prints Markdown,
   which F3 and the quick view show. Both run only for plugins you have
   already allowed (run one of their commands, or answer the question of
