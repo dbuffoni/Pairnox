@@ -398,6 +398,20 @@ refused next to the field, so nothing is ever replaced, and a name with `/` is
 refused too (use New folder for that). An empty text makes an empty file.
 **Ctrl+Z** takes the new file away again. The key can be changed like any other.
 
+### Open with the system application
+
+**Ctrl+Enter** (command *Open with system application*, also in F9) opens the file
+under the cursor, or every selected file, with the program the system has for it
+(`xdg-open` on Linux, `open` on macOS, the shell on Windows). **Enter** keeps opening
+the file in the viewer. A folder opens in the system's file manager. The program is
+started on its own, so Pairnox stays usable and the terminal screen is left alone.
+A file on a server or inside an archive is copied to a private temporary folder first
+(under its own name); the status line says *Opened a temporary copy; changes are not
+saved back*, and the copy is removed when Pairnox ends. More than 10 items, or a
+remote file over 256 MiB, ask first. Where the terminal cannot send Ctrl+Enter use F9,
+or bind another key with Ctrl+K. Problems (no opener installed) appear in the status
+line and the message log.
+
 ### Links
 
 **Shift+F7** makes a symbolic link (relative or absolute) or a hard link, in the
@@ -1302,6 +1316,7 @@ on the settings screen (Ctrl+,).
 | Files | |
 |---|---|
 | F3 | View file |
+| Ctrl+Enter | Open with the system application (Enter opens the viewer) |
 | F4 | Edit file |
 | F5 | Copy |
 | F6 | Move |

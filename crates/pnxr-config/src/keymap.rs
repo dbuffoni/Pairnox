@@ -122,6 +122,7 @@ actions! {
     Export        = "files.export",         Files, false, "Export listing…",          "Export", [];
     Link          = "files.link",           Files, false, "Create symlink or hard link…", "Link", ["Shift+F7"];
     BulkRename    = "files.bulk-rename",    Files, false, "Rename in the editor…",    "EdRename", [];
+    OpenSystem    = "files.open-system",    Files, false, "Open with system application", "OpenSys", ["Ctrl+Enter"];
     OpenTerminal  = "files.open-terminal",  Files, false, "Open terminal here",       "Terminal", [];
     BasketAdd     = "files.basket-add",     Files, false, "Add to basket",            "ToBasket", ["Ctrl+G"];
     // Select
@@ -299,6 +300,9 @@ impl Action {
             Action::Link => {
                 "Creates a symbolic or hard link to the item under the cursor in the other panel's folder."
             }
+            Action::OpenSystem => {
+                "Opens the file under the cursor, or every selected file, with the program the system has for it (Enter opens the file in the viewer). Folders open in the system's file manager. A file on a server or inside an archive is copied to a temporary folder first; changes are not saved back. More than 10 items ask first."
+            }
             Action::OpenTerminal => {
                 "Opens a terminal in the folder of the active panel (the command is set in Settings). In the terminal interface it quits and leaves the shell in the folder, once `pnxr shell-init` is set up; on a server it opens an SSH session in that folder."
             }
@@ -316,7 +320,7 @@ impl Action {
             Action::InvertSelect => "Selects what is not selected and unselects what is.",
             Action::SelectAll => "Selects every item of the active panel.",
             Action::Open => {
-                "Enters the folder or archive under the cursor, or opens the file with the system's program."
+                "Enters the folder or archive under the cursor, or opens the file in the viewer (Ctrl+Enter opens it with the system's program)."
             }
             Action::RetryElevated => {
                 "After an operation failed with permission denied: runs it again with administrator rights (the system asks for the password). Only copy, move and delete of local files, on Linux."

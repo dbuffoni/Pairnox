@@ -42,6 +42,7 @@ pub mod install;
 pub mod layout;
 pub mod manager;
 pub mod masks;
+pub mod opener;
 pub mod parity;
 pub mod ports;
 pub mod preview;

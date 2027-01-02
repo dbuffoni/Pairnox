@@ -51,6 +51,7 @@ mod logins;
 mod mask_form;
 mod message_log;
 mod new_file_form;
+mod open_system;
 mod option_forms;
 mod palette;
 mod plugin_dialogs;
@@ -611,6 +612,8 @@ pub struct App {
     plugin_jobs: HashMap<JobId, crate::dialogs::PluginReply>,
     plugin_asks: VecDeque<(serde_json::Value, crate::dialogs::PluginReply)>,
     external: Option<External>,
+    /// Temporary copies made to open remote files; removed at exit.
+    open_copies: open_system::OpenCopies,
     running: bool,
     /// `pnxr pick`: the application is a chooser (see [`PickMode`]).
     picker: Option<PickMode>,
@@ -942,6 +945,7 @@ impl App {
             ai_token: 0,
             pasting: false,
             target_override: None,
+            open_copies: open_system::OpenCopies::default(),
             compare_marks: false,
             held: (false, false, false),
             bar_row: 0,
@@ -1411,6 +1415,7 @@ impl App {
             Action::Link => self.ask_link(),
             Action::BulkRename => self.bulk_rename(),
             Action::OpenTerminal => self.open_terminal(),
+            Action::OpenSystem => self.open_system(),
             Action::BasketAdd => self.add_selection_to_basket(),
             Action::Basket => self.open_basket(),
             Action::CompareHash => self.compare_by_hash(),
@@ -1981,6 +1986,7 @@ impl App {
             ConfirmPurpose::ChecksumOverwrite(job) => self.write_checksum_files(*job, true),
             ConfirmPurpose::Forget(what) => self.forget(what),
             ConfirmPurpose::OpenStartupSettings => self.open_settings(),
+            ConfirmPurpose::OpenSystem(paths) => self.open_system_now(paths),
             ConfirmPurpose::PluginAsk(reply, _) => reply.send(serde_json::Value::Bool(true)),
             ConfirmPurpose::RunPlugin(choice) => self.run_plugin_choice(choice),
             ConfirmPurpose::UninstallPlugin(name) => self.uninstall_plugin(&name),

@@ -2,6 +2,11 @@
 
 ## 0.9.9
 
+- **Open with the system application (SC-445).** Ctrl+Enter opens the file under the cursor, or
+  every selected file, with the operating system's default program; Enter stays the viewer.
+  Folders open in the file manager; files on servers and in archives are opened from a temporary
+  copy; more than 10 items ask first. Also in the F9 list. The help text of *Open / enter* no
+  longer says it opens the file with the system's program.
 - **Plugin API: `read_bytes(path, offset, length)` (SC-425).** Reads only a range of a file (at
   most 16 MiB), so a plugin can read the header of a 4 GB video. One-argument calls are
   unchanged. Rhai, WASM and the Rust SDK (`fs::read_range`).

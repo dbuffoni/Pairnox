@@ -1386,6 +1386,97 @@ async fn shift_function_keys_do_what_the_alt_ones_do() {
     }
 }
 
+/// SC-445: Ctrl+Enter opens with the system application; Enter stays the viewer.
+#[tokio::test]
+async fn ctrl_enter_opens_with_the_system_application() {
+    use pnxr_frontend::ports::FakeHost;
+    use std::sync::Arc;
+    let fake = Arc::new(FakeHost::new());
+    let mut h = Harness::new().await;
+    h.app.set_host(fake.clone());
+
+    // The file under the cursor; Enter would have shown the viewer.
+    h.focus("a.txt");
+    h.key("Ctrl+Enter");
+    assert_eq!(*fake.opened.lock().unwrap(), vec![h.path("left/a.txt")]);
+    assert!(!matches!(h.app.overlay(), Some(Overlay::Viewer(_))));
+
+    // A folder goes to the file manager; `..` does nothing.
+    h.focus("docs");
+    h.key("Ctrl+Enter");
+    assert_eq!(fake.opened.lock().unwrap().last().unwrap(), &h.path("left/docs"));
+    let before = fake.opened.lock().unwrap().len();
+    h.focus("..");
+    h.key("Ctrl+Enter");
+    assert_eq!(fake.opened.lock().unwrap().len(), before);
+
+    // The selection: three items open three programs.
+    h.focus("docs");
+    for _ in 0..3 {
+        h.app.perform(Action::ToggleSelect);
+    }
+    h.key("Ctrl+Enter");
+    assert_eq!(fake.opened.lock().unwrap().len(), before + 3);
+
+    // A failure goes to the status line, not to a dialog.
+    *fake.open_error.lock().unwrap() = Some("xdg-open is not installed".into());
+    h.key("Ctrl+Enter");
+    assert!(h.status().contains("xdg-open is not installed"), "{}", h.status());
+    assert!(h.app.overlay().is_none());
+}
+
+#[tokio::test]
+async fn more_than_ten_items_ask_before_they_open() {
+    use pnxr_frontend::ports::FakeHost;
+    use std::sync::Arc;
+    let fake = Arc::new(FakeHost::new());
+    let mut h = Harness::new().await;
+    for n in 0..11 {
+        fs::write(h.path(&format!("left/many{n:02}.txt")), "x").unwrap();
+    }
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.app.set_host(fake.clone());
+    h.key("Ctrl+A");
+    h.key("Ctrl+Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Confirm(_))), "asks first");
+    assert!(fake.opened.lock().unwrap().is_empty());
+    h.key("Esc");
+    assert!(fake.opened.lock().unwrap().is_empty());
+    h.key("Ctrl+Enter");
+    h.key("y");
+    assert!(fake.opened.lock().unwrap().len() > 10);
+}
+
+#[tokio::test]
+async fn a_file_inside_an_archive_is_opened_from_a_temporary_copy() {
+    use pnxr_frontend::ports::FakeHost;
+    use std::sync::Arc;
+    let fake = Arc::new(FakeHost::new());
+    let mut h = Harness::new().await;
+    h.app.set_host(fake.clone());
+    h.focus("docs");
+    h.key("Shift+F5");
+    h.key("Enter");
+    h.settle().await;
+    h.key("Tab");
+    h.focus("docs.zip");
+    h.key("Enter");
+    h.settle().await;
+    h.focus("docs");
+    h.key("Enter");
+    h.settle().await;
+    h.focus("readme.md");
+    h.key("Ctrl+Enter");
+    h.settle_until(|_| !fake.opened.lock().unwrap().is_empty()).await;
+    h.settle().await;
+    let opened = fake.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].file_name().unwrap(), "readme.md", "the name keeps its extension");
+    assert_eq!(fs::read_to_string(&opened[0]).unwrap(), "# readme\n");
+    assert!(h.status().contains("temporary copy"), "{}", h.status());
+}
+
 #[tokio::test]
 async fn bookmark_with_one_target_opens_both_panels() {
     let mut h = Harness::new().await;
