@@ -4983,6 +4983,26 @@ async fn number_keys_act_as_function_keys_only_in_the_panels_and_when_on() {
     assert!(matches!(h.app.overlay(), Some(Overlay::Commands(_))), "1 was typed, not F1");
 }
 
+/// SC-420: a terminal without the keyboard protocol says so once.
+#[tokio::test]
+async fn a_terminal_without_the_keyboard_protocol_says_so_once() {
+    let mut h = Harness::new().await;
+    h.app.keys_hint(true);
+    assert!(h.app.overlay().is_none(), "with the protocol nothing is said");
+    h.app.keys_hint(false);
+    let screen = h.screen();
+    assert!(screen.contains("This terminal cannot send some Pairnox keys"), "{screen}");
+    assert!(screen.contains("Number keys as function keys"), "{screen}");
+    h.key("Esc");
+    assert!(h.app.overlay().is_none());
+    assert!(h.app.context().config.general.keys_hint_shown, "remembered");
+    h.app.keys_hint(false);
+    assert!(h.app.overlay().is_none(), "only once");
+    // The help window keeps the advice.
+    h.key("F1");
+    assert!(h.screen().contains("If a key does nothing"), "{}", h.screen());
+}
+
 /// SC-444: the quick view of a video shows its sheet, then the first picture
 /// drawn by ffmpeg; without ffmpeg it says why there is no picture.
 #[cfg(unix)]

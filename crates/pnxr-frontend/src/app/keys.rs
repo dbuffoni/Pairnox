@@ -536,8 +536,7 @@ impl App {
                     self.run_sync(*run);
                     return None;
                 }
-                if let Some(keep) = self.viewer_select_key(&mut viewer, &press, page) {
-                    let _ = keep;
+                if self.viewer_select_key(&mut viewer, &press, page).is_some() {
                     return Some(Overlay::Viewer(viewer));
                 }
                 if key == Some(Key::F(1)) {

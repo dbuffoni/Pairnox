@@ -56,6 +56,9 @@ pub struct GeneralSettings {
     /// Command that opens a terminal in a folder ("Open terminal here");
     /// `{dir}` is the folder. Empty: the terminal of the system.
     pub terminal: String,
+    /// The terminal interface has said, once, that the terminal cannot send
+    /// some keys (no kitty keyboard protocol).
+    pub keys_hint_shown: bool,
 }
 
 impl Default for GeneralSettings {
@@ -69,6 +72,7 @@ impl Default for GeneralSettings {
             gui_editor: String::new(),
             terminal_editor: String::new(),
             terminal: String::new(),
+            keys_hint_shown: false,
         }
     }
 }

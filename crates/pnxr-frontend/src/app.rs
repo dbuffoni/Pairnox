@@ -1039,6 +1039,26 @@ impl App {
         self.running
     }
 
+    /// The terminal has no keyboard protocol: says so once per installation
+    /// (SC-420), with what to do about it.
+    pub fn keys_hint(&mut self, protocol: bool) {
+        if protocol || self.picker.is_some() || self.context.config.general.keys_hint_shown {
+            return;
+        }
+        self.context.config.general.keys_hint_shown = true;
+        self.save_settings();
+        self.overlay = Some(Overlay::Message(MessageDialog::new(
+            "Some keys will not work here",
+            vec![
+                "This terminal cannot send some Pairnox keys (Ctrl+Shift+…, Ctrl+Tab).".into(),
+                String::new(),
+                "Press F9 for the command list, Ctrl+K to rebind, or turn on".into(),
+                "Settings > Number keys as function keys.".into(),
+                "F1 lists the keys; this message shows only once.".into(),
+            ],
+        )));
+    }
+
     /// Shows what is worth knowing about the places the panels started on
     /// (a bookmark that is no longer there).
     pub fn set_startup_notes(&mut self, notes: &[String]) {
@@ -2960,26 +2980,6 @@ fn forget_question(what: Forget, question: String) -> Overlay {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn home_is_written_as_a_tilde() {
-        let home = Path::new("/home/ada");
-        let sep = std::path::MAIN_SEPARATOR;
-        assert_eq!(
-            abbreviate_home(&home.join("Documents"), Some(home)),
-            format!("~{sep}Documents")
-        );
-        assert_eq!(abbreviate_home(home, Some(home)), "~");
-        assert_eq!(abbreviate_home(Path::new("/home/adam/x"), Some(home)), "/home/adam/x");
-        assert_eq!(abbreviate_home(Path::new("/etc"), Some(Path::new("/"))), "/etc", "not for /");
-        assert_eq!(abbreviate_home(Path::new("/etc"), None), "/etc");
-    }
-}
-
 /// The picture of a video: kept from before, or drawn by ffmpeg from the
 /// file (a copy of the bytes already read, for a file that is not on this
 /// disk).
@@ -3038,4 +3038,24 @@ async fn video_frame(
         None
     };
     Ok((picture, file))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn home_is_written_as_a_tilde() {
+        let home = Path::new("/home/ada");
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            abbreviate_home(&home.join("Documents"), Some(home)),
+            format!("~{sep}Documents")
+        );
+        assert_eq!(abbreviate_home(home, Some(home)), "~");
+        assert_eq!(abbreviate_home(Path::new("/home/adam/x"), Some(home)), "/home/adam/x");
+        assert_eq!(abbreviate_home(Path::new("/etc"), Some(Path::new("/"))), "/etc", "not for /");
+        assert_eq!(abbreviate_home(Path::new("/etc"), None), "/etc");
+    }
 }

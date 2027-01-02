@@ -194,7 +194,8 @@ with **Ctrl** or a combination with Shift likewise (Alt does not change the bar)
 window this follows the keyboard live (clicking a label with a modifier held
 runs that combination). In the terminal it works only where the terminal
 reports Ctrl, Alt and Shift on their own (terminals with the "kitty keyboard
-protocol" turned on by the program; Pairnox does not turn it on).
+protocol"; Pairnox asks the terminal for it when it starts, and the terminal
+says whether it has it).
 
 No built-in command uses Alt: desktops (GNOME keeps Alt+F1, Alt+F5, Alt+F7 and
 Alt+F8) and macOS terminals (Option types characters) take those keys for
@@ -211,6 +212,50 @@ only in the file panels: text fields (names, masks, the filter, the AI box,
 forms, the editors) and the search always get the digits you type. A number you
 bound to a command yourself keeps that command. The setting is off by default
 and is part of the exported settings.
+
+### If a key does nothing in the terminal
+
+A terminal that lacks the **kitty keyboard protocol** sends the same bytes for
+some keys: Ctrl+Shift+letter is Ctrl+letter, Ctrl+Tab is Tab, Ctrl+Enter is
+Enter, and Ctrl with a digit or a punctuation mark sends nothing at all. Pairnox
+asks the terminal for the protocol at start; when the terminal does not have it,
+Pairnox says so once (the first time only) and these keys do not work there:
+
+| Key | Command |
+|---|---|
+| `Ctrl+Shift+N` | New text file… |
+| `Ctrl+Shift+E` | Retry the failed operation as administrator |
+| `Ctrl+Enter` | Open with system application |
+| `Ctrl+Shift+D` | Bookmark this folder |
+| `Ctrl+Shift+B` | Bookmark this folder with the other panel's |
+| `Ctrl+Tab` | Next tab |
+| `Ctrl+Shift+Tab` | Previous tab |
+| `Ctrl+Shift+S` | Tabs or stacked panels |
+| `Ctrl+Shift+Up` | Open this folder in a new panel of the other side |
+| `Ctrl+Shift+Left` | Open folder in a new left panel |
+| `Ctrl+Shift+Right` | Open folder in a new right panel |
+| `Ctrl+Shift+F` | Flat (branch) view |
+| `Ctrl+1` | Sort by name |
+| `Ctrl+2` | Sort by extension |
+| `Ctrl+3` | Sort by date |
+| `Ctrl+Shift+G` | Git actions… |
+| `Ctrl+Shift+P` | Plugins and scripts… |
+| `Ctrl+,` | Settings… |
+
+The window (Qt) has no such limit. In the terminal you can:
+
+- press **F9** for the command list and run any command by name;
+- press **Ctrl+K** in the command list to give a command another key (a function
+  key, Shift+F or Ctrl+F key, or a Ctrl+letter);
+- turn on *Settings, Keyboard, Number keys as function keys* to get F1–F10 on 1–0.
+
+Terminals that have the protocol: kitty, WezTerm, Ghostty, foot, Alacritty
+(0.13 and later), iTerm2 (when "Report keys using CSI u" is on), Windows
+Terminal (1.25 and later), recent VS Code and Konsole. Those that do not:
+macOS Terminal.app, the GNOME Terminal and other VTE terminals, xterm, tmux and
+screen (they hide the protocol from programs inside), and most SSH clients
+unless the terminal on your side has it. Press **F1** in Pairnox for this list
+of keys too.
 
 ### The mouse
 

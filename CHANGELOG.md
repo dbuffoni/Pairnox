@@ -2,6 +2,11 @@
 
 ## 0.9.9
 
+- **Keys a terminal cannot send (SC-420).** When the terminal has no kitty keyboard protocol, the
+  terminal interface says so once per installation (what to do: F9, Ctrl+K, *Number keys as
+  function keys*); F1 has a new group "If a key does nothing"; the manual lists, in a table
+  checked by a test against the default keys, the keys that need the protocol and the terminals
+  that have it. The manual no longer says Pairnox does not turn the protocol on.
 - **Number keys as function keys (SC-406).** *Settings, Keyboard, Number keys as function keys*
   (off by default): in the file panels 1 to 9 act as F1 to F9 and 0 as F10, for keyboards and
   terminals that cannot send function keys. The bar shows the numbers. Text fields, the filter
