@@ -154,13 +154,20 @@ Item {
                         width: content.width
                         verticalAlignment: TextEdit.AlignVCenter
                         textFormat: tinted ? TextEdit.RichText : TextEdit.PlainText
+                        // select() can change the text of the item in some Qt
+                        // versions, which would come back here: not twice at once.
+                        property bool showing: false
                         function showSelection() {
+                            if (showing)
+                                return
+                            showing = true
                             if (picked === null) {
                                 deselect()
                             } else {
                                 select(viewer.utf16At(modelData, picked[0]),
                                        viewer.utf16At(modelData, picked[1]))
                             }
+                            showing = false
                         }
                         onPickedChanged: showSelection()
                         onTextChanged: showSelection()
