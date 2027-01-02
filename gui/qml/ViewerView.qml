@@ -23,6 +23,26 @@ Item {
                                       && ["image", "pdf", "model"].indexOf(view.mode) >= 0
     readonly property bool isDocument: view !== null && view.rich.length > 0
 
+    // The position in a JavaScript string (UTF-16 units) of character
+    // number `count` (Unicode code points), as the program counts them.
+    function utf16At(text, count) {
+        var at = 0, seen = 0
+        while (seen < count && at < text.length) {
+            at += text.codePointAt(at) > 0xffff ? 2 : 1
+            seen++
+        }
+        return at
+    }
+    // The other way round: the character number of a UTF-16 position.
+    function charAt(text, position) {
+        var at = 0, seen = 0
+        while (at < position && at < text.length) {
+            at += text.codePointAt(at) > 0xffff ? 2 : 1
+            seen++
+        }
+        return seen
+    }
+
     // Text for StyledText: special characters escaped, spaces kept.
     function escaped(text) {
         return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -98,30 +118,119 @@ Item {
                 return viewer.view.wrap || widest <= width ? 1 : Math.max(0.6, width / widest)
             }
             Column {
+                id: textColumn
                 visible: !viewer.isPicture && !viewer.isDocument
                 Repeater {
                     model: viewer.view && !viewer.isPicture && !viewer.isDocument
                            ? viewer.view.lines : []
-                    delegate: Text {
+                    // A TextEdit (not a Text) so that a range of the line can be
+                    // selected, wrapped or not, and the tool kit tells which
+                    // character is under the pointer.
+                    delegate: TextEdit {
+                        id: lineEdit
                         // Source and data files come with colours.
                         readonly property bool tinted:
                             viewer.view.tinted.length > index
+                        readonly property var picked:
+                            viewer.view.selection.length > index ? viewer.view.selection[index]
+                                                                  : null
+                        readOnly: true
+                        selectByMouse: false
+                        activeFocusOnPress: false
+                        focus: false
                         text: tinted ? viewer.styledLine(viewer.view.tinted[index].spans, 0)
                                      : modelData
                         font.family: viewer.textFont.family
                         font.preferShaping: false
                         font.pointSize: viewer.textFont.pointSize * content.shrink
                         color: palette.text
+                        selectionColor: palette.highlight
+                        selectedTextColor: palette.highlightedText
                         // F2: a long line goes on to the next row(s).
                         readonly property bool wraps: viewer.view.wrap && viewer.view.mode === "text"
-                        wrapMode: wraps ? Text.Wrap : Text.NoWrap
+                        wrapMode: wraps ? TextEdit.Wrap : TextEdit.NoWrap
                         height: wraps ? Math.max(viewer.lineHeight, implicitHeight)
                                       : viewer.lineHeight
                         width: content.width
-                        elide: wraps ? Text.ElideNone : Text.ElideRight
-                        verticalAlignment: Text.AlignVCenter
-                        textFormat: tinted ? Text.StyledText : Text.PlainText
+                        verticalAlignment: TextEdit.AlignVCenter
+                        textFormat: tinted ? TextEdit.RichText : TextEdit.PlainText
+                        function showSelection() {
+                            if (picked === null) {
+                                deselect()
+                            } else {
+                                select(viewer.utf16At(modelData, picked[0]),
+                                       viewer.utf16At(modelData, picked[1]))
+                            }
+                        }
+                        onPickedChanged: showSelection()
+                        onTextChanged: showSelection()
+                        Component.onCompleted: showSelection()
                     }
+                }
+            }
+
+            // Selecting text: a press, a drag, a double click (word), a third
+            // click (line). The program keeps the selection; this only says
+            // where the pointer is, in lines and characters.
+            MouseArea {
+                id: textMouse
+                anchors.fill: parent
+                visible: viewer.view !== null && viewer.view.selectable
+                enabled: visible
+                acceptedButtons: Qt.LeftButton
+                cursorShape: Qt.IBeamCursor
+                property int clicks: 0
+                property bool held: false
+                Timer { id: clickTimer; interval: 450 }
+                function lineCount() { return viewer.view ? viewer.view.lines.length : 0 }
+                // The visible line under y (-1 above the text, lineCount() below it).
+                function rowAt(y) {
+                    if (y < 0)
+                        return -1
+                    const item = textColumn.childAt(1, Math.min(y, textColumn.height - 1))
+                    if (y >= textColumn.height || !item)
+                        return lineCount()
+                    for (var i = 0; i < textColumn.children.length; i++)
+                        if (textColumn.children[i] === item)
+                            return i
+                    return lineCount()
+                }
+                function spot(mouse) {
+                    const row = rowAt(mouse.y)
+                    if (row < 0 || row >= lineCount())
+                        return { row: row, column: 1000000 }
+                    const item = textColumn.childAt(1, mouse.y)
+                    const position = item.positionAt(mouse.x - item.x, mouse.y - item.y)
+                    return { row: row, column: viewer.charAt(viewer.view.lines[row], position) }
+                }
+                onPressed: (mouse) => {
+                    clicks = clickTimer.running ? Math.min(clicks + 1, 3) : 1
+                    clickTimer.restart()
+                    const at = spot(mouse)
+                    held = true
+                    viewer.theme.app.viewer_press(viewer.compact,
+                        Math.max(0, Math.min(at.row, lineCount() - 1)),
+                        at.row >= lineCount() ? 1000000 : at.column, clicks)
+                }
+                onPositionChanged: (mouse) => {
+                    if (!held)
+                        return
+                    const at = spot(mouse)
+                    viewer.theme.app.viewer_drag(viewer.compact, at.row, at.column, lineCount())
+                }
+                onReleased: {
+                    held = false
+                    viewer.theme.app.viewer_release(viewer.compact)
+                }
+                // Held outside the text, the text goes on scrolling.
+                Timer {
+                    interval: 70
+                    repeat: true
+                    running: textMouse.held && (textMouse.mouseY < 0
+                                                 || textMouse.mouseY > textMouse.height)
+                    onTriggered: viewer.theme.app.viewer_drag(viewer.compact,
+                        textMouse.mouseY < 0 ? -1 : textMouse.lineCount(), 0,
+                        textMouse.lineCount())
                 }
             }
 

@@ -61,6 +61,7 @@ mod plugin_views;
 mod plugins;
 mod pointer;
 mod text_window;
+mod viewer_text;
 pub use pointer::{Hit, PaneArea, Target};
 mod properties;
 mod rename_form;

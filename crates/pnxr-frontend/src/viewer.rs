@@ -250,6 +250,8 @@ pub struct Viewer {
     pub generation: u64,
     /// A picture is being rendered.
     pub rendering: bool,
+    /// The selected text (see `viewer_select`).
+    pub selection: Option<crate::viewer_select::Selection>,
 }
 
 impl Viewer {
@@ -283,6 +285,7 @@ impl Viewer {
             picture_file: None,
             generation: 0,
             rendering: false,
+            selection: None,
         }
     }
 
@@ -559,6 +562,7 @@ impl Viewer {
         self.data = Some(data);
         self.truncated = truncated;
         self.scroll = 0;
+        self.selection = None;
     }
 
     /// Colours `lines` when the file's language is known (by its name, or a
@@ -612,6 +616,7 @@ impl Viewer {
         if self.data.is_none() || self.diff.is_some() {
             return;
         }
+        self.selection = None;
         if self.image.is_some() || self.rich.is_some() || self.pdf.is_some() || self.model.is_some()
         {
             self.hex = !self.hex;

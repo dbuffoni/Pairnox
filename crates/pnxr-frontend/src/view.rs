@@ -466,6 +466,10 @@ pub struct ViewerView {
     /// A picture smaller than the space is shown at its own size, not
     /// enlarged (the quick view, when the setting is on).
     pub actual_size: bool,
+    /// The text can be selected with the mouse (plain and coloured text).
+    pub selectable: bool,
+    /// Per visible line: the characters `[from, to)` that are selected.
+    pub selection: Vec<Option<[usize; 2]>>,
 }
 
 /// A piece of formatted text.
@@ -1018,6 +1022,8 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
                 rendering: false,
                 wrap: false,
                 actual_size: false,
+                selectable: false,
+                selection: Vec::new(),
             }
         }
     };
@@ -1228,6 +1234,8 @@ pub fn viewer_view(viewer: &Viewer, rows: usize) -> ViewerView {
         rendering: viewer.rendering,
         wrap: viewer.wrap,
         actual_size: false,
+        selectable: viewer.can_select(),
+        selection: viewer.visible_selection(rows),
     }
 }
 

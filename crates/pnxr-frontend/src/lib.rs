@@ -63,6 +63,7 @@ pub mod textwin;
 pub mod usage;
 pub mod view;
 pub mod viewer;
+pub mod viewer_select;
 
 pub use app::{
     App, AppEvent, ColumnCells, ColumnHead, External, Hit, PaneArea, PickMode, Status, Target,

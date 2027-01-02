@@ -111,7 +111,7 @@ pub const SCENARIOS: &[Scenario] = &[
         name: "viewer: opens the text",
         keys: "F3",
         overlay: Some("viewer"),
-        contains: &["first line", "second line"],
+        contains: &["first line", "second line", "Shift+arrows: select", "Ctrl+C: copy"],
         files: &[],
     },
     Scenario {

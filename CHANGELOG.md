@@ -7,6 +7,12 @@
   Folders open in the file manager; files on servers and in archives are opened from a temporary
   copy; more than 10 items ask first. Also in the F9 list. The help text of *Open / enter* no
   longer says it opens the file with the system's program.
+- **Text of the viewer can be selected and copied (SC-443).** Shift+arrows, Shift+PgUp/PgDn,
+  Shift+Home/End, Ctrl+Shift+Home/End and Ctrl+A select; the mouse (window and terminal) drags,
+  double-clicks a word and triple-clicks a line, also in the quick view; Ctrl+C copies exactly
+  the selected text (file line breaks and tabs) and says how many characters. The selection
+  survives scrolling and ends with Esc. Window and terminal work the same; hex, pictures, PDF
+  and formatted documents are not selectable.
 - **Plugin columns in the background (SC-427).** A column is computed in batches of 50 files,
   the rows around the cursor first, and the whole folder is filled (the 300-file cap is gone).
   Cells show `…` until their batch is done; each batch updates the panel at once. Values are

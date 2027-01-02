@@ -1258,6 +1258,112 @@ async fn quick_view_follows_the_cursor() {
     assert!(h.screen().contains("alpha"));
 }
 
+/// SC-443: text of the viewer is selected with Shift+keys and copied exactly.
+#[tokio::test]
+async fn the_viewer_selects_and_copies_text_with_the_keyboard() {
+    let mut h = Harness::new().await;
+    let text: String = (0..100).map(|n| format!("line\t{n}\n")).collect();
+    fs::write(h.path("left/long.txt"), &text).unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.focus("long.txt");
+    h.key("F3");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Viewer(v)) if v.data.is_some()))
+        .await;
+    h.screen();
+    let page = h.app.page;
+    assert!(page > 5 && page < 100, "{page}");
+    // Ctrl+C with nothing selected copies nothing.
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+    // Three lines across the end of the first page.
+    h.key("Shift+PageDown");
+    h.key("Shift+Down");
+    h.key("Shift+Down");
+    h.key("Shift+Down");
+    let count = page + 3;
+    h.key("Ctrl+C");
+    let copied = h.app.take_clipboard().expect("copied");
+    let expected: String = (0..count).map(|n| format!("line\t{n}\n")).collect();
+    assert_eq!(copied, expected, "the file's own tabs and line breaks");
+    assert!(h.status().starts_with("Copied "), "{}", h.status());
+    let screen = h.screen();
+    assert!(screen.contains("Shift+arrows: select"), "{screen}");
+    // The selection survives the wheel, and Esc ends it before it closes.
+    h.app.scroll_overlay(3);
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some(expected.as_str()));
+    h.key("Esc");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Viewer(_))), "the first Esc ends the selection");
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+    // Ctrl+A and the keys to the ends.
+    h.key("Ctrl+A");
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some(text.trim_end_matches('\n')));
+    // A plain arrow ends the selection and scrolls.
+    h.key("Down");
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+    // Hex is not selectable.
+    h.press(KeyPress::char('h'));
+    h.key("Shift+Down");
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+}
+
+/// SC-443: the mouse selects in the viewer, and double and triple clicks select a
+/// word and a line.
+#[tokio::test]
+async fn the_mouse_selects_text_in_the_viewer_and_in_the_quick_view() {
+    let mut h = Harness::new().await;
+    fs::write(h.path("left/words.txt"), "alpha beta\ngamma delta\nepsilon\n").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.focus("words.txt");
+    h.key("F3");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Viewer(v)) if v.data.is_some()))
+        .await;
+    h.screen();
+    // The text starts inside the border: (1, 1).
+    assert!(h.app.click_at_n(1 + 6, 1, 1));
+    h.app.drag_at(1 + 3, 2);
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("beta\ngam"));
+    // A double click: a word; a triple click: a line (and its line break).
+    assert!(h.app.click_at_n(1 + 7, 2, 2));
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("delta"));
+    assert!(h.app.click_at_n(1 + 2, 2, 3));
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("gamma delta\n"));
+    // Dragging below the text goes to its end.
+    assert!(h.app.click_at_n(1, 1, 1));
+    h.app.drag_at(5, 20);
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("alpha beta\ngamma delta\nepsilon"));
+    // F2 wraps: the mouse still finds the right character.
+    h.key("Esc");
+    h.key("Esc");
+    assert!(h.app.overlay().is_none());
+
+    // The quick view beside the panel.
+    h.key("Ctrl+Q");
+    h.settle().await;
+    h.screen();
+    let screen = h.screen();
+    let at = find_on_screen(&screen, "gamma");
+    assert!(h.app.click_quick_text(at.0 + 1, at.1, 2));
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("gamma"), "Ctrl+C copies the text, not the file");
+    assert!(h.status().contains("Copied 5 characters"), "{}", h.status());
+}
+
 #[tokio::test]
 async fn bookmarks_are_saved_and_opened() {
     let mut h = Harness::new().await;

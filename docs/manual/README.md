@@ -483,6 +483,22 @@ and the footer gives details (pages, picture size, zoom). **Esc** closes.
 **Text** is shown with tabs expanded; F2 wraps long lines. Files that are not
 text open as hex. Very large files are read only in part.
 
+**Selecting and copying text.** In the text of the viewer and of the quick view
+(plain and coloured text; not hex, pictures, PDF or formatted documents) the text
+can be selected. With the keyboard: **Shift+Up/Down/Left/Right** extend the
+selection by line or character (it starts at the top of what is on screen),
+**Shift+PgUp/PgDn** by a page, **Shift+Home/End** to the start or end of the line,
+**Ctrl+Shift+Home/End** to the start or end of the file, **Ctrl+A** selects all.
+With the mouse (the window; the terminal when mouse reporting is on): press and
+drag, **double click** for a word, **triple click** for a line; dragging above or
+below the text scrolls it. **Ctrl+C** copies exactly the selected text, with the
+file's own line breaks and tabs, to the system clipboard (the status line says
+*Copied N characters*; over 64 MiB it refuses); with nothing selected it does
+nothing. The selection stays while the text scrolls (wheel, scroll bar) and ends
+with **Esc**, a plain arrow or PgUp/PgDn, another file, or the hex dump. In the
+quick view the selection is made with the mouse and **Ctrl+C** copies it before it
+would copy the files.
+
 **Source and data files** are coloured: keywords, strings, numbers, comments
 and names (keys, types, tags, variables). Shell scripts, YAML, JSON, XML and
 HTML, SQL, TypeScript and JavaScript, Rust and Python are recognised by the

@@ -19,6 +19,18 @@ impl App {
             self.conflict_key(press);
             return;
         }
+        // Text selected in the quick view is what Ctrl+C takes first.
+        if self.overlay.is_none()
+            && press.chord.ctrl
+            && !press.chord.alt
+            && !press.chord.shift
+            && press.chord.key == Key::Char('c')
+            && matches!(&self.quick_view, Some(Some(v)) if v.has_selection())
+        {
+            self.status = None;
+            self.copy_quick_view_selection();
+            return;
+        }
         self.status = None;
         match self.overlay.take() {
             None if self.filter_bar_key(&press) => {}
@@ -505,6 +517,10 @@ impl App {
                 {
                     self.run_sync(*run);
                     return None;
+                }
+                if let Some(keep) = self.viewer_select_key(&mut viewer, &press, page) {
+                    let _ = keep;
+                    return Some(Overlay::Viewer(viewer));
                 }
                 if key == Some(Key::F(1)) {
                     let mut help = MessageDialog::help("Viewer", crate::help::viewer_lines());

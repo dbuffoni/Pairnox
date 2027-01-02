@@ -139,6 +139,18 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     for (side, area) in [(SideId::Left, left), (SideId::Right, right)] {
         if side != active && app.quick_view.is_some() {
             draw_quick_view(frame, app, area);
+            if let Some(Some(viewer)) = &app.quick_view
+                && viewer.can_select()
+            {
+                let inner = Block::bordered().inner(area);
+                app.hits.push(Hit::new(
+                    inner.x,
+                    inner.y,
+                    inner.width,
+                    inner.height,
+                    Target::ViewerText { quick: true },
+                ));
+            }
         } else if let Some(layout) = &stacks[side_index(side)] {
             let mut top = area.y;
             for (offset, height) in layout.heights.iter().enumerate() {
@@ -231,6 +243,16 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             Overlay::Viewer(viewer) => {
                 let page = draw_viewer(frame, viewer, frame.area());
                 app.page = page;
+                if viewer.can_select() {
+                    let inner = Block::bordered().inner(frame.area());
+                    app.hits.push(Hit::new(
+                        inner.x,
+                        inner.y,
+                        inner.width,
+                        inner.height,
+                        Target::ViewerText { quick: false },
+                    ));
+                }
             }
             Overlay::Jobs(view) => {
                 let hits = draw_jobs(frame, app, view.cursor);
@@ -1912,6 +1934,10 @@ fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect, actual: bool) {
         return;
     }
     let tinted = viewer.visible_tinted(page);
+    if viewer.can_select() {
+        draw_selectable_text(frame, viewer, &tinted, area);
+        return;
+    }
     let lines: Vec<Line> = if tinted.is_empty() {
         viewer.visible_rows(page).into_iter().map(Line::raw).collect()
     } else {
@@ -1922,6 +1948,73 @@ fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect, actual: bool) {
         paragraph = paragraph.wrap(Wrap { trim: false });
     }
     frame.render_widget(paragraph, area);
+}
+
+/// The characters of a line of text, each with its colour (the coloured
+/// spans of a source file, or plain).
+fn styled_chars(text: &str, tinted: Option<&pnxr_preview::rich::Line>) -> Vec<(char, Style)> {
+    match tinted {
+        Some(line) => line
+            .iter()
+            .flat_map(|span| {
+                let style = rich_style(&span.style);
+                span.text.chars().map(move |c| (c, style)).collect::<Vec<_>>()
+            })
+            .collect(),
+        None => text.chars().map(|c| (c, Style::new())).collect(),
+    }
+}
+
+/// Text or a source file with a selection: the rows from the scroll position,
+/// wrapped the way the mouse finds them (`Viewer::locate`), the selected
+/// characters reversed.
+fn draw_selectable_text(
+    frame: &mut Frame,
+    viewer: &Viewer,
+    tinted: &[pnxr_preview::rich::Line],
+    area: Rect,
+) {
+    let selected = viewer.visible_selection(area.height as usize);
+    let mut rows: Vec<Line> = Vec::new();
+    for (at, text) in viewer.lines.iter().skip(viewer.scroll).enumerate() {
+        if rows.len() >= area.height as usize {
+            break;
+        }
+        let chars = styled_chars(text, tinted.get(at));
+        let range = selected.get(at).copied().flatten();
+        let pieces = if viewer.wrap {
+            pnxr_frontend::viewer_select::wrap_pieces(text, area.width as usize)
+        } else {
+            vec![(0, chars.len())]
+        };
+        for (from, to) in pieces {
+            let spans: Vec<Span> = chars
+                .iter()
+                .enumerate()
+                .skip(from)
+                .take(to.saturating_sub(from))
+                .map(|(column, (c, style))| {
+                    let on = range.is_some_and(|[a, b]| column >= a && column < b);
+                    let style =
+                        if on { style.add_modifier(Modifier::REVERSED) } else { *style };
+                    Span::styled(c.to_string(), style)
+                })
+                .collect();
+            // A selected end of line (an empty line too) shows as one cell.
+            let mut spans = spans;
+            if let Some([_, b]) = range
+                && b > chars.len()
+                && to >= chars.len()
+            {
+                spans.push(Span::styled(" ", Style::new().add_modifier(Modifier::REVERSED)));
+            }
+            rows.push(Line::from(spans));
+            if rows.len() >= area.height as usize {
+                break;
+            }
+        }
+    }
+    frame.render_widget(Paragraph::new(rows), area);
 }
 
 /// A line of a formatted document in terminal colours.

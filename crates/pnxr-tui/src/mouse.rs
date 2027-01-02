@@ -22,6 +22,8 @@ pub struct Pointer {
     last_click: Option<(SideId, usize, Instant)>,
     /// The last click in a window: where and when.
     last_spot: Option<(u16, u16, Instant)>,
+    /// How many clicks in a row that spot has had (1, 2, 3).
+    clicks: u8,
 }
 
 /// Which panel and which row (counted from the first listed entry) is at
@@ -48,20 +50,30 @@ pub fn hit(screen: Rect, x: u16, y: u16) -> Option<(SideId, Option<usize>)> {
 }
 
 impl Pointer {
+    /// Which click in a row this press is: 1, 2 (a double click) or 3.
+    fn count_click(&mut self, event: &MouseEvent) -> u8 {
+        let now = Instant::now();
+        let again = matches!(
+            self.last_spot,
+            Some((x, y, at))
+                if x == event.column && y == event.row && now.duration_since(at) < DOUBLE_CLICK
+        );
+        self.clicks = if again { (self.clicks + 1).min(3) } else { 1 };
+        self.clicks
+    }
+
     /// A click or the wheel in the window on screen.
     fn in_window(&mut self, app: &mut App, event: MouseEvent) {
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let now = Instant::now();
-                let double = matches!(
-                    self.last_spot,
-                    Some((x, y, at))
-                        if x == event.column && y == event.row && now.duration_since(at) < DOUBLE_CLICK
-                );
-                if app.click_at(event.column, event.row, double) {
-                    self.last_spot = (!double).then_some((event.column, event.row, now));
+                let count = self.count_click(&event);
+                if app.click_at_n(event.column, event.row, count) {
+                    // A third click in text selects a line; after it the
+                    // count starts again.
+                    self.last_spot = (count < 3).then_some((event.column, event.row, Instant::now()));
                 } else {
                     self.last_spot = None;
+                    self.clicks = 0;
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) => app.drag_at(event.column, event.row),
@@ -80,6 +92,15 @@ impl Pointer {
             self.pressed = None;
             self.in_window(app, event);
             return;
+        }
+        // Text of the quick view: a press selects, a drag extends it.
+        if matches!(event.kind, MouseEventKind::Down(MouseButton::Left)) {
+            let count = self.count_click(&event);
+            if app.click_quick_text(event.column, event.row, count) {
+                self.last_spot = (count < 3).then_some((event.column, event.row, Instant::now()));
+                self.pressed = None;
+                return;
+            }
         }
         // A drag that began in the field of the quick filter bar goes on there.
         match event.kind {

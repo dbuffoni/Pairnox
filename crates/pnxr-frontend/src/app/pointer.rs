@@ -146,6 +146,14 @@ impl App {
         if !moves {
             return;
         }
+        // The wheel over text scrolls it and leaves the selection alone.
+        let page = self.page.max(1);
+        if let Some(Overlay::Viewer(viewer)) = &mut self.overlay
+            && viewer.can_select()
+        {
+            viewer.scroll_by(lines, page);
+            return;
+        }
         let key = if lines < 0 { Key::Up } else { Key::Down };
         for _ in 0..lines.unsigned_abs() {
             self.handle_key(KeyPress::key(key));
@@ -334,6 +342,11 @@ pub enum Target {
         /// Cells each item takes (at least 1).
         per: u16,
     },
+    /// The text of the viewer: a press selects, a drag extends the selection.
+    ViewerText {
+        /// The quick view beside the panel, not the window.
+        quick: bool,
+    },
     /// A button or row of the command list (`category`, `command`).
     Pick {
         /// Which kind.
@@ -425,6 +438,27 @@ impl App {
     /// field too: above or left of it counts as its start).
     pub fn drag_at(&mut self, x: u16, y: u16) {
         let Some(mut hit) = self.drag_from.clone() else { return };
+        if let Target::ViewerText { quick } = hit.target {
+            let page = usize::from(hit.height).max(1);
+            if let Some(viewer) = self.pointer_viewer(quick) {
+                if y < hit.y {
+                    viewer.scroll_by(-1, page);
+                    let top = viewer.scroll;
+                    viewer.select_to((top, 0));
+                } else if y >= hit.y.saturating_add(hit.height) {
+                    viewer.scroll_by(1, page);
+                    let bottom = viewer.scroll + page - 1;
+                    viewer.select_to((bottom, usize::MAX));
+                } else if let Some(spot) = viewer.locate(
+                    usize::from(hit.width),
+                    usize::from(x.saturating_sub(hit.x)),
+                    usize::from(y - hit.y),
+                ) {
+                    viewer.select_to(spot);
+                }
+            }
+            return;
+        }
         // The rows of a multi-line field are hit areas of their own: the one
         // nearest to the pointer (in the same field) is the line.
         if let Target::Text { id, .. } = &hit.target {
@@ -464,6 +498,9 @@ impl App {
 
     /// The button was let go: a drag in a field is over.
     pub fn drag_end(&mut self) {
+        if let Some(Target::ViewerText { quick }) = self.drag_from.as_ref().map(|h| h.target.clone()) {
+            self.viewer_release(quick);
+        }
         self.drag_from = None;
     }
 
@@ -493,13 +530,35 @@ impl App {
     /// A click at the cell `(x, y)` while a window is open; `double` when it
     /// is the second of a double click. Returns whether anything was there.
     pub fn click_at(&mut self, x: u16, y: u16, double: bool) -> bool {
+        self.click_at_n(x, y, if double { 2 } else { 1 })
+    }
+
+    /// A press at `(x, y)` on the text of the quick view (no window open).
+    /// Returns whether it was there.
+    pub fn click_quick_text(&mut self, x: u16, y: u16, count: u8) -> bool {
+        let there = self
+            .hits
+            .iter()
+            .any(|h| h.target == (Target::ViewerText { quick: true }) && h.contains(x, y));
+        there && self.click_at_n(x, y, count)
+    }
+
+    /// [`Self::click_at`] for the `count`th click in a row at the same place
+    /// (1, 2 or 3: text in the viewer selects a word on the second and a
+    /// line on the third).
+    pub fn click_at_n(&mut self, x: u16, y: u16, count: u8) -> bool {
+        let double = count >= 2;
         let Some(hit) = self.hits.iter().rev().find(|hit| hit.contains(x, y)).cloned() else {
             return false;
         };
         let (dx, dy) = (usize::from(x - hit.x), usize::from(y - hit.y));
         // A button held and moved goes on selecting in the field it began in.
         self.drag_from =
-            matches!(hit.target, Target::Text { .. } | Target::Input { .. }).then(|| hit.clone());
+            matches!(
+                hit.target,
+                Target::Text { .. } | Target::Input { .. } | Target::ViewerText { .. }
+            )
+                .then(|| hit.clone());
         match hit.target {
             Target::Text { id, skip, top } => {
                 if double {
@@ -525,6 +584,17 @@ impl App {
                 self.pick_list(what, first + dy / usize::from(per.max(1)), double);
             }
             Target::Pick { what, index } => self.pick(what, index),
+            Target::ViewerText { quick } => {
+                if let Some(viewer) = self.pointer_viewer(quick)
+                    && let Some(spot) = viewer.locate(usize::from(hit.width), dx, dy)
+                {
+                    match count {
+                        0 | 1 => viewer.select_from(spot),
+                        2 => viewer.select_word(spot),
+                        _ => viewer.select_line(spot.0),
+                    }
+                }
+            }
         }
         true
     }
