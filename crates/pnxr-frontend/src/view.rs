@@ -213,6 +213,18 @@ pub struct KeyLabel {
     pub number: u8,
     /// Short label (`Copy`), empty when unbound.
     pub label: String,
+    /// The key to press as the bar writes it: `F5`, or `5` when the number
+    /// keys work as function keys.
+    pub key: String,
+}
+
+/// How the bar writes function key `number`.
+pub fn key_bar_name(app: &App, number: u8) -> String {
+    if app.context().config.panels.number_keys_as_function_keys {
+        (number % 10).to_string()
+    } else {
+        format!("F{number}")
+    }
 }
 
 /// The open dialog or window.
@@ -682,7 +694,11 @@ impl Screen {
             },
         };
         let keys = (1..=10u8)
-            .map(|number| KeyLabel { number, label: key_bar_label(app, number) })
+            .map(|number| KeyLabel {
+                number,
+                label: key_bar_label(app, number),
+                key: key_bar_name(app, number),
+            })
             .collect();
         let overlay = overlay_view(app, viewer_rows);
         let conflict = app.pending_conflict().map(|c| ConflictView {

@@ -20,8 +20,8 @@ use pnxr_frontend::icons::icon_for;
 use pnxr_frontend::preview::Zoom;
 use pnxr_frontend::view::{
     column_headers, commands_view, describe, entry_details, git_mark, git_of, job_how, job_line,
-    job_route, jobs_progress, jobs_summary, key_bar_label, key_bar_narrow, panel_footer,
-    scroll_offset, size_text, tab_title,
+    job_route, jobs_progress, jobs_summary, key_bar_label, key_bar_name, key_bar_narrow,
+    panel_footer, scroll_offset, size_text, tab_title,
 };
 use pnxr_frontend::{
     Accent, App, ChooseDialog, ChoosePurpose, Hit, InputDialog, Overlay, PaneArea, Target,
@@ -719,7 +719,7 @@ fn draw_key_bar(frame: &mut Frame, app: &App, area: Rect) {
         let width = key_bar_width(area.width as usize);
         let label = if width < 6 { key_bar_narrow(app, n) } else { key_bar_label(app, n) };
         let label = fit(&label, width).trim_end().to_owned();
-        spans.push(Span::styled(format!("F{n}"), dim()));
+        spans.push(Span::styled(key_bar_name(app, n), dim()));
         // The terminal's own colours, swapped: always readable, on dark and
         // on light themes (black on bright cyan was harsh).
         spans.push(Span::styled(

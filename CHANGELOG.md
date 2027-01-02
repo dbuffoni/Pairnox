@@ -2,6 +2,10 @@
 
 ## 0.9.9
 
+- **Number keys as function keys (SC-406).** *Settings, Keyboard, Number keys as function keys*
+  (off by default): in the file panels 1 to 9 act as F1 to F9 and 0 as F10, for keyboards and
+  terminals that cannot send function keys. The bar shows the numbers. Text fields, the filter
+  and the search always get the digits; a digit bound to a command by the user keeps it.
 - **First picture of a video (SC-444).** The viewer and the quick view draw the first picture of
   a video with `ffmpeg` when it is installed (Settings, Preview, *ffmpeg program*; empty: found on
   `PATH`), above the information sheet, in the window and in the terminal. It runs in the

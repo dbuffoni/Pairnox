@@ -118,6 +118,8 @@ pub enum Field {
     HumanSizes,
     /// Left and Right move between folders.
     ArrowNavigation,
+    /// The number keys 1 to 9 and 0 act as F1 to F10.
+    NumberKeys,
     /// Git marks and branch.
     GitStatus,
     /// The `git` program.
@@ -234,7 +236,7 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 45] = [
+    pub const ALL: [Field; 46] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::ExternalEditor,
@@ -250,8 +252,9 @@ impl Field {
         Field::Sort,
         Field::Descending,
         Field::HumanSizes,
-        Field::ArrowNavigation,
         Field::Icons,
+        Field::ArrowNavigation,
+        Field::NumberKeys,
         Field::StartupLeft,
         Field::StartupRight,
         Field::StartupFallback,
@@ -289,7 +292,8 @@ impl Field {
             ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | Editor | GuiEditor
             | TerminalEditor | Terminal => "General",
             ShowHidden | HideDsStore | StackedPanels | MinRows | Sort | Descending | HumanSizes
-            | ArrowNavigation | Icons => "Panels",
+            | Icons => "Panels",
+            ArrowNavigation | NumberKeys => "Keyboard",
             StartupLeft | StartupRight | StartupFallback => "Startup",
             GitStatus | GitExecutable => "Git",
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
@@ -364,6 +368,10 @@ impl Field {
                 "Applies to the sort above. Default: no.",
             ),
             HumanSizes => ("Show sizes as 1.2 MiB instead of exact bytes.", "Default: yes."),
+            NumberKeys => (
+                "The number keys 1 to 9 and 0 work as F1 to F10 in the file panels.",
+                "For terminals and keyboards that cannot send function keys. Text fields and the search always get the numbers you type; a number key you bound to a command keeps that command. Default: off.",
+            ),
             ArrowNavigation => (
                 "Left goes up a folder and Right enters the folder under the cursor.",
                 "The \"Lynx-like\" movement of Double Commander. Default: no.",
@@ -500,6 +508,7 @@ impl Field {
             Descending => "Largest, latest or last first",
             HumanSizes => "Sizes as KiB, MiB, GiB",
             ArrowNavigation => "← goes up, → enters a folder",
+            NumberKeys => "Number keys as function keys",
             GitStatus => "Git marks and branch in repositories",
             GitExecutable => "Git program (empty: git)",
             Ffmpeg => "ffmpeg program (empty: ffmpeg)",
@@ -539,9 +548,8 @@ impl Field {
         match self {
             ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | ShowHidden
             | HideDsStore | StackedPanels | Descending | HumanSizes | ArrowNavigation
-            | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast | KeepStats => {
-                FieldKind::Toggle
-            }
+            | NumberKeys | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast
+            | KeepStats => FieldKind::Toggle,
             Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages | StartupLeft
             | StartupRight => FieldKind::Choice,
             Terminal | GitExecutable | Ffmpeg | StartupFallback => FieldKind::Text,
@@ -583,6 +591,7 @@ impl Field {
             Descending => on(p.descending),
             HumanSizes => on(p.human_sizes),
             ArrowNavigation => on(p.arrow_navigation),
+            NumberKeys => on(p.number_keys_as_function_keys),
             GitStatus => on(p.git_status),
             GitExecutable => config.git.executable.clone(),
             Ffmpeg => config.viewer.ffmpeg.clone(),
@@ -632,6 +641,7 @@ impl Field {
             Descending => p.descending ^= true,
             HumanSizes => p.human_sizes ^= true,
             ArrowNavigation => p.arrow_navigation ^= true,
+            NumberKeys => p.number_keys_as_function_keys ^= true,
             GitStatus => p.git_status ^= true,
             AutoParallelism => t.auto_parallelism ^= true,
             KeepStats => t.keep_stats ^= true,

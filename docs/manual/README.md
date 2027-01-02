@@ -202,6 +202,16 @@ themselves. The extra commands are on **Shift+F** and **Ctrl+F** keys or on
 **Ctrl** and a letter, and no two commands share a key. You can still bind
 Alt keys yourself (F9, then Ctrl+K).
 
+**Number keys as function keys.** For keyboards and terminals that cannot send
+F1–F10 (some laptops, remote sessions, terminal multiplexers), turn on
+*Settings, Keyboard, Number keys as function keys*: in the file panels **1** to
+**9** act as F1 to F9 and **0** as F10, and the bottom bar writes the numbers
+instead of `F1`…`F10`. Only the plain keys count (not with Shift or Ctrl), and
+only in the file panels: text fields (names, masks, the filter, the AI box,
+forms, the editors) and the search always get the digits you type. A number you
+bound to a command yourself keeps that command. The setting is off by default
+and is part of the exported settings.
+
 ### The mouse
 
 Everything works from the keyboard, and the mouse works too, in the window

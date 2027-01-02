@@ -456,7 +456,7 @@ ApplicationWindow {
                             columns: body.stacked ? 1 : 2
                             columnSpacing: 4
                             Label {
-                                text: "F" + modelData.number
+                                text: modelData.key
                                 font.bold: true
                                 font.pointSize: window.font.pointSize * body.keyScale
                             }

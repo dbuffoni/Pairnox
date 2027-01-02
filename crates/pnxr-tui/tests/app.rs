@@ -4950,6 +4950,39 @@ async fn an_archive_shows_its_files_not_its_bytes() {
     assert!(h.screen().contains("readme.md"), "{}", h.screen());
 }
 
+/// SC-406: number keys work as F1..F10 in the file panels only, and only
+/// when the setting is on.
+#[tokio::test]
+async fn number_keys_act_as_function_keys_only_in_the_panels_and_when_on() {
+    let mut h = Harness::new().await;
+    h.key("7");
+    assert!(h.app.overlay().is_none(), "off: a digit does nothing");
+    assert!(h.screen().contains("F7"), "{}", h.screen());
+
+    let mut h = Harness::with_settings(|c| c.panels.number_keys_as_function_keys = true).await;
+    let screen = h.screen();
+    let bar = screen.lines().last().unwrap().to_owned();
+    assert!(bar.contains('7') && !bar.contains("F7"), "the bar shows digits: {bar}");
+    h.key("7");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))), "7 is F7, new folder");
+    // In a text field the digit is a digit.
+    h.key("5");
+    h.key("0");
+    match h.app.overlay() {
+        Some(Overlay::Input(d)) => assert_eq!(d.field.text(), "50"),
+        _ => panic!("the dialog closed"),
+    }
+    h.key("Esc");
+    // Ctrl+digit is not mapped.
+    h.key("Ctrl+7");
+    assert!(h.app.overlay().is_none(), "{}", h.screen());
+    // F9: the command list; the filter of its list takes digits too.
+    h.key("9");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Commands(_))), "9 is F9");
+    h.key("1");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Commands(_))), "1 was typed, not F1");
+}
+
 /// SC-444: the quick view of a video shows its sheet, then the first picture
 /// drawn by ffmpeg; without ffmpeg it says why there is no picture.
 #[cfg(unix)]
