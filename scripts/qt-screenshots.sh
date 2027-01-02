@@ -101,6 +101,21 @@ for theme in dark light; do
   for size in 1280x800 700x440; do
     shot panels $theme $size "Down"
     shot quick-view $theme $size "Down Ctrl+Q"
+    # (first, before shots that move the panels or keep settings)
+    # 0.9.9: text selected in the viewer (SC-443), the video picture with and without ffmpeg
+    # (SC-444), the command that opens with the system application (SC-445), the number keys
+    # on the bar and in the settings (SC-406).
+    shot viewer-select $theme $size "Down Down Down Down F3 Shift+Down Shift+Down Shift+Right Shift+Right Shift+Right"
+    shot commands-open-system $theme $size "F9 o p e n Space w i t h"
+    shot settings-number-keys $theme $size "Ctrl+, n u m b e r"
+    cfgdir="$home/cfg-noffmpeg"
+    shot quick-view-video-no-ffmpeg $theme $size "Down Down Down Down Down Ctrl+Q"
+    cfgdir="$home/cfg-ffmpeg"
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
+      shot quick-view-video $theme $size "Down Down Down Down Down Ctrl+Q" ;; esac
+    cfgdir="$home/cfg-numbers"
+    shot number-keys-bar $theme $size "Down"
+    cfgdir="$home/cfg"
     shot commands $theme $size "F9"
     # 0.9.5: the file clipboard commands, and the status after Ctrl+C (no shot pastes: a
     # copy would change the folders the later shots use and block them).
@@ -141,20 +156,6 @@ for theme in dark light; do
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
-    # 0.9.9: text selected in the viewer (SC-443), the video picture with and without ffmpeg
-    # (SC-444), the command that opens with the system application (SC-445), the number keys
-    # on the bar and in the settings (SC-406).
-    shot viewer-select $theme $size "Down Down Down Down F3 Shift+Down Shift+Down Shift+Right Shift+Right Shift+Right"
-    shot commands-open-system $theme $size "F9 o p e n Space w i t h"
-    shot settings-number-keys $theme $size "Ctrl+, n u m b e r"
-    cfgdir="$home/cfg-noffmpeg"
-    shot quick-view-video-no-ffmpeg $theme $size "Down Down Down Down Down Ctrl+Q"
-    cfgdir="$home/cfg-ffmpeg"
-    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
-      shot quick-view-video $theme $size "Down Down Down Down Down Ctrl+Q" ;; esac
-    cfgdir="$home/cfg-numbers"
-    shot number-keys-bar $theme $size "Down"
-    cfgdir="$home/cfg"
     # 0.9.8: a picture only a Qt plugin reads, and the log of a failed connection test.
     shot viewer-tiff $theme $size "Down Down Down F3"
     shot connection-test-log $theme $size "Shift+F1 End Enter s f t p : / / m e @ n a s . i n v a l i d / x Ctrl+T"
