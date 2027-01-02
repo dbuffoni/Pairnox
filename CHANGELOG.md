@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.9
+
+- **Plugin API: `read_bytes(path, offset, length)` (SC-425).** Reads only a range of a file (at
+  most 16 MiB), so a plugin can read the header of a 4 GB video. One-argument calls are
+  unchanged. Rhai, WASM and the Rust SDK (`fs::read_range`).
+- **Plugin API: `hash(path, algorithm, offset, length)` (SC-426).** The app hashes a file
+  (blake3, xxh3, sha256), streamed with constant memory, local or remote, and stops when the
+  script is stopped.
+- **Release workflow (SC-442).** The macOS and Windows files of a release are named
+  `Pairnox-<version>-…` (they were `Pairnox-main-…`): `installers.yml` takes the version as an
+  input and the release workflow passes it.
+
 ## 0.9.8
 
 - **Safer SSH password helper.** `ssh` now runs the program itself to read the saved password:

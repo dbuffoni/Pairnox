@@ -14,6 +14,7 @@ pnxr-vfs.workspace = true
 pnxr-ops.workspace = true
 pnxr-transfer.workspace = true
 pnxr-archive.workspace = true
+pnxr-hash.workspace = true
 pnxr-config.workspace = true
 serde.workspace = true
 serde_json.workspace = true

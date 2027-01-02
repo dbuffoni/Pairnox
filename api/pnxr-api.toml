@@ -216,10 +216,27 @@ since = 1
 
 [[operation]]
 name = "readBytes"
-summary = "A whole file as bytes (WASM: base64 text)."
+summary = "A file as bytes (WASM: base64 text). With offset and length only that range (at most 16 MiB; past the end gives the bytes that exist), so a header can be read from a file of any size."
 access = "read"
-args = [{ name = "path", type = "string" }]
+args = [
+  { name = "path", type = "string" },
+  { name = "offset", type = "number", optional = true },
+  { name = "length", type = "number", optional = true },
+]
 returns = "bytes"
+since = 2
+
+[[operation]]
+name = "hash"
+summary = "The lowercase hex hash of a file, streamed (any size, local or remote). algorithm: blake3 (default), xxh3 or sha256. With offset and length only that range is hashed."
+access = "read"
+args = [
+  { name = "path", type = "string" },
+  { name = "algorithm", type = "string", optional = true },
+  { name = "offset", type = "number", optional = true },
+  { name = "length", type = "number", optional = true },
+]
+returns = "string"
 since = 2
 
 [[operation]]

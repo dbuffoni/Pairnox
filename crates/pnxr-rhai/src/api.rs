@@ -191,6 +191,19 @@ fn register_files(engine: &mut Engine, host: &Arc<Host>) {
     op!("exists", |h, path: &str| -> R<bool> { h.exists(path).map_err(error) });
     op!("read_text", |h, path: &str| -> R<String> { h.read_text(path).map_err(error) });
     op!("read_bytes", |h, path: &str| -> R<Blob> { h.read_bytes(path).map_err(error) });
+    op!("read_bytes", |h, path: &str, offset: i64| -> R<Blob> {
+        h.read_range(path, offset, None).map_err(error)
+    });
+    op!("read_bytes", |h, path: &str, offset: i64, length: i64| -> R<Blob> {
+        h.read_range(path, offset, Some(length)).map_err(error)
+    });
+    op!("hash", |h, path: &str| -> R<String> { h.hash(path, None, 0, None).map_err(error) });
+    op!("hash", |h, path: &str, algorithm: &str| -> R<String> {
+        h.hash(path, Some(algorithm), 0, None).map_err(error)
+    });
+    op!("hash", |h, path: &str, algorithm: &str, offset: i64, length: i64| -> R<String> {
+        h.hash(path, Some(algorithm), offset, Some(length)).map_err(error)
+    });
     op!("write_text", |h, path: &str, text: &str| -> R<()> {
         h.write_text(path, text).map_err(error)
     });

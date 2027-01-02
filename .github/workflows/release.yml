@@ -259,6 +259,8 @@ jobs:
     needs: [tagname]
     name: Installers
     uses: ./.github/workflows/installers.yml
+    with:
+      version: ${{ inputs.version }}
     secrets: inherit
 
   publish:

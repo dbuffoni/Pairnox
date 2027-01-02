@@ -58,8 +58,18 @@ let text = read_text(archive_path("backup.zip", "notes.txt"));
 the same `write` permission as `copy` (and `read` on the archive for the
 listing).
 
+`read_bytes(path, offset, length)` reads only a range (both optional; at most
+16 MiB; past the end gives the bytes that exist; negative values are
+`InvalidArgument`), so a header can be read from a file of any size.
+`hash(path, algorithm, offset, length)` answers the lowercase hex digest of a
+file, streamed with constant memory (local or remote); `algorithm` is `blake3`
+(default), `xxh3` or `sha256`, and a range can be hashed. It needs `read`, like
+`read_bytes`, and stops when the script is stopped. Both are additive: existing
+scripts and plugins run unchanged (API 2). In Rust plugins: `fs::read_range` and
+`fs::hash`.
+
 The operations (the names are the spec's in snake_case, `read_text` for
-`readText`): `print`, `list`, `stat`, `exists`, `read_text`, `read_bytes`,
+`readText`): `print`, `list`, `stat`, `exists`, `read_text`, `read_bytes`, `hash`,
 `write_text`, `write_bytes`, `mkdir`, `rename`, `remove`, `copy`, `move`,
 `delete` and `job` (jobs of the queue: they show in the jobs window and can be
 cancelled there; `job("pack", #{sources: [...], destination: "x.zip"})` also
