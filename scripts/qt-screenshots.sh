@@ -41,6 +41,30 @@ open(sys.argv[1], "wb").write(out)
 PY
 fi
 
+# 0.9.9: a long text to select in the viewer, a video file (not a real one) for the quick
+# view, and settings folders for it: without ffmpeg, with a stand-in ffmpeg that prints a
+# picture (not on Windows, which cannot run a shell script), and with the number keys on.
+# The names sort after the others, so the cursor positions of the shots above stay.
+for n in $(seq 1 60); do echo "line $n of the long text, with some words to select"; done > "$home/left/zz-long.txt"
+echo "not a video" > "$home/left/zz-clip.mpg"
+mkdir -p "$home/cfg-noffmpeg" "$home/cfg-ffmpeg" "$home/cfg-numbers"
+printf '[viewer]\nffmpeg = "%s/no-such-ffmpeg"\n' "$home" > "$home/cfg-noffmpeg/config.toml"
+printf '[panels]\nnumber_keys_as_function_keys = true\n' > "$home/cfg-numbers/config.toml"
+if command -v python3 >/dev/null 2>&1; then
+python3 - "$home/frame.png" <<'PY'
+import struct, sys, zlib
+w, h = 160, 90
+raw = b"".join(b"\0" + bytes(v for x in range(w) for v in (x * 255 // w, y * 255 // h, 160)) for y in range(h))
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) \
+      + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png)
+PY
+printf '#!/bin/sh\ncat "%s/frame.png"\n' "$home" > "$home/fake-ffmpeg"; chmod +x "$home/fake-ffmpeg"
+printf '[viewer]\nffmpeg = "%s/fake-ffmpeg"\n' "$home" > "$home/cfg-ffmpeg/config.toml"
+fi
+
 # A plugin that asks every kind of dialog.
 mkdir -p "$home/data/plugins/demo-dialogs" "$home/data/scripts"
 cp "$root/scripts/demo-plugin-dialogs.json" "$home/data/plugins/demo-dialogs/plugin.json"
@@ -117,6 +141,20 @@ for theme in dark light; do
     shot stacked $theme $size "F9 s t a c k e d Enter Ctrl+T Ctrl+T Ctrl+T"
     shot settings-find $theme $size "Ctrl+, f o n t"
     shot viewer $theme $size "Down Down F3"
+    # 0.9.9: text selected in the viewer (SC-443), the video picture with and without ffmpeg
+    # (SC-444), the command that opens with the system application (SC-445), the number keys
+    # on the bar and in the settings (SC-406).
+    shot viewer-select $theme $size "Down Down Down Down F3 Shift+Down Shift+Down Shift+Right Shift+Right Shift+Right"
+    shot commands-open-system $theme $size "F9 o p e n Space w i t h"
+    shot settings-number-keys $theme $size "Ctrl+, n u m b e r"
+    cfgdir="$home/cfg-noffmpeg"
+    shot quick-view-video-no-ffmpeg $theme $size "Down Down Down Down Down Ctrl+Q"
+    cfgdir="$home/cfg-ffmpeg"
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
+      shot quick-view-video $theme $size "Down Down Down Down Down Ctrl+Q" ;; esac
+    cfgdir="$home/cfg-numbers"
+    shot number-keys-bar $theme $size "Down"
+    cfgdir="$home/cfg"
     # 0.9.8: a picture only a Qt plugin reads, and the log of a failed connection test.
     shot viewer-tiff $theme $size "Down Down Down F3"
     shot connection-test-log $theme $size "Shift+F1 End Enter s f t p : / / m e @ n a s . i n v a l i d / x Ctrl+T"
