@@ -70,6 +70,22 @@ pub fn read_bytes(path: &str) -> Result<Vec<u8>> {
     base64_decode(text).ok_or_else(|| Error::failed(format!("{path}: the host sent bad data")))
 }
 
+/// At most `length` bytes of a file from `offset` (at most 16 MiB; past the
+/// end gives what exists). Works on files of any size.
+pub fn read_range(path: &str, offset: u64, length: u64) -> Result<Vec<u8>> {
+    let answer = call("pnxr-op/read_bytes", json!([path, offset, length]))?;
+    let text = answer.as_str().ok_or_else(|| Error::failed("read_bytes: no data"))?;
+    base64_decode(text).ok_or_else(|| Error::failed(format!("{path}: the host sent bad data")))
+}
+
+/// The lowercase hex hash of a file, streamed by the host (`algorithm`:
+/// `blake3` (default), `xxh3` or `sha256`). `range` is `(offset, length)`.
+pub fn hash(path: &str, algorithm: Option<&str>, range: Option<(u64, u64)>) -> Result<String> {
+    let (offset, length) = range.map_or((json!(null), json!(null)), |(o, l)| (json!(o), json!(l)));
+    let answer = call("pnxr-op/hash", json!([path, algorithm, offset, length]))?;
+    Ok(answer.as_str().unwrap_or_default().to_owned())
+}
+
 /// Writes (replaces) a file with text.
 pub fn write_text(path: &str, text: &str) -> Result<()> {
     call("pnxr-op/write_text", json!([path, text])).map(drop)

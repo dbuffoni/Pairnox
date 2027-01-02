@@ -51,6 +51,7 @@ mod logins;
 mod mask_form;
 mod message_log;
 mod new_file_form;
+mod open_system;
 mod option_forms;
 mod palette;
 mod plugin_dialogs;
@@ -60,6 +61,7 @@ mod plugin_views;
 mod plugins;
 mod pointer;
 mod text_window;
+mod viewer_text;
 pub use pointer::{Hit, PaneArea, Target};
 mod properties;
 mod rename_form;
@@ -105,6 +107,10 @@ pub enum AppEvent {
     NeedPassword(VfsPath),
     /// The plugin columns of a folder were computed.
     PluginCells(Box<ColumnCells>),
+    /// A batch of plugin column cells.
+    PluginCellsPart(Box<plugin_views::CellsPart>),
+    /// The run for the plugin columns of a folder ended.
+    PluginColumnsDone(VfsPath, u64),
     /// The text of a folder's `pnxr_folder.md` arrived.
     FolderText {
         /// The folder.
@@ -181,6 +187,15 @@ pub enum AppEvent {
         result: Result<crate::textwin::Fingerprint, text_window::SaveError>,
         /// A new file was made by this save.
         created: bool,
+    },
+    /// The first picture of a video was drawn (or could not be).
+    VideoFrame {
+        /// Which file.
+        path: VfsPath,
+        /// For the quick view (otherwise the full viewer).
+        quick: bool,
+        /// The picture, with its PNG file for windows, or why there is none.
+        result: Result<(Arc<image::RgbaImage>, Option<PathBuf>), crate::videoframe::Failure>,
     },
     /// A picture for the viewer or quick view was rendered.
     Rendered {
@@ -303,13 +318,14 @@ impl AppEvent {
                 | AppEvent::NeedPassword(_)
                 | AppEvent::Git { .. }
                 | AppEvent::FolderText { .. }
-                | AppEvent::PluginCells(_)
+                | AppEvent::PluginColumnsDone(..)
                 | AppEvent::Show(_)
                 | AppEvent::SearchDone(_)
                 | AppEvent::Loaded { .. }
                 | AppEvent::TextLoaded { .. }
                 | AppEvent::TextSaved { .. }
                 | AppEvent::Rendered { .. }
+                | AppEvent::VideoFrame { .. }
                 | AppEvent::ScriptDone { .. }
                 | AppEvent::PluginHandlerDone { .. }
                 | AppEvent::PluginStore { .. }
@@ -577,6 +593,11 @@ pub struct App {
     /// Per panel side: the folder where the plugin columns that are switched
     /// on by a command are showing.
     column_session: [Option<VfsPath>; 2],
+    /// The runs that fill the plugin columns, by folder.
+    column_jobs: HashMap<VfsPath, plugin_views::ColumnJob>,
+    next_column_job: u64,
+    /// Ends the `ffmpeg` run that draws the picture of the video shown.
+    video_frame_stop: Option<Arc<tokio::sync::Notify>>,
     /// The plugin columns of the folder of each panel.
     pub column_cells: [ColumnCells; 2],
     /// The plugins the Plugins dialog lists.
@@ -611,6 +632,8 @@ pub struct App {
     plugin_jobs: HashMap<JobId, crate::dialogs::PluginReply>,
     plugin_asks: VecDeque<(serde_json::Value, crate::dialogs::PluginReply)>,
     external: Option<External>,
+    /// Temporary copies made to open remote files; removed at exit.
+    open_copies: open_system::OpenCopies,
     running: bool,
     /// `pnxr pick`: the application is a chooser (see [`PickMode`]).
     picker: Option<PickMode>,
@@ -942,6 +965,7 @@ impl App {
             ai_token: 0,
             pasting: false,
             target_override: None,
+            open_copies: open_system::OpenCopies::default(),
             compare_marks: false,
             held: (false, false, false),
             bar_row: 0,
@@ -968,6 +992,9 @@ impl App {
             file_clipboard: None,
             system_files_out: None,
             column_session: [None, None],
+            column_jobs: HashMap::new(),
+            next_column_job: 0,
+            video_frame_stop: None,
             column_cells: [ColumnCells::default(), ColumnCells::default()],
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
@@ -1010,6 +1037,26 @@ impl App {
     /// `false` once the user asked to quit.
     pub fn is_running(&self) -> bool {
         self.running
+    }
+
+    /// The terminal has no keyboard protocol: says so once per installation
+    /// (SC-420), with what to do about it.
+    pub fn keys_hint(&mut self, protocol: bool) {
+        if protocol || self.picker.is_some() || self.context.config.general.keys_hint_shown {
+            return;
+        }
+        self.context.config.general.keys_hint_shown = true;
+        self.save_settings();
+        self.overlay = Some(Overlay::Message(MessageDialog::new(
+            "Some keys will not work here",
+            vec![
+                "This terminal cannot send some Pairnox keys (Ctrl+Shift+…, Ctrl+Tab).".into(),
+                String::new(),
+                "Press F9 for the command list, Ctrl+K to rebind, or turn on".into(),
+                "Settings > Number keys as function keys.".into(),
+                "F1 lists the keys; this message shows only once.".into(),
+            ],
+        )));
     }
 
     /// Shows what is worth knowing about the places the panels started on
@@ -1411,6 +1458,7 @@ impl App {
             Action::Link => self.ask_link(),
             Action::BulkRename => self.bulk_rename(),
             Action::OpenTerminal => self.open_terminal(),
+            Action::OpenSystem => self.open_system(),
             Action::BasketAdd => self.add_selection_to_basket(),
             Action::Basket => self.open_basket(),
             Action::CompareHash => self.compare_by_hash(),
@@ -1981,6 +2029,7 @@ impl App {
             ConfirmPurpose::ChecksumOverwrite(job) => self.write_checksum_files(*job, true),
             ConfirmPurpose::Forget(what) => self.forget(what),
             ConfirmPurpose::OpenStartupSettings => self.open_settings(),
+            ConfirmPurpose::OpenSystem(paths) => self.open_system_now(paths),
             ConfirmPurpose::PluginAsk(reply, _) => reply.send(serde_json::Value::Bool(true)),
             ConfirmPurpose::RunPlugin(choice) => self.run_plugin_choice(choice),
             ConfirmPurpose::UninstallPlugin(name) => self.uninstall_plugin(&name),
@@ -2142,6 +2191,9 @@ impl App {
     }
 
     fn load_file(&mut self, path: VfsPath, quick: bool) {
+        if let Some(stop) = self.video_frame_stop.take() {
+            stop.notify_one();
+        }
         let registry = self.context.registry.clone();
         let paths = self.context.paths.clone();
         let name = path.file_name().unwrap_or_default().to_owned();
@@ -2207,6 +2259,28 @@ impl App {
             }
         };
         viewer.filter(|v| &v.path == path)
+    }
+
+    /// Draws the first picture of the video `path` with ffmpeg, in the
+    /// background; the information sheet is already shown.
+    fn start_video_frame(&mut self, path: VfsPath, quick: bool) {
+        let Some(viewer) = self.viewer_for(&path, quick) else { return };
+        let (Some(data), Some(pnxr_preview::Kind::Video)) = (viewer.data.clone(), viewer.kind)
+        else {
+            return;
+        };
+        let name = path.file_name().unwrap_or_default().to_owned();
+        let duration = pnxr_preview::media::video_duration(&name, &data, !viewer.truncated);
+        let registry = self.context.registry.clone();
+        let program = self.context.config.viewer.ffmpeg_program().to_owned();
+        let png = self.graphical;
+        let stop = Arc::new(tokio::sync::Notify::new());
+        self.video_frame_stop = Some(stop.clone());
+        self.spawn_task(async move {
+            let result =
+                video_frame(&registry, &path, &name, data, duration, &program, png, &stop).await;
+            AppEvent::VideoFrame { path, quick, result }
+        });
     }
 
     /// Renders a picture for the viewer in the background (and its PNG for
@@ -2904,6 +2978,66 @@ fn forget_question(what: Forget, question: String) -> Overlay {
         lines: vec![question],
         purpose: ConfirmPurpose::Forget(what),
     })
+}
+
+/// The picture of a video: kept from before, or drawn by ffmpeg from the
+/// file (a copy of the bytes already read, for a file that is not on this
+/// disk).
+#[allow(clippy::too_many_arguments)]
+async fn video_frame(
+    registry: &pnxr_vfs::ProviderRegistry,
+    path: &VfsPath,
+    name: &str,
+    data: Arc<Vec<u8>>,
+    duration: Option<f64>,
+    program: &str,
+    png: bool,
+    stop: &tokio::sync::Notify,
+) -> Result<(Arc<image::RgbaImage>, Option<PathBuf>), crate::videoframe::Failure> {
+    use crate::videoframe::{self as vf, Failure};
+    // Files inside archives show the sheet only.
+    if pnxr_archive::archive_root(path).is_some() {
+        return Err(Failure::Stopped);
+    }
+    let entry = match registry.provider_for(path).await {
+        Ok(provider) => provider.stat(path).await.ok(),
+        Err(_) => None,
+    };
+    let key = vf::Key {
+        path: path.to_string(),
+        modified: entry
+            .as_ref()
+            .and_then(|e| e.modified)
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64),
+        size: entry.as_ref().map_or(data.len() as u64, |e| e.size),
+    };
+    let picture = match vf::cached(&key) {
+        Some(picture) => picture,
+        None => {
+            let temp;
+            let file = match path.to_local_path() {
+                Some(local) => local,
+                None => {
+                    temp = vf::TempVideo::new(name, &data).map_err(|_| Failure::Unreadable)?;
+                    temp.0.clone()
+                }
+            };
+            let picture = Arc::new(vf::first_frame(program, &file, duration, stop).await?);
+            vf::remember(key, picture.clone());
+            picture
+        }
+    };
+    let file = if png {
+        let picture = picture.clone();
+        tokio::task::spawn_blocking(move || crate::preview::write_png(&picture).ok())
+            .await
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    Ok((picture, file))
 }
 
 #[cfg(test)]

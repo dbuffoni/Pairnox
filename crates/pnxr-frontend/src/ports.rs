@@ -19,6 +19,9 @@ pub trait HostTools: Send + Sync {
         candidates: &[Vec<String>],
         dir: Option<&Path>,
     ) -> Result<Vec<String>, String>;
+    /// Opens a file or folder of this computer with the system's default
+    /// program, detached (not waited for, output discarded).
+    fn open_path(&self, path: &Path) -> Result<(), String>;
     /// The Git state of `dir`, or `None` outside a repository (or without Git).
     fn git_status(&self, program: &str, dir: &Path) -> Option<GitStatus>;
     /// The disks and partitions of this computer.
@@ -38,6 +41,10 @@ impl HostTools for SystemHost {
         crate::terminal::launch(candidates, dir)
     }
 
+    fn open_path(&self, path: &Path) -> Result<(), String> {
+        crate::opener::open(path)
+    }
+
     fn git_status(&self, program: &str, dir: &Path) -> Option<GitStatus> {
         crate::git::read_with(program, dir)
     }
@@ -53,6 +60,10 @@ impl HostTools for SystemHost {
 pub struct FakeHost {
     /// Each terminal launch asked for: the first candidate and the folder.
     pub launches: Mutex<Vec<(Vec<String>, Option<PathBuf>)>>,
+    /// Each path `open_path` was asked to open.
+    pub opened: Mutex<Vec<PathBuf>>,
+    /// When set, `open_path` fails with this message.
+    pub open_error: Mutex<Option<String>>,
     /// What `git_status` answers.
     pub git: Mutex<Option<GitStatus>>,
     /// What `disks` answers.
@@ -78,6 +89,14 @@ impl HostTools for FakeHost {
             .unwrap_or_else(|e| e.into_inner())
             .push((first.clone(), dir.map(Path::to_path_buf)));
         Ok(first)
+    }
+
+    fn open_path(&self, path: &Path) -> Result<(), String> {
+        if let Some(e) = self.open_error.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Err(e);
+        }
+        self.opened.lock().unwrap_or_else(|e| e.into_inner()).push(path.to_path_buf());
+        Ok(())
     }
 
     fn git_status(&self, _: &str, _: &Path) -> Option<GitStatus> {

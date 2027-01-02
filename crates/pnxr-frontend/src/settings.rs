@@ -118,10 +118,14 @@ pub enum Field {
     HumanSizes,
     /// Left and Right move between folders.
     ArrowNavigation,
+    /// The number keys 1 to 9 and 0 act as F1 to F10.
+    NumberKeys,
     /// Git marks and branch.
     GitStatus,
     /// The `git` program.
     GitExecutable,
+    /// The ffmpeg program that draws the first picture of a video.
+    Ffmpeg,
     /// Jobs running at once.
     ParallelJobs,
     /// Files copied at once within a job.
@@ -232,7 +236,7 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 44] = [
+    pub const ALL: [Field; 46] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::ExternalEditor,
@@ -248,8 +252,9 @@ impl Field {
         Field::Sort,
         Field::Descending,
         Field::HumanSizes,
-        Field::ArrowNavigation,
         Field::Icons,
+        Field::ArrowNavigation,
+        Field::NumberKeys,
         Field::StartupLeft,
         Field::StartupRight,
         Field::StartupFallback,
@@ -268,6 +273,7 @@ impl Field {
         Field::TabWidth,
         Field::HexAbove,
         Field::TerminalImages,
+        Field::Ffmpeg,
         Field::FontFamily,
         Field::FontSize,
         Field::FixedFontFamily,
@@ -286,12 +292,14 @@ impl Field {
             ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | Editor | GuiEditor
             | TerminalEditor | Terminal => "General",
             ShowHidden | HideDsStore | StackedPanels | MinRows | Sort | Descending | HumanSizes
-            | ArrowNavigation | Icons => "Panels",
+            | Icons => "Panels",
+            ArrowNavigation | NumberKeys => "Keyboard",
             StartupLeft | StartupRight | StartupFallback => "Startup",
             GitStatus | GitExecutable => "Git",
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
             | VerifyRemoteFast | Conflict | BandwidthLimit | Retries | TrashInstant => "Transfers",
             Wrap | QuickActualSize | TabWidth | HexAbove | TerminalImages => "Viewer",
+            Ffmpeg => "Preview",
             FontFamily | FontSize | FixedFontFamily | DialogFontFamily | DialogFontSize
             | QuickViewFontFamily | QuickViewFontSize => "Window fonts (not the terminal)",
         }
@@ -360,6 +368,10 @@ impl Field {
                 "Applies to the sort above. Default: no.",
             ),
             HumanSizes => ("Show sizes as 1.2 MiB instead of exact bytes.", "Default: yes."),
+            NumberKeys => (
+                "The number keys 1 to 9 and 0 work as F1 to F10 in the file panels.",
+                "For terminals and keyboards that cannot send function keys. Text fields and the search always get the numbers you type; a number key you bound to a command keeps that command. Default: off.",
+            ),
             ArrowNavigation => (
                 "Left goes up a folder and Right enters the folder under the cursor.",
                 "The \"Lynx-like\" movement of Double Commander. Default: no.",
@@ -465,6 +477,10 @@ impl Field {
                 "Mark changed files and show the branch inside Git repositories.",
                 "M changed, ? not tracked, ! ignored; the branch and how far it is from the upstream are in the panel title. Default: yes.",
             ),
+            Ffmpeg => (
+                "The ffmpeg program that draws the first picture of a video.",
+                "A name on PATH or a full path. Empty: ffmpeg. Without it the quick view and the viewer show the information sheet only.",
+            ),
             GitExecutable => (
                 "The git program to run.",
                 "A name on PATH or a full path. Empty: git. Git actions are disabled with a message when it is not found.",
@@ -492,8 +508,10 @@ impl Field {
             Descending => "Largest, latest or last first",
             HumanSizes => "Sizes as KiB, MiB, GiB",
             ArrowNavigation => "← goes up, → enters a folder",
+            NumberKeys => "Number keys as function keys",
             GitStatus => "Git marks and branch in repositories",
             GitExecutable => "Git program (empty: git)",
+            Ffmpeg => "ffmpeg program (empty: ffmpeg)",
             Icons => "Icons for the kinds of files",
             StartupLeft => "Left panel at startup",
             StartupRight => "Right panel at startup",
@@ -530,12 +548,11 @@ impl Field {
         match self {
             ConfirmDelete | UseTrash | ExternalEditor | ScriptCompletion | ShowHidden
             | HideDsStore | StackedPanels | Descending | HumanSizes | ArrowNavigation
-            | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast | KeepStats => {
-                FieldKind::Toggle
-            }
+            | NumberKeys | GitStatus | Icons | Wrap | QuickActualSize | VerifyRemoteFast
+            | KeepStats => FieldKind::Toggle,
             Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages | StartupLeft
             | StartupRight => FieldKind::Choice,
-            Terminal | GitExecutable | StartupFallback => FieldKind::Text,
+            Terminal | GitExecutable | Ffmpeg | StartupFallback => FieldKind::Text,
             Editor | GuiEditor | TerminalEditor => FieldKind::Editor,
             FontFamily | FixedFontFamily | DialogFontFamily | QuickViewFontFamily => {
                 FieldKind::Font
@@ -574,8 +591,10 @@ impl Field {
             Descending => on(p.descending),
             HumanSizes => on(p.human_sizes),
             ArrowNavigation => on(p.arrow_navigation),
+            NumberKeys => on(p.number_keys_as_function_keys),
             GitStatus => on(p.git_status),
             GitExecutable => config.git.executable.clone(),
+            Ffmpeg => config.viewer.ffmpeg.clone(),
             Icons => on(p.icons),
             StartupLeft => startup_name(config, &config.startup.left),
             StartupRight => startup_name(config, &config.startup.right),
@@ -622,6 +641,7 @@ impl Field {
             Descending => p.descending ^= true,
             HumanSizes => p.human_sizes ^= true,
             ArrowNavigation => p.arrow_navigation ^= true,
+            NumberKeys => p.number_keys_as_function_keys ^= true,
             GitStatus => p.git_status ^= true,
             AutoParallelism => t.auto_parallelism ^= true,
             KeepStats => t.keep_stats ^= true,
@@ -645,8 +665,9 @@ impl Field {
             Verify => t.verify = cycle(&VERIFY, t.verify, delta),
             Conflict => t.conflict = cycle(&CONFLICTS, t.conflict, delta),
             TerminalImages => v.terminal_images = cycle(&IMAGES, v.terminal_images, delta),
-            Editor | GuiEditor | TerminalEditor | Terminal | GitExecutable | FontFamily
-            | FixedFontFamily | DialogFontFamily | QuickViewFontFamily | StartupFallback => {}
+            Editor | GuiEditor | TerminalEditor | Terminal | GitExecutable | Ffmpeg
+            | FontFamily | FixedFontFamily | DialogFontFamily | QuickViewFontFamily
+            | StartupFallback => {}
             _ => {
                 let current: u64 = self.value(config).parse().unwrap_or(0);
                 let next = current.saturating_add_signed(delta);
@@ -686,6 +707,7 @@ impl Field {
             Field::TerminalEditor => config.general.terminal_editor = text.to_owned(),
             Field::Terminal => config.general.terminal = text.to_owned(),
             Field::GitExecutable => config.git.executable = text.to_owned(),
+            Field::Ffmpeg => config.viewer.ffmpeg = text.to_owned(),
             Field::StartupFallback => config.startup.fallback = text.to_owned(),
             Field::FontFamily => config.appearance.font_family = text.to_owned(),
             Field::FixedFontFamily => config.appearance.fixed_font_family = text.to_owned(),

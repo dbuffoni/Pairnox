@@ -99,6 +99,9 @@ mod tests {
         assert_eq!(Kind::of("book.FB2"), Some(Kind::Ebook(ebook::Format::Fb2)));
         assert_eq!(Kind::of("song.mp3"), Some(Kind::Audio));
         assert_eq!(Kind::of("film.mkv"), Some(Kind::Video));
+        for name in ["a.mpg", "a.MPEG", "a.wmv", "a.asf", "a.flv", "a.ts", "a.m2ts", "a.ogv"] {
+            assert_eq!(Kind::of(name), Some(Kind::Video), "{name}");
+        }
         assert_eq!(Kind::of("notes.txt"), None);
         assert_eq!(Kind::of("Makefile"), None);
     }

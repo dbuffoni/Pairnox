@@ -213,6 +213,18 @@ pub struct KeyLabel {
     pub number: u8,
     /// Short label (`Copy`), empty when unbound.
     pub label: String,
+    /// The key to press as the bar writes it: `F5`, or `5` when the number
+    /// keys work as function keys.
+    pub key: String,
+}
+
+/// How the bar writes function key `number`.
+pub fn key_bar_name(app: &App, number: u8) -> String {
+    if app.context().config.panels.number_keys_as_function_keys {
+        (number % 10).to_string()
+    } else {
+        format!("F{number}")
+    }
 }
 
 /// The open dialog or window.
@@ -466,6 +478,15 @@ pub struct ViewerView {
     /// A picture smaller than the space is shown at its own size, not
     /// enlarged (the quick view, when the setting is on).
     pub actual_size: bool,
+    /// The text can be selected with the mouse (plain and coloured text).
+    pub selectable: bool,
+    /// Per visible line: the characters `[from, to)` that are selected.
+    pub selection: Vec<Option<[usize; 2]>>,
+    /// The first picture of a video, as a `file://` URL (a window shows it
+    /// above the information sheet).
+    pub frame_url: Option<String>,
+    /// Why a video has no picture: one dim line under the sheet.
+    pub frame_note: String,
 }
 
 /// A piece of formatted text.
@@ -673,7 +694,11 @@ impl Screen {
             },
         };
         let keys = (1..=10u8)
-            .map(|number| KeyLabel { number, label: key_bar_label(app, number) })
+            .map(|number| KeyLabel {
+                number,
+                label: key_bar_label(app, number),
+                key: key_bar_name(app, number),
+            })
             .collect();
         let overlay = overlay_view(app, viewer_rows);
         let conflict = app.pending_conflict().map(|c| ConflictView {
@@ -1018,6 +1043,10 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
                 rendering: false,
                 wrap: false,
                 actual_size: false,
+                selectable: false,
+                selection: Vec::new(),
+                frame_url: None,
+                frame_note: String::new(),
             }
         }
     };
@@ -1228,6 +1257,10 @@ pub fn viewer_view(viewer: &Viewer, rows: usize) -> ViewerView {
         rendering: viewer.rendering,
         wrap: viewer.wrap,
         actual_size: false,
+        selectable: viewer.can_select(),
+        selection: viewer.visible_selection(rows),
+        frame_url: viewer.frame_file.as_deref().map(file_url),
+        frame_note: viewer.frame_note.clone().unwrap_or_default(),
     }
 }
 

@@ -4094,6 +4094,7 @@ dependencies = [
  "pnxr-api",
  "pnxr-archive",
  "pnxr-config",
+ "pnxr-hash",
  "pnxr-ops",
  "pnxr-providers",
  "pnxr-transfer",

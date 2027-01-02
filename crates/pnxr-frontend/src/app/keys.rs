@@ -10,8 +10,25 @@ impl App {
 
     /// Handles one key press.
     pub fn handle_key(&mut self, press: KeyPress) {
+        self.handle_key_inner(press);
+        self.sync_column_focus();
+    }
+
+    fn handle_key_inner(&mut self, press: KeyPress) {
         if !self.conflicts.is_empty() && !self.conflict_help {
             self.conflict_key(press);
+            return;
+        }
+        // Text selected in the quick view is what Ctrl+C takes first.
+        if self.overlay.is_none()
+            && press.chord.ctrl
+            && !press.chord.alt
+            && !press.chord.shift
+            && press.chord.key == Key::Char('c')
+            && matches!(&self.quick_view, Some(Some(v)) if v.has_selection())
+        {
+            self.status = None;
+            self.copy_quick_view_selection();
             return;
         }
         self.status = None;
@@ -156,6 +173,7 @@ impl App {
     }
 
     pub(super) fn normal_key(&mut self, press: KeyPress) {
+        let press = self.number_as_function_key(press);
         if self.quick_view_key(&press) {
             return;
         }
@@ -231,6 +249,23 @@ impl App {
         {
             self.set_error(format!("{id}: no such plugin command or script"));
         }
+    }
+
+    /// SC-406: with the setting on, a number key in the file panels is the
+    /// function key of the same place on the bar (1 is F1, 0 is F10), unless
+    /// the user bound that number to something. Only the panels call this:
+    /// every window with a text field gets its keys as typed.
+    pub(super) fn number_as_function_key(&self, press: KeyPress) -> KeyPress {
+        if !self.context.config.panels.number_keys_as_function_keys {
+            return press;
+        }
+        let Some(Key::Char(c @ '0'..='9')) = press.plain() else { return press };
+        let keymap = &self.context.keymap;
+        if keymap.action_for(&press.chord).is_some() || keymap.extra_for(&press.chord).is_some() {
+            return press;
+        }
+        let number = if c == '0' { 10 } else { c as u8 - b'0' };
+        KeyPress::key(Key::F(number))
     }
 
     pub(super) fn conflict_key(&mut self, press: KeyPress) {
@@ -500,6 +535,9 @@ impl App {
                 {
                     self.run_sync(*run);
                     return None;
+                }
+                if self.viewer_select_key(&mut viewer, &press, page).is_some() {
+                    return Some(Overlay::Viewer(viewer));
                 }
                 if key == Some(Key::F(1)) {
                     let mut help = MessageDialog::help("Viewer", crate::help::viewer_lines());

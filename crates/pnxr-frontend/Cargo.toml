@@ -32,7 +32,7 @@ serde_json.workspace = true
 image.workspace = true
 pnxr-picture.workspace = true
 directories.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "io-util"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "io-util", "process"] }
 tokio-util.workspace = true
 pnxr-script = { workspace = true, optional = true }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"], optional = true }

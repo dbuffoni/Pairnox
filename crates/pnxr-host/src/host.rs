@@ -22,6 +22,19 @@ use crate::ui::{Ui, UiRequest};
 
 /// Largest file `read_text` reads: scripts that need more should copy.
 pub const READ_TEXT_LIMIT: u64 = 256 * 1024 * 1024;
+/// The most a `read_bytes` range may return.
+pub const READ_RANGE_LIMIT: u64 = 16 * 1024 * 1024;
+/// The chunk `hash` reads at a time (the stop flag is checked between chunks).
+const HASH_CHUNK: usize = 1024 * 1024;
+
+/// Checks a script's `offset` and `length` (negative values are errors).
+fn range_of(offset: i64, length: Option<i64>) -> Result<(u64, Option<u64>), HostError> {
+    let bad =
+        |what: &str| HostError::new("InvalidArgument", format!("{what} must not be negative"));
+    let offset = u64::try_from(offset).map_err(|_| bad("offset"))?;
+    let length = length.map(|n| u64::try_from(n).map_err(|_| bad("length"))).transpose()?;
+    Ok((offset, length))
+}
 
 /// Largest output kept from a program; the rest is dropped.
 const RUN_OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
@@ -692,6 +705,98 @@ impl Host {
     pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, HostError> {
         self.read_limited(path, READ_TEXT_LIMIT)?.ok_or_else(|| {
             HostError::new("Failed", format!("{path}: too large for read_bytes; use copy"))
+        })
+    }
+
+    /// `read_bytes` with a range: at most `length` bytes from `offset`
+    /// (`None` = up to the end). Reading past the end gives the bytes that
+    /// exist. A range is at most [`READ_RANGE_LIMIT`] bytes.
+    pub fn read_range(
+        &self,
+        path: &str,
+        offset: i64,
+        length: Option<i64>,
+    ) -> Result<Vec<u8>, HostError> {
+        let (offset, length) = range_of(offset, length)?;
+        if length.is_some_and(|n| n > READ_RANGE_LIMIT) {
+            return Err(HostError::new(
+                "InvalidArgument",
+                format!("{path}: a range is at most {} MiB", READ_RANGE_LIMIT >> 20),
+            ));
+        }
+        let wanted = length.unwrap_or(READ_RANGE_LIMIT);
+        let (registry, path) = self.locate(path, Access::Read)?;
+        let data = block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let reader = provider.read(&path, offset).await.map_err(vfs_error)?;
+            let mut data = Vec::new();
+            // One byte more than asked tells a range without `length` that
+            // runs past the cap.
+            reader
+                .take(wanted + 1)
+                .read_to_end(&mut data)
+                .await
+                .map_err(|e| vfs_error(VfsError::from_io(&path, e)))?;
+            Ok(data)
+        })?;
+        if data.len() as u64 > wanted {
+            if length.is_some() {
+                let mut data = data;
+                data.truncate(wanted as usize);
+                return Ok(data);
+            }
+            return Err(HostError::new(
+                "InvalidArgument",
+                format!(
+                    "the rest of the file is over {} MiB: pass a length",
+                    READ_RANGE_LIMIT >> 20
+                ),
+            ));
+        }
+        Ok(data)
+    }
+
+    /// `hash`: the lowercase hex digest of a file (or of a range of it),
+    /// streamed in chunks so the memory stays constant, local or remote.
+    /// The stop flag is checked between chunks.
+    pub fn hash(
+        &self,
+        path: &str,
+        algorithm: Option<&str>,
+        offset: i64,
+        length: Option<i64>,
+    ) -> Result<String, HostError> {
+        let name = algorithm.unwrap_or("blake3");
+        let algorithm = pnxr_hash::parse_algorithm(name).ok_or_else(|| {
+            HostError::new(
+                "InvalidArgument",
+                format!("unknown hash algorithm {name:?}: use blake3, xxh3 or sha256"),
+            )
+        })?;
+        let (offset, length) = range_of(offset, length)?;
+        let (registry, path) = self.locate(path, Access::Read)?;
+        self.check_stop()?;
+        let stop = self.stop.clone();
+        block(async move {
+            let provider = provider_of(&registry, &path).await?;
+            let reader = provider.read(&path, offset).await.map_err(vfs_error)?;
+            let mut reader = reader.take(length.unwrap_or(u64::MAX));
+            let mut hasher = pnxr_hash::Hasher::new(algorithm);
+            let mut buf = vec![0u8; HASH_CHUNK];
+            loop {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(HostError::new("Cancelled", "the script was stopped"));
+                }
+                let n = reader
+                    .read(&mut buf)
+                    .await
+                    .map_err(|e| vfs_error(VfsError::from_io(&path, e)))?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+            }
+            Ok(hasher.finish_hex())
         })
     }
 

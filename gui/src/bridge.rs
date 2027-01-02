@@ -296,6 +296,42 @@ impl qobject::Commander {
         self.refresh();
     }
 
+    pub(crate) fn viewer_press(
+        mut self: Pin<&mut Self>,
+        quick: bool,
+        row: i32,
+        column: i32,
+        count: i32,
+    ) {
+        self.as_mut().rust_mut().with_app(|app| {
+            app.viewer_press(
+                quick,
+                row.max(0) as usize,
+                column.max(0) as usize,
+                count.clamp(1, 3) as u8,
+            )
+        });
+        self.refresh();
+    }
+
+    pub(crate) fn viewer_drag(
+        mut self: Pin<&mut Self>,
+        quick: bool,
+        row: i32,
+        column: i32,
+        visible: i32,
+    ) {
+        self.as_mut().rust_mut().with_app(|app| {
+            app.viewer_drag(quick, i64::from(row), column.max(0) as usize, visible.max(1) as usize)
+        });
+        self.refresh();
+    }
+
+    pub(crate) fn viewer_release(mut self: Pin<&mut Self>, quick: bool) {
+        self.as_mut().rust_mut().with_app(|app| app.viewer_release(quick));
+        self.refresh();
+    }
+
     pub(crate) fn input_click(mut self: Pin<&mut Self>, column: i32) {
         self.as_mut().rust_mut().with_app(|app| app.input_click(0, column.max(0) as usize));
         self.refresh();

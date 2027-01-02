@@ -107,6 +107,7 @@ pub fn viewer(mode: &str, diff: bool) -> String {
             "model" => &["Arrows: turn", "+/-: zoom", "0: reset", "F4: hex"],
             "image" => &["Arrows: move", "+/-: zoom", "0: fit", "F4: hex"],
             "document" => &["PgUp/PgDn: scroll", "F4: hex"],
+            "text" => &["F2: wrap", "Shift+arrows: select", "Ctrl+C: copy", "F4: hex"],
             _ => &["F2: wrap", "F4: hex"],
         }
     };
@@ -413,7 +414,11 @@ mod tests {
 
     #[test]
     fn the_viewer_row_follows_its_mode() {
-        assert_eq!(viewer("text", false), "F2: wrap    F4: hex    F1: help    Esc: close");
+        assert_eq!(
+            viewer("text", false),
+            "F2: wrap    Shift+arrows: select    Ctrl+C: copy    F4: hex    F1: help    Esc: close"
+        );
+        assert_eq!(viewer("hex", false), "F2: wrap    F4: hex    F1: help    Esc: close");
         assert_eq!(
             viewer("document", false),
             "PgUp/PgDn: scroll    F4: hex    F1: help    Esc: close"

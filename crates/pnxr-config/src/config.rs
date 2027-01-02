@@ -56,6 +56,9 @@ pub struct GeneralSettings {
     /// Command that opens a terminal in a folder ("Open terminal here");
     /// `{dir}` is the folder. Empty: the terminal of the system.
     pub terminal: String,
+    /// The terminal interface has said, once, that the terminal cannot send
+    /// some keys (no kitty keyboard protocol).
+    pub keys_hint_shown: bool,
 }
 
 impl Default for GeneralSettings {
@@ -69,6 +72,7 @@ impl Default for GeneralSettings {
             gui_editor: String::new(),
             terminal_editor: String::new(),
             terminal: String::new(),
+            keys_hint_shown: false,
         }
     }
 }
@@ -210,6 +214,9 @@ pub struct PanelSettings {
     /// Left goes to the parent folder and Right enters the folder under the
     /// cursor (Double Commander's "Lynx-like" movement).
     pub arrow_navigation: bool,
+    /// The digit keys 1 to 9 and 0 act as F1 to F10 in the file panels (for
+    /// terminals and keyboards that cannot send the function keys).
+    pub number_keys_as_function_keys: bool,
     /// Mark changed files and show the branch inside git repositories.
     pub git_status: bool,
     /// Draw a small outline icon for the kind of each file before its name.
@@ -232,6 +239,7 @@ impl Default for PanelSettings {
             descending: false,
             human_sizes: true,
             arrow_navigation: false,
+            number_keys_as_function_keys: false,
             git_status: true,
             icons: true,
             hide_ds_store: false,
@@ -424,6 +432,17 @@ pub struct ViewerSettings {
     /// The quick view shows a picture smaller than the panel at its own size
     /// (centred, never enlarged).
     pub quick_actual_size: bool,
+    /// The `ffmpeg` program that draws the first picture of a video (a name
+    /// on `PATH` or a full path); empty: `ffmpeg`.
+    pub ffmpeg: String,
+}
+
+impl ViewerSettings {
+    /// The program to run to draw a video's first picture.
+    pub fn ffmpeg_program(&self) -> &str {
+        let program = self.ffmpeg.trim();
+        if program.is_empty() { "ffmpeg" } else { program }
+    }
 }
 
 impl Default for ViewerSettings {
@@ -434,6 +453,7 @@ impl Default for ViewerSettings {
             hex_above_mib: 64,
             terminal_images: TerminalImages::Auto,
             quick_actual_size: false,
+            ffmpeg: String::new(),
         }
     }
 }

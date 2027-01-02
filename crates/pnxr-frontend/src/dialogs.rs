@@ -511,6 +511,8 @@ pub enum ConfirmPurpose {
     /// A bookmark cannot be removed because a panel starts on it: yes
     /// opens the settings, where the startup place is changed.
     OpenStartupSettings,
+    /// Open these items with the system's programs (many, or a big copy).
+    OpenSystem(Vec<VfsPath>),
     /// A server of a saved `scs://` location does not answer: offer to
     /// install `pnxr serve` there (its host).
     OfferInstall(String),

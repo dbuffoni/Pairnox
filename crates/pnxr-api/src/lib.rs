@@ -590,7 +590,7 @@ pub fn unavailable_ops(api: Option<u32>, ops: impl IntoIterator<Item = String>) 
             .and_then(|spec| spec.operations.iter().find(|op| snake_case(&op.name) == name));
         if let Some(before) = before
             && (before.access != here.access
-                || before.args != here.args
+                || !args_only_extended(&before.args, &here.args)
                 || before.returns != here.returns)
         {
             found.insert(format!(
@@ -600,6 +600,14 @@ pub fn unavailable_ops(api: Option<u32>, ops: impl IntoIterator<Item = String>) 
         }
     }
     found.into_iter().collect()
+}
+
+/// Whether `now` is `before` with optional arguments appended (the additive
+/// change docs/api-lifecycle.md allows): plugins written for `before` still run.
+fn args_only_extended(before: &[Arg], now: &[Arg]) -> bool {
+    now.len() >= before.len()
+        && now[..before.len()] == *before
+        && now[before.len()..].iter().all(|a| a.optional)
 }
 
 /// The names a Rhai source passes to `call_api("name", ..)` as literals.

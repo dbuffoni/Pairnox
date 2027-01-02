@@ -459,6 +459,11 @@ impl App {
     pub(super) fn plugin_installed(&mut self, name: String, result: Result<String, String>) {
         match result {
             Ok(message) => {
+                // A new copy of the plugin may compute its columns differently.
+                crate::columns::cache()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clear_plugin(&name);
                 if let Some(r) = self.store_row_mut(&name) {
                     r.installed = Some(r.version.clone());
                     r.update = false;

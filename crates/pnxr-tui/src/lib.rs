@@ -170,6 +170,7 @@ async fn run_app(
     app.set_cwd_file(cwd_file);
 
     let mut screen = Screen::open(drawn_on_stderr)?;
+    app.keys_hint(screen.enhanced);
     let mut pointer = Pointer::default();
     let mut keys = EventStream::new();
     let result = loop {

@@ -11,7 +11,17 @@ name: Installers
 
 on:
   workflow_call:
+    inputs:
+      version:
+        description: "Version in the file names (X.Y.Z); empty = the tag or branch name"
+        type: string
+        default: ""
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version in the file names (X.Y.Z); empty = the tag or branch name"
+        type: string
+        default: ""
 
 env:
   CARGO_TERM_COLOR: always
@@ -59,7 +69,13 @@ jobs:
         run: echo "CXXFLAGS=-include arm_acle.h" >> "$GITHUB_ENV"
       - name: The version in the file names
         shell: bash
-        run: echo "VERSION=${GITHUB_REF_NAME//[^A-Za-z0-9._-]/-}" >> "$GITHUB_ENV"
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # A release run (workflow_dispatch on main) passes the version;
+          # a tag push or the nightly run falls back to the ref name.
+          name="${INPUT_VERSION:-$GITHUB_REF_NAME}"
+          echo "VERSION=${name//[^A-Za-z0-9._-]/-}" >> "$GITHUB_ENV"
       # Two builds: built together, Cargo would unify features and give
       # pnxr-gui pnxr's other features as well.
       - name: Build pnxr and pnxr-gui

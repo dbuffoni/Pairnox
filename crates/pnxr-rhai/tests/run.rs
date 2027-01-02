@@ -72,6 +72,68 @@ async fn write_bytes_and_read_bytes_round_trip() {
 }
 
 #[tokio::test]
+async fn read_bytes_reads_a_range_and_never_more_than_asked() {
+    let s = Sandbox::new();
+    let data: Vec<u8> = (0..=255u8).collect();
+    fs::write(s.path("seed.bin"), &data).unwrap();
+    let source = r#"
+        log(read_bytes("seed.bin", 0, 4).len(), read_bytes("seed.bin", 250, 4).len());
+        log(read_bytes("seed.bin", 100, 0).len(), read_bytes("seed.bin", 300, 4).len());
+        log(read_bytes("seed.bin", 200).len(), read_bytes("seed.bin", 2, 3)[0]);
+        try { read_bytes("seed.bin", -1, 4); } catch (e) { log(e.code); }
+        try { read_bytes("seed.bin", 0, -4); } catch (e) { log(e.code); }
+        try { read_bytes("seed.bin", 0, 17 * 1024 * 1024); } catch (e) { log(e.code); }
+        log(read_bytes("seed.bin").len());
+    "#;
+    s.run(source, s.own_folder()).await.unwrap();
+    assert_eq!(
+        s.printed(),
+        ["4 4", "0 0", "56 2", "InvalidArgument", "InvalidArgument", "InvalidArgument", "256"]
+    );
+}
+
+#[tokio::test]
+async fn hash_is_streamed_and_agrees_with_known_digests_and_ranges() {
+    let s = Sandbox::new();
+    fs::write(s.path("abc.txt"), b"abc").unwrap();
+    fs::write(s.path("xabcx.txt"), b"xabcx").unwrap();
+    let source = r#"
+        log(hash("abc.txt", "sha256"));
+        log(hash("xabcx.txt", "sha256", 1, 3) == hash("abc.txt", "sha256"));
+        log(hash("xabcx.txt", "blake3", 1, 3) == hash("abc.txt"));
+        log(hash("abc.txt", "xxh3").len(), hash("abc.txt").len());
+        log(hash("abc.txt", "sha256", 10, 5) == hash("abc.txt", "sha256", 3, 0));
+        try { hash("abc.txt", "md5"); } catch (e) { log(e.code); }
+        try { hash("missing.txt"); } catch (e) { log(e.code); }
+        try { hash("abc.txt", "sha256", -1, 2); } catch (e) { log(e.code); }
+    "#;
+    s.run(source, s.own_folder()).await.unwrap();
+    assert_eq!(
+        s.printed(),
+        [
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "true",
+            "true",
+            "16 64",
+            "true",
+            "InvalidArgument",
+            "NotFound",
+            "InvalidArgument"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn hash_of_a_stopped_script_is_cancelled() {
+    let s = Sandbox::new();
+    fs::write(s.path("f.bin"), vec![7u8; 3 * 1024 * 1024]).unwrap();
+    let options = s.options(s.own_folder());
+    options.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let result = pnxr_rhai::run("t.rhai", r#"hash("f.bin");"#, options).await;
+    assert!(matches!(result, Err(ScriptError::Cancelled)), "{result:?}");
+}
+
+#[tokio::test]
 async fn moves_and_deletes_use_the_same_engine() {
     let s = Sandbox::new();
     write(&s.path("src/one.txt"), "1");

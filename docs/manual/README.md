@@ -194,13 +194,68 @@ with **Ctrl** or a combination with Shift likewise (Alt does not change the bar)
 window this follows the keyboard live (clicking a label with a modifier held
 runs that combination). In the terminal it works only where the terminal
 reports Ctrl, Alt and Shift on their own (terminals with the "kitty keyboard
-protocol" turned on by the program; Pairnox does not turn it on).
+protocol"; Pairnox asks the terminal for it when it starts, and the terminal
+says whether it has it).
 
 No built-in command uses Alt: desktops (GNOME keeps Alt+F1, Alt+F5, Alt+F7 and
 Alt+F8) and macOS terminals (Option types characters) take those keys for
 themselves. The extra commands are on **Shift+F** and **Ctrl+F** keys or on
 **Ctrl** and a letter, and no two commands share a key. You can still bind
 Alt keys yourself (F9, then Ctrl+K).
+
+**Number keys as function keys.** For keyboards and terminals that cannot send
+F1–F10 (some laptops, remote sessions, terminal multiplexers), turn on
+*Settings, Keyboard, Number keys as function keys*: in the file panels **1** to
+**9** act as F1 to F9 and **0** as F10, and the bottom bar writes the numbers
+instead of `F1`…`F10`. Only the plain keys count (not with Shift or Ctrl), and
+only in the file panels: text fields (names, masks, the filter, the AI box,
+forms, the editors) and the search always get the digits you type. A number you
+bound to a command yourself keeps that command. The setting is off by default
+and is part of the exported settings.
+
+### If a key does nothing in the terminal
+
+A terminal that lacks the **kitty keyboard protocol** sends the same bytes for
+some keys: Ctrl+Shift+letter is Ctrl+letter, Ctrl+Tab is Tab, Ctrl+Enter is
+Enter, and Ctrl with a digit or a punctuation mark sends nothing at all. Pairnox
+asks the terminal for the protocol at start; when the terminal does not have it,
+Pairnox says so once (the first time only) and these keys do not work there:
+
+| Key | Command |
+|---|---|
+| `Ctrl+Shift+N` | New text file… |
+| `Ctrl+Shift+E` | Retry the failed operation as administrator |
+| `Ctrl+Enter` | Open with system application |
+| `Ctrl+Shift+D` | Bookmark this folder |
+| `Ctrl+Shift+B` | Bookmark this folder with the other panel's |
+| `Ctrl+Tab` | Next tab |
+| `Ctrl+Shift+Tab` | Previous tab |
+| `Ctrl+Shift+S` | Tabs or stacked panels |
+| `Ctrl+Shift+Up` | Open this folder in a new panel of the other side |
+| `Ctrl+Shift+Left` | Open folder in a new left panel |
+| `Ctrl+Shift+Right` | Open folder in a new right panel |
+| `Ctrl+Shift+F` | Flat (branch) view |
+| `Ctrl+1` | Sort by name |
+| `Ctrl+2` | Sort by extension |
+| `Ctrl+3` | Sort by date |
+| `Ctrl+Shift+G` | Git actions… |
+| `Ctrl+Shift+P` | Plugins and scripts… |
+| `Ctrl+,` | Settings… |
+
+The window (Qt) has no such limit. In the terminal you can:
+
+- press **F9** for the command list and run any command by name;
+- press **Ctrl+K** in the command list to give a command another key (a function
+  key, Shift+F or Ctrl+F key, or a Ctrl+letter);
+- turn on *Settings, Keyboard, Number keys as function keys* to get F1–F10 on 1–0.
+
+Terminals that have the protocol: kitty, WezTerm, Ghostty, foot, Alacritty
+(0.13 and later), iTerm2 (when "Report keys using CSI u" is on), Windows
+Terminal (1.25 and later), recent VS Code and Konsole. Those that do not:
+macOS Terminal.app, the GNOME Terminal and other VTE terminals, xterm, tmux and
+screen (they hide the protocol from programs inside), and most SSH clients
+unless the terminal on your side has it. Press **F1** in Pairnox for this list
+of keys too.
 
 ### The mouse
 
@@ -398,6 +453,20 @@ refused next to the field, so nothing is ever replaced, and a name with `/` is
 refused too (use New folder for that). An empty text makes an empty file.
 **Ctrl+Z** takes the new file away again. The key can be changed like any other.
 
+### Open with the system application
+
+**Ctrl+Enter** (command *Open with system application*, also in F9) opens the file
+under the cursor, or every selected file, with the program the system has for it
+(`xdg-open` on Linux, `open` on macOS, the shell on Windows). **Enter** keeps opening
+the file in the viewer. A folder opens in the system's file manager. The program is
+started on its own, so Pairnox stays usable and the terminal screen is left alone.
+A file on a server or inside an archive is copied to a private temporary folder first
+(under its own name); the status line says *Opened a temporary copy; changes are not
+saved back*, and the copy is removed when Pairnox ends. More than 10 items, or a
+remote file over 256 MiB, ask first. Where the terminal cannot send Ctrl+Enter use F9,
+or bind another key with Ctrl+K. Problems (no opener installed) appear in the status
+line and the message log.
+
 ### Links
 
 **Shift+F7** makes a symbolic link (relative or absolute) or a hard link, in the
@@ -469,6 +538,22 @@ and the footer gives details (pages, picture size, zoom). **Esc** closes.
 **Text** is shown with tabs expanded; F2 wraps long lines. Files that are not
 text open as hex. Very large files are read only in part.
 
+**Selecting and copying text.** In the text of the viewer and of the quick view
+(plain and coloured text; not hex, pictures, PDF or formatted documents) the text
+can be selected. With the keyboard: **Shift+Up/Down/Left/Right** extend the
+selection by line or character (it starts at the top of what is on screen),
+**Shift+PgUp/PgDn** by a page, **Shift+Home/End** to the start or end of the line,
+**Ctrl+Shift+Home/End** to the start or end of the file, **Ctrl+A** selects all.
+With the mouse (the window; the terminal when mouse reporting is on): press and
+drag, **double click** for a word, **triple click** for a line; dragging above or
+below the text scrolls it. **Ctrl+C** copies exactly the selected text, with the
+file's own line breaks and tabs, to the system clipboard (the status line says
+*Copied N characters*; over 64 MiB it refuses); with nothing selected it does
+nothing. The selection stays while the text scrolls (wheel, scroll bar) and ends
+with **Esc**, a plain arrow or PgUp/PgDn, another file, or the hex dump. In the
+quick view the selection is made with the mouse and **Ctrl+C** copies it before it
+would copy the files.
+
 **Source and data files** are coloured: keywords, strings, numbers, comments
 and names (keys, types, tags, variables). Shell scripts, YAML, JSON, XML and
 HTML, SQL, TypeScript and JavaScript, Rust and Python are recognised by the
@@ -505,6 +590,19 @@ duration, the bit rate, the sample rate and the channels; for video (`.mp4`,
 and each track (codec, picture size, frames per second, language). Only the
 first 32 MiB of a file are read: an MP4 whose header is at the end of a large
 file says so.
+
+**The first picture of a video** is drawn by `ffmpeg` when it is installed
+(it is not part of Pairnox): in the viewer and in the quick view the picture
+appears above the sheet a moment after it, taken a tenth of the way into the
+video (one second in when the length is unknown) and 640 pixels wide.
+`ffmpeg` runs in the background for at most 5 seconds and is stopped when the
+cursor moves on; the last 8 pictures are kept until the file changes. The
+program is found on `PATH`, or named in *Settings, Preview, ffmpeg program*.
+Without it the sheet is shown with the line "No picture: ffmpeg not found".
+Files on a server are copied (the first 32 MiB) to a temporary file for it;
+files inside archives show the sheet only. `.mpg`, `.mpeg`, `.wmv`, `.asf`,
+`.flv`, `.ts`, `.m2ts` and `.ogv` are recognised too: their sheet holds only
+the name, and the picture is there when `ffmpeg` is.
 
 **PDF** pages are drawn by a built-in renderer (no external program).
 PgDn/Space and PgUp turn the pages, Home and End go to the first and last;
@@ -1130,8 +1228,14 @@ See [scripting.md](../scripting.md).
   "width": 6}]` and `"previewers": [{"id": "csv", "title": "CSV table",
   "match": ["*.csv"]}]`. A column runs the script as the command
   `column:pages` with the matching files of the folder in
-  `pnxr.context.selection` (at most 300 at a time) and prints one line per
-  file, in that order: the text of the column. A previewer runs as
+  `pnxr.context.selection` (at most 50 at a time) and prints one line per
+  file, in that order: the text of the column. The whole folder is filled, batch by
+  batch: the rows around the cursor first, so the first screen shows values almost
+  at once; a cell shows `…` until its batch is done and `!` when the script failed
+  (the message is in the status line). The values are remembered for the session
+  (by plugin version, file, modification time and size): listing the folder again
+  or coming back to it asks the script for nothing, and a changed file is
+  computed again alone. Leaving the folder stops the work. A previewer runs as
   `preview:csv` with the file in `pnxr.context.selection` and prints Markdown,
   which F3 and the quick view show. Both run only for plugins you have
   already allowed (run one of their commands, or answer the question of
@@ -1302,6 +1406,7 @@ on the settings screen (Ctrl+,).
 | Files | |
 |---|---|
 | F3 | View file |
+| Ctrl+Enter | Open with the system application (Enter opens the viewer) |
 | F4 | Edit file |
 | F5 | Copy |
 | F6 | Move |

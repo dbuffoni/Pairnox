@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.9.9
+
+- **Keys a terminal cannot send (SC-420).** When the terminal has no kitty keyboard protocol, the
+  terminal interface says so once per installation (what to do: F9, Ctrl+K, *Number keys as
+  function keys*); F1 has a new group "If a key does nothing"; the manual lists, in a table
+  checked by a test against the default keys, the keys that need the protocol and the terminals
+  that have it. The manual no longer says Pairnox does not turn the protocol on.
+- **Number keys as function keys (SC-406).** *Settings, Keyboard, Number keys as function keys*
+  (off by default): in the file panels 1 to 9 act as F1 to F9 and 0 as F10, for keyboards and
+  terminals that cannot send function keys. The bar shows the numbers. Text fields, the filter
+  and the search always get the digits; a digit bound to a command by the user keeps it.
+- **First picture of a video (SC-444).** The viewer and the quick view draw the first picture of
+  a video with `ffmpeg` when it is installed (Settings, Preview, *ffmpeg program*; empty: found on
+  `PATH`), above the information sheet, in the window and in the terminal. It runs in the
+  background (5 s limit, stopped when the cursor moves on), the last 8 pictures are cached, and
+  without ffmpeg the sheet says "No picture: ffmpeg not found". `.mpg`, `.mpeg`, `.wmv`, `.asf`,
+  `.flv`, `.ts`, `.m2ts` and `.ogv` are now recognised as video.
+- **Open with the system application (SC-445).** Ctrl+Enter opens the file under the cursor, or
+  every selected file, with the operating system's default program; Enter stays the viewer.
+  Folders open in the file manager; files on servers and in archives are opened from a temporary
+  copy; more than 10 items ask first. Also in the F9 list. The help text of *Open / enter* no
+  longer says it opens the file with the system's program.
+- **Text of the viewer can be selected and copied (SC-443).** Shift+arrows, Shift+PgUp/PgDn,
+  Shift+Home/End, Ctrl+Shift+Home/End and Ctrl+A select; the mouse (window and terminal) drags,
+  double-clicks a word and triple-clicks a line, also in the quick view; Ctrl+C copies exactly
+  the selected text (file line breaks and tabs) and says how many characters. The selection
+  survives scrolling and ends with Esc. Window and terminal work the same; hex, pictures, PDF
+  and formatted documents are not selectable.
+- **Plugin columns in the background (SC-427).** A column is computed in batches of 50 files,
+  the rows around the cursor first, and the whole folder is filled (the 300-file cap is gone).
+  Cells show `…` until their batch is done; each batch updates the panel at once. Values are
+  cached for the session by plugin version, file, modification time and size, so listing a
+  folder again asks the scripts for nothing. Leaving the folder stops the running batch.
+- **Plugin API: `read_bytes(path, offset, length)` (SC-425).** Reads only a range of a file (at
+  most 16 MiB), so a plugin can read the header of a 4 GB video. One-argument calls are
+  unchanged. Rhai, WASM and the Rust SDK (`fs::read_range`).
+- **Plugin API: `hash(path, algorithm, offset, length)` (SC-426).** The app hashes a file
+  (blake3, xxh3, sha256), streamed with constant memory, local or remote, and stops when the
+  script is stopped.
+- **Release workflow (SC-442).** The macOS and Windows files of a release are named
+  `Pairnox-<version>-…` (they were `Pairnox-main-…`): `installers.yml` takes the version as an
+  input and the release workflow passes it.
+
 ## 0.9.8
 
 - **Safer SSH password helper.** `ssh` now runs the program itself to read the saved password:

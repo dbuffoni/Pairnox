@@ -41,7 +41,14 @@ const OPERATION_EXAMPLES: &[(&str, &str)] = &[
     ("join", "let target = join(panel.path, \"out\", \"result.txt\");"),
     ("basename", "print(basename(\"/home/me/photo.jpg\")); // photo.jpg"),
     ("dirname", "print(dirname(\"/home/me/photo.jpg\")); // /home/me"),
-    ("read_bytes", "let bytes = read_bytes(\"icon.png\");\nprint(bytes.len());"),
+    (
+        "read_bytes",
+        "let bytes = read_bytes(\"icon.png\");\nprint(bytes.len());\n// only a range: read_bytes(path, offset, length), at most 16 MiB\nlet head = read_bytes(\"movie.mkv\", 0, 4);",
+    ),
+    (
+        "hash",
+        "// hash(path), hash(path, algorithm), hash(path, algorithm, offset, length)\nlet sum = hash(\"big.iso\", \"sha256\");\nprint(sum);",
+    ),
     ("alert", "alert(\"All files were renamed\");"),
     ("confirm", "if confirm(\"Delete the copies?\") {\n    delete([\"copy1.txt\"]);\n}"),
     (

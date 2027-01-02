@@ -55,6 +55,16 @@ fn text(args: &[Value], at: usize, name: &str) -> Result<String, HostError> {
         .ok_or_else(|| invalid(format!("{name} must be text")))
 }
 
+/// An optional whole number (`null` or missing = none).
+fn number(args: &[Value], at: usize, name: &str) -> Result<Option<i64>, HostError> {
+    match args.get(at) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            v.as_i64().map(Some).ok_or_else(|| invalid(format!("{name} must be a whole number")))
+        }
+    }
+}
+
 fn texts(args: &[Value], at: usize, name: &str) -> Result<Vec<String>, HostError> {
     args.get(at)
         .and_then(Value::as_array)
@@ -103,7 +113,32 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
         "stat" => to_value(&host.stat(&text(args, 0, "path")?)?),
         "exists" => Ok(json!(host.exists(&text(args, 0, "path")?)?)),
         "read_text" => Ok(json!(host.read_text(&text(args, 0, "path")?)?)),
-        "read_bytes" => Ok(json!(base64_encode(&host.read_bytes(&text(args, 0, "path")?)?))),
+        "read_bytes" => {
+            let path = text(args, 0, "path")?;
+            let bytes = if args.len() > 1 {
+                host.read_range(
+                    &path,
+                    number(args, 1, "offset")?.unwrap_or(0),
+                    number(args, 2, "length")?,
+                )?
+            } else {
+                host.read_bytes(&path)?
+            };
+            Ok(json!(base64_encode(&bytes)))
+        }
+        "hash" => {
+            let algorithm = match args.get(1) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(name)) => Some(name.clone()),
+                Some(_) => return Err(invalid("algorithm must be text")),
+            };
+            Ok(json!(host.hash(
+                &text(args, 0, "path")?,
+                algorithm.as_deref(),
+                number(args, 2, "offset")?.unwrap_or(0),
+                number(args, 3, "length")?,
+            )?))
+        }
         "write_text" => {
             host.write_text(&text(args, 0, "path")?, &text(args, 1, "text")?)?;
             Ok(Value::Null)

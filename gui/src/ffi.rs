@@ -90,6 +90,20 @@ pub mod qobject {
         #[qinvokable]
         fn picture_failed(self: Pin<&mut Commander>, quick: bool);
 
+        /// A press in the text of the viewer (the quick view when `quick`) at
+        /// character `column` of visible line `row`; `count` 1, 2 (word), 3 (line).
+        #[qinvokable]
+        fn viewer_press(self: Pin<&mut Commander>, quick: bool, row: i32, column: i32, count: i32);
+
+        /// The pointer moved with the button held; `row` < 0 above the text,
+        /// >= `visible` below it (the text scrolls).
+        #[qinvokable]
+        fn viewer_drag(self: Pin<&mut Commander>, quick: bool, row: i32, column: i32, visible: i32);
+
+        /// The button was let go in the text of the viewer.
+        #[qinvokable]
+        fn viewer_release(self: Pin<&mut Commander>, quick: bool);
+
         /// A click in the field of a question, `column` screen columns in.
         #[qinvokable]
         fn input_click(self: Pin<&mut Commander>, column: i32);

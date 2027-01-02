@@ -20,6 +20,7 @@
 
 pub mod about;
 mod app;
+pub mod columns;
 pub mod commands;
 pub mod connections;
 mod dialogs;
@@ -42,6 +43,7 @@ pub mod install;
 pub mod layout;
 pub mod manager;
 pub mod masks;
+pub mod opener;
 pub mod parity;
 pub mod ports;
 pub mod preview;
@@ -59,8 +61,10 @@ pub mod textcodec;
 pub mod textedit;
 pub mod textwin;
 pub mod usage;
+pub mod videoframe;
 pub mod view;
 pub mod viewer;
+pub mod viewer_select;
 
 pub use app::{
     App, AppEvent, ColumnCells, ColumnHead, External, Hit, PaneArea, PickMode, Status, Target,

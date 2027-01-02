@@ -190,6 +190,8 @@ impl App {
             AppEvent::PluginJob { spec, password, reply } => self.plugin_job(spec, password, reply),
             AppEvent::PluginSay(reply, request) => self.plugin_said(reply, request),
             AppEvent::PluginCells(cells) => self.set_plugin_cells(*cells),
+            AppEvent::PluginCellsPart(part) => self.set_plugin_cells_part(*part),
+            AppEvent::PluginColumnsDone(folder, job) => self.plugin_columns_done(&folder, job),
             AppEvent::FolderText { path, blocks } => {
                 for side in [SideId::Left, SideId::Right] {
                     if self.workspace.side(side).panel().location() == &path {
@@ -510,10 +512,19 @@ impl App {
                 {
                     v.toggle_hex();
                 }
-                if let Some(source) = source {
-                    self.render_picture(path, quick, source);
+                match source {
+                    Some(source) => self.render_picture(path, quick, source),
+                    None => self.start_video_frame(path, quick),
                 }
             }
+            AppEvent::VideoFrame { path, quick, result } => match self.viewer_for(&path, quick) {
+                Some(viewer) => viewer.set_frame(result),
+                None => {
+                    if let Ok((_, Some(file))) = result {
+                        crate::preview::forget_png(&file);
+                    }
+                }
+            },
             AppEvent::TextLoaded { path, result } => self.text_loaded(path, result),
             AppEvent::TextSaved { path, result, created } => self.text_saved(path, result, created),
             AppEvent::Rendered { path, quick, generation, result } => {

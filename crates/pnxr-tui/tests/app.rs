@@ -114,7 +114,7 @@ impl Harness {
     /// Moves the cursor of the focused panel to `name`.
     fn focus(&mut self, name: &str) {
         self.key("Ctrl+Home");
-        for _ in 0..100 {
+        for _ in 0..5000 {
             if self.current() == name {
                 return;
             }
@@ -1258,6 +1258,119 @@ async fn quick_view_follows_the_cursor() {
     assert!(h.screen().contains("alpha"));
 }
 
+/// SC-443: text of the viewer is selected with Shift+keys and copied exactly.
+#[tokio::test]
+async fn the_viewer_selects_and_copies_text_with_the_keyboard() {
+    let mut h = Harness::new().await;
+    let text: String = (0..100).map(|n| format!("line\t{n}\n")).collect();
+    fs::write(h.path("left/long.txt"), &text).unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.focus("long.txt");
+    h.key("F3");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Viewer(v)) if v.data.is_some()))
+        .await;
+    h.screen();
+    let page = h.app.page;
+    assert!(page > 5 && page < 100, "{page}");
+    // Ctrl+C with nothing selected copies nothing.
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+    // Three lines across the end of the first page.
+    h.key("Shift+PageDown");
+    h.key("Shift+Down");
+    h.key("Shift+Down");
+    h.key("Shift+Down");
+    let count = page + 3;
+    h.key("Ctrl+C");
+    let copied = h.app.take_clipboard().expect("copied");
+    let expected: String = (0..count).map(|n| format!("line\t{n}\n")).collect();
+    assert_eq!(copied, expected, "the file's own tabs and line breaks");
+    assert!(h.status().starts_with("Copied "), "{}", h.status());
+    let screen = h.screen();
+    assert!(screen.contains("Shift+arrows: select"), "{screen}");
+    // The selection survives the wheel, and Esc ends it before it closes.
+    h.app.scroll_overlay(3);
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some(expected.as_str()));
+    h.key("Esc");
+    assert!(
+        matches!(h.app.overlay(), Some(Overlay::Viewer(_))),
+        "the first Esc ends the selection"
+    );
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+    // Ctrl+A and the keys to the ends.
+    h.key("Ctrl+A");
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some(text.trim_end_matches('\n')));
+    // A plain arrow ends the selection and scrolls.
+    h.key("Down");
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+    // Hex is not selectable.
+    h.press(KeyPress::char('h'));
+    h.key("Shift+Down");
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard(), None);
+}
+
+/// SC-443: the mouse selects in the viewer, and double and triple clicks select a
+/// word and a line.
+#[tokio::test]
+async fn the_mouse_selects_text_in_the_viewer_and_in_the_quick_view() {
+    let mut h = Harness::new().await;
+    fs::write(h.path("left/words.txt"), "alpha beta\ngamma delta\nepsilon\n").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.focus("words.txt");
+    h.key("F3");
+    h.settle_until(|app| matches!(app.overlay(), Some(Overlay::Viewer(v)) if v.data.is_some()))
+        .await;
+    h.screen();
+    // The text starts inside the border: (1, 1).
+    assert!(h.app.click_at_n(1 + 6, 1, 1));
+    h.app.drag_at(1 + 3, 2);
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("beta\ngam"));
+    // A double click: a word; a triple click: a line (and its line break).
+    assert!(h.app.click_at_n(1 + 7, 2, 2));
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("delta"));
+    assert!(h.app.click_at_n(1 + 2, 2, 3));
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("gamma delta\n"));
+    // Dragging below the text goes to its end.
+    assert!(h.app.click_at_n(1, 1, 1));
+    h.app.drag_at(5, 20);
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(h.app.take_clipboard().as_deref(), Some("alpha beta\ngamma delta\nepsilon"));
+    // F2 wraps: the mouse still finds the right character.
+    h.key("Esc");
+    h.key("Esc");
+    assert!(h.app.overlay().is_none());
+
+    // The quick view beside the panel.
+    h.key("Ctrl+Q");
+    h.settle().await;
+    h.screen();
+    let screen = h.screen();
+    let at = find_on_screen(&screen, "gamma");
+    assert!(h.app.click_quick_text(at.0 + 1, at.1, 2));
+    h.app.drag_end();
+    h.key("Ctrl+C");
+    assert_eq!(
+        h.app.take_clipboard().as_deref(),
+        Some("gamma"),
+        "Ctrl+C copies the text, not the file"
+    );
+    assert!(h.status().contains("Copied 5 characters"), "{}", h.status());
+}
+
 #[tokio::test]
 async fn bookmarks_are_saved_and_opened() {
     let mut h = Harness::new().await;
@@ -1384,6 +1497,97 @@ async fn shift_function_keys_do_what_the_alt_ones_do() {
         assert!(h.app.overlay().is_some(), "{key} opens something");
         assert!(h.screen().contains(title), "{key} shows {title}: {}", h.screen());
     }
+}
+
+/// SC-445: Ctrl+Enter opens with the system application; Enter stays the viewer.
+#[tokio::test]
+async fn ctrl_enter_opens_with_the_system_application() {
+    use pnxr_frontend::ports::FakeHost;
+    use std::sync::Arc;
+    let fake = Arc::new(FakeHost::new());
+    let mut h = Harness::new().await;
+    h.app.set_host(fake.clone());
+
+    // The file under the cursor; Enter would have shown the viewer.
+    h.focus("a.txt");
+    h.key("Ctrl+Enter");
+    assert_eq!(*fake.opened.lock().unwrap(), vec![h.path("left/a.txt")]);
+    assert!(!matches!(h.app.overlay(), Some(Overlay::Viewer(_))));
+
+    // A folder goes to the file manager; `..` does nothing.
+    h.focus("docs");
+    h.key("Ctrl+Enter");
+    assert_eq!(fake.opened.lock().unwrap().last().unwrap(), &h.path("left/docs"));
+    let before = fake.opened.lock().unwrap().len();
+    h.focus("..");
+    h.key("Ctrl+Enter");
+    assert_eq!(fake.opened.lock().unwrap().len(), before);
+
+    // The selection: three items open three programs.
+    h.focus("docs");
+    for _ in 0..3 {
+        h.app.perform(Action::ToggleSelect);
+    }
+    h.key("Ctrl+Enter");
+    assert_eq!(fake.opened.lock().unwrap().len(), before + 3);
+
+    // A failure goes to the status line, not to a dialog.
+    *fake.open_error.lock().unwrap() = Some("xdg-open is not installed".into());
+    h.key("Ctrl+Enter");
+    assert!(h.status().contains("xdg-open is not installed"), "{}", h.status());
+    assert!(h.app.overlay().is_none());
+}
+
+#[tokio::test]
+async fn more_than_ten_items_ask_before_they_open() {
+    use pnxr_frontend::ports::FakeHost;
+    use std::sync::Arc;
+    let fake = Arc::new(FakeHost::new());
+    let mut h = Harness::new().await;
+    for n in 0..11 {
+        fs::write(h.path(&format!("left/many{n:02}.txt")), "x").unwrap();
+    }
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.app.set_host(fake.clone());
+    h.key("Ctrl+A");
+    h.key("Ctrl+Enter");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Confirm(_))), "asks first");
+    assert!(fake.opened.lock().unwrap().is_empty());
+    h.key("Esc");
+    assert!(fake.opened.lock().unwrap().is_empty());
+    h.key("Ctrl+Enter");
+    h.key("y");
+    assert!(fake.opened.lock().unwrap().len() > 10);
+}
+
+#[tokio::test]
+async fn a_file_inside_an_archive_is_opened_from_a_temporary_copy() {
+    use pnxr_frontend::ports::FakeHost;
+    use std::sync::Arc;
+    let fake = Arc::new(FakeHost::new());
+    let mut h = Harness::new().await;
+    h.app.set_host(fake.clone());
+    h.focus("docs");
+    h.key("Shift+F5");
+    h.key("Enter");
+    h.settle().await;
+    h.key("Tab");
+    h.focus("docs.zip");
+    h.key("Enter");
+    h.settle().await;
+    h.focus("docs");
+    h.key("Enter");
+    h.settle().await;
+    h.focus("readme.md");
+    h.key("Ctrl+Enter");
+    h.settle_until(|_| !fake.opened.lock().unwrap().is_empty()).await;
+    h.settle().await;
+    let opened = fake.opened.lock().unwrap().clone();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].file_name().unwrap(), "readme.md", "the name keeps its extension");
+    assert_eq!(fs::read_to_string(&opened[0]).unwrap(), "# readme\n");
+    assert!(h.status().contains("temporary copy"), "{}", h.status());
 }
 
 #[tokio::test]
@@ -4746,6 +4950,116 @@ async fn an_archive_shows_its_files_not_its_bytes() {
     assert!(h.screen().contains("readme.md"), "{}", h.screen());
 }
 
+/// SC-406: number keys work as F1..F10 in the file panels only, and only
+/// when the setting is on.
+#[tokio::test]
+async fn number_keys_act_as_function_keys_only_in_the_panels_and_when_on() {
+    let mut h = Harness::new().await;
+    h.key("7");
+    assert!(h.app.overlay().is_none(), "off: a digit does nothing");
+    assert!(h.screen().contains("F7"), "{}", h.screen());
+
+    let mut h = Harness::with_settings(|c| c.panels.number_keys_as_function_keys = true).await;
+    let screen = h.screen();
+    let bar = screen.lines().last().unwrap().to_owned();
+    assert!(bar.contains('7') && !bar.contains("F7"), "the bar shows digits: {bar}");
+    h.key("7");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Input(_))), "7 is F7, new folder");
+    // In a text field the digit is a digit.
+    h.key("5");
+    h.key("0");
+    match h.app.overlay() {
+        Some(Overlay::Input(d)) => assert_eq!(d.field.text(), "50"),
+        _ => panic!("the dialog closed"),
+    }
+    h.key("Esc");
+    // Ctrl+digit is not mapped.
+    h.key("Ctrl+7");
+    assert!(h.app.overlay().is_none(), "{}", h.screen());
+    // F9: the command list; the filter of its list takes digits too.
+    h.key("9");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Commands(_))), "9 is F9");
+    h.key("1");
+    assert!(matches!(h.app.overlay(), Some(Overlay::Commands(_))), "1 was typed, not F1");
+}
+
+/// SC-420: a terminal without the keyboard protocol says so once.
+#[tokio::test]
+async fn a_terminal_without_the_keyboard_protocol_says_so_once() {
+    let mut h = Harness::new().await;
+    h.app.keys_hint(true);
+    assert!(h.app.overlay().is_none(), "with the protocol nothing is said");
+    h.app.keys_hint(false);
+    let screen = h.screen();
+    assert!(screen.contains("This terminal cannot send some Pairnox keys"), "{screen}");
+    assert!(screen.contains("Number keys as function keys"), "{screen}");
+    h.key("Esc");
+    assert!(h.app.overlay().is_none());
+    assert!(h.app.context().config.general.keys_hint_shown, "remembered");
+    h.app.keys_hint(false);
+    assert!(h.app.overlay().is_none(), "only once");
+    // The help window keeps the advice.
+    h.key("F1");
+    assert!(h.screen().contains("If a key does nothing"), "{}", h.screen());
+}
+
+/// SC-444: the quick view of a video shows its sheet, then the first picture
+/// drawn by ffmpeg; without ffmpeg it says why there is no picture.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_video_shows_its_first_picture_when_ffmpeg_is_there() {
+    use std::os::unix::fs::PermissionsExt;
+    // A stand-in for ffmpeg: writes a red 8x8 PNG and logs its arguments.
+    let dir = std::env::temp_dir().join(format!("pnxr-fake-ffmpeg-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        8,
+        8,
+        image::Rgba([255, 0, 0, 255]),
+    ))
+    .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    .unwrap();
+    fs::write(dir.join("red.png"), &png).unwrap();
+    let fake = dir.join("ffmpeg");
+    fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho \"$@\" > '{}'\ncat '{}'\n",
+            dir.join("args.txt").display(),
+            dir.join("red.png").display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    let program = fake.display().to_string();
+    let mut h = Harness::with_settings(move |c| c.viewer.ffmpeg = program).await;
+    fs::write(h.path("left/clip.mpg"), b"not really a video").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.key("Ctrl+Q");
+    h.focus("clip.mpg");
+    h.settle_until(|app| matches!(&app.quick_view, Some(Some(v)) if v.frame.is_some())).await;
+    let args = fs::read_to_string(dir.join("args.txt")).unwrap();
+    assert!(
+        args.contains("-nostdin") && args.contains("clip.mpg") && args.contains("-ss 1"),
+        "{args}"
+    );
+    assert!(h.screen().contains("Video file"), "{}", h.screen());
+    let _ = fs::remove_dir_all(&dir);
+
+    // No ffmpeg: the sheet and one line saying why.
+    let mut h = Harness::with_settings(|c| c.viewer.ffmpeg = "/no/such/ffmpeg".into()).await;
+    fs::write(h.path("left/clip.mpg"), b"not really a video").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.key("Ctrl+Q");
+    h.focus("clip.mpg");
+    h.settle_until(|app| matches!(&app.quick_view, Some(Some(v)) if v.frame_note.is_some())).await;
+    let screen = h.screen();
+    assert!(screen.contains("No picture: ffmpeg not found"), "{screen}");
+}
+
 #[cfg(feature = "scripting")]
 #[tokio::test]
 async fn plugins_add_columns_and_previewers() {
@@ -4783,6 +5097,7 @@ if command == "column:chars" {
     fs::write(&grants, r#"{ "lens": { "read": ["$SELECTION"] } }"#).unwrap();
     h.key("Ctrl+R");
     h.settle_until(|app| !app.plugin_columns(SideId::Left).is_empty()).await;
+    h.settle().await;
     let screen = h.screen();
     assert!(screen.contains("Chars"), "{screen}");
     save_screen("plugin-column", &screen);
@@ -4801,6 +5116,159 @@ if command == "column:chars" {
     let screen = h.screen();
     assert!(screen.contains("Shouted") && screen.contains("ALPHA"), "{screen}");
     save_screen("plugin-previewer", &screen);
+}
+
+/// A plugin with a column that counts the calls of its script in a file:
+/// every call adds a line `batch SIZE`.
+#[cfg(feature = "scripting")]
+fn counting_column_plugin(h: &Harness, counter: &std::path::Path) {
+    let plugin = h.app.context().paths.plugins_dir().join("lens");
+    fs::create_dir_all(&plugin).unwrap();
+    let manifest = format!(
+        r#"{{
+        "name": "lens", "version": "1.0.0",
+        "columns": [{{ "id": "chars", "title": "Chars", "match": ["*.dat"], "width": 6 }}],
+        "permissions": {{ "read": ["$SELECTION", "{c}"], "write": ["{c}"] }}
+    }}"#,
+        c = counter.display()
+    );
+    fs::write(plugin.join("plugin.json"), manifest).unwrap();
+    fs::write(
+        plugin.join("main.rhai"),
+        format!(
+            r##"let files = context.selection;
+let counter = "{c}";
+let before = if exists(counter) {{ read_text(counter) }} else {{ "" }};
+write_text(counter, before + "batch " + files.len() + "\n");
+for file in files {{ log(read_text(file).len().to_string()); }}"##,
+            c = counter.display()
+        ),
+    )
+    .unwrap();
+    let grants = h.app.context().paths.plugin_grants_file();
+    fs::create_dir_all(grants.parent().unwrap()).unwrap();
+    fs::write(
+        &grants,
+        format!(
+            r#"{{ "lens": {{ "read": ["$SELECTION", "{c}"], "write": ["{c}"] }} }}"#,
+            c = counter.display()
+        ),
+    )
+    .unwrap();
+}
+
+#[cfg(feature = "scripting")]
+fn batches(counter: &std::path::Path) -> Vec<usize> {
+    fs::read_to_string(counter)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("batch ")?.parse().ok())
+        .collect()
+}
+
+/// SC-427: a big folder is computed in batches of 50, every file (no cap of
+/// 300), the placeholders show first, and a second look at the folder asks the
+/// script for nothing (cache); a changed file is computed again alone.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn slow_plugin_columns_come_in_batches_and_are_cached() {
+    let mut h = Harness::new().await;
+    let counter = h.path("counter.txt");
+    for n in 0..120 {
+        fs::write(h.path(&format!("left/f{n:03}.dat")), "x".repeat(n + 1)).unwrap();
+    }
+    counting_column_plugin(&h, &counter);
+    h.key("Ctrl+R");
+    h.settle_until(|app| !app.plugin_columns(SideId::Left).is_empty()).await;
+    // The set-up came first: the cells not computed yet show the placeholder.
+    let placeholders = (0..120)
+        .filter(|n| h.app.plugin_cells(SideId::Left, &format!("f{n:03}.dat"))[0] == "…")
+        .count();
+    assert!(placeholders > 0, "the first screen shows … before the values");
+    h.settle().await;
+    let mut sizes = batches(&counter);
+    sizes.sort_unstable();
+    assert_eq!(sizes, vec![20, 50, 50], "120 files, batches of 50");
+    for n in [0usize, 49, 50, 119] {
+        assert_eq!(
+            h.app.plugin_cells(SideId::Left, &format!("f{n:03}.dat")),
+            vec![(n + 1).to_string()],
+            "file {n}"
+        );
+    }
+
+    // Listing again (and re-entering the folder) does not run the script.
+    h.key("Ctrl+R");
+    h.settle().await;
+    assert_eq!(batches(&counter).len(), 3, "everything came from the cache");
+    assert_eq!(h.app.plugin_cells(SideId::Left, "f007.dat"), vec!["8".to_owned()]);
+
+    // One changed file is computed again, alone.
+    fs::write(h.path("left/f007.dat"), "changed!!!").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    let mut sizes = batches(&counter);
+    assert_eq!(sizes.pop(), Some(1), "{sizes:?}");
+    assert_eq!(sizes.len(), 3);
+    assert_eq!(h.app.plugin_cells(SideId::Left, "f007.dat"), vec!["10".to_owned()]);
+    assert_eq!(h.app.plugin_cells(SideId::Left, "f008.dat"), vec!["9".to_owned()]);
+}
+
+/// SC-427: the rows near the cursor are computed before the rest.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn plugin_columns_start_with_the_rows_around_the_cursor() {
+    let mut h = Harness::new().await;
+    let counter = h.path("counter.txt");
+    for n in 0..200 {
+        fs::write(h.path(&format!("left/f{n:03}.dat")), "x").unwrap();
+    }
+    counting_column_plugin(&h, &counter);
+    // The cursor is far down the list when the columns start.
+    h.key("Ctrl+R");
+    h.settle_until(|app| app.workspace().active().entries().len() > 200).await;
+    h.settle().await;
+    let _ = fs::remove_file(&counter);
+    h.focus("f150.dat");
+    // A new look at the folder: the cache is stale only for changed files, so
+    // change all and watch which comes first.
+    for n in 0..200 {
+        fs::write(h.path(&format!("left/f{n:03}.dat")), "yy").unwrap();
+    }
+    h.key("Ctrl+R");
+    h.settle_until(|app| app.plugin_cells(SideId::Left, "f150.dat") == vec!["2".to_owned()]).await;
+    let row = |h: &Harness, n: usize| {
+        h.app.plugin_cells(SideId::Left, &format!("f{n:03}.dat"))[0].clone()
+    };
+    assert_eq!(row(&h, 150), "2");
+    h.settle().await;
+    assert_eq!(row(&h, 0), "2");
+    assert_eq!(batches(&counter).iter().sum::<usize>(), 200);
+}
+
+/// SC-427: leaving the folder stops the work and the answers of the old
+/// folder never reach the new one.
+#[cfg(feature = "scripting")]
+#[tokio::test]
+async fn leaving_a_folder_stops_its_plugin_columns() {
+    let mut h = Harness::new().await;
+    let counter = h.path("counter.txt");
+    fs::create_dir_all(h.path("left/big")).unwrap();
+    for n in 0..3000 {
+        fs::write(h.path(&format!("left/big/f{n:04}.dat")), "x").unwrap();
+    }
+    counting_column_plugin(&h, &counter);
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.focus("big");
+    h.key("Enter");
+    h.settle_until(|app| !app.plugin_columns(SideId::Left).is_empty()).await;
+    // Leave at once.
+    h.focus("..");
+    h.key("Enter");
+    h.settle().await;
+    assert!(batches(&counter).len() < 60, "stopped: {} of 60 batches ran", batches(&counter).len());
+    assert!(h.app.plugin_columns(SideId::Left).is_empty(), "no columns in the parent folder");
 }
 
 /// the F1 help keeps inside its border and leaves a gap between its

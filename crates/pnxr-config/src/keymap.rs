@@ -24,6 +24,9 @@ pub enum Category {
     Tools,
     /// Application.
     App,
+    /// Not a menu: what to do when a terminal cannot send a key (only in
+    /// the help window).
+    Keys,
 }
 
 impl Category {
@@ -36,6 +39,7 @@ impl Category {
             Category::View => "View",
             Category::Tools => "Tools",
             Category::App => "Pairnox",
+            Category::Keys => "If a key does nothing",
         }
     }
 
@@ -122,6 +126,7 @@ actions! {
     Export        = "files.export",         Files, false, "Export listing…",          "Export", [];
     Link          = "files.link",           Files, false, "Create symlink or hard link…", "Link", ["Shift+F7"];
     BulkRename    = "files.bulk-rename",    Files, false, "Rename in the editor…",    "EdRename", [];
+    OpenSystem    = "files.open-system",    Files, false, "Open with system application", "OpenSys", ["Ctrl+Enter"];
     OpenTerminal  = "files.open-terminal",  Files, false, "Open terminal here",       "Terminal", [];
     BasketAdd     = "files.basket-add",     Files, false, "Add to basket",            "ToBasket", ["Ctrl+G"];
     // Select
@@ -299,6 +304,9 @@ impl Action {
             Action::Link => {
                 "Creates a symbolic or hard link to the item under the cursor in the other panel's folder."
             }
+            Action::OpenSystem => {
+                "Opens the file under the cursor, or every selected file, with the program the system has for it (Enter opens the file in the viewer). Folders open in the system's file manager. A file on a server or inside an archive is copied to a temporary folder first; changes are not saved back. More than 10 items ask first."
+            }
             Action::OpenTerminal => {
                 "Opens a terminal in the folder of the active panel (the command is set in Settings). In the terminal interface it quits and leaves the shell in the folder, once `pnxr shell-init` is set up; on a server it opens an SSH session in that folder."
             }
@@ -316,7 +324,7 @@ impl Action {
             Action::InvertSelect => "Selects what is not selected and unselects what is.",
             Action::SelectAll => "Selects every item of the active panel.",
             Action::Open => {
-                "Enters the folder or archive under the cursor, or opens the file with the system's program."
+                "Enters the folder or archive under the cursor, or opens the file in the viewer (Ctrl+Enter opens it with the system's program)."
             }
             Action::RetryElevated => {
                 "After an operation failed with permission denied: runs it again with administrator rights (the system asks for the password). Only copy, move and delete of local files, on Linux."
@@ -590,6 +598,24 @@ impl KeyChord {
         KeyChord { ctrl: false, alt: false, shift: false, key }
     }
 
+    /// Whether a terminal without the kitty keyboard protocol cannot tell
+    /// this chord from another key: Ctrl with Shift, Ctrl with Tab or Enter,
+    /// Ctrl with a digit or a punctuation mark, and Ctrl+I / Ctrl+M (which
+    /// are Tab and Enter to it).
+    pub fn needs_keyboard_protocol(&self) -> bool {
+        if !self.ctrl {
+            return false;
+        }
+        match self.key {
+            Key::Tab | Key::Enter => true,
+            Key::Char(c) if c == 'i' || c == 'm' => true,
+            Key::Char(c) if !c.is_alphabetic() => true,
+            Key::Char(_) => self.shift,
+            Key::F(_) => false,
+            _ => self.shift,
+        }
+    }
+
     /// Builds a chord from raw front-end data, applying the normalization
     /// rules described on the type.
     pub fn normalized(key: Key, ctrl: bool, alt: bool, shift: bool) -> Self {
@@ -603,6 +629,21 @@ impl KeyChord {
             _ => KeyChord { ctrl, alt, shift, key },
         }
     }
+}
+
+/// The default keys that need the kitty keyboard protocol (see
+/// [`KeyChord::needs_keyboard_protocol`]) with what each does, in the
+/// order of the command list.
+pub fn default_keys_needing_protocol() -> Vec<(String, &'static str)> {
+    let mut list = Vec::new();
+    for action in Action::ALL {
+        for text in action.default_keys() {
+            if text.parse::<KeyChord>().is_ok_and(|k| k.needs_keyboard_protocol()) {
+                list.push(((*text).to_owned(), action.label()));
+            }
+        }
+    }
+    list
 }
 
 /// Error for an unparsable chord.
@@ -1168,6 +1209,18 @@ impl Keymap {
                 (category, rows)
             })
             .filter(|(_, rows)| !rows.is_empty())
+            .chain(std::iter::once((
+                Category::Keys,
+                vec![
+                    ("F9".to_owned(), "Every command by name"),
+                    ("F9, Ctrl+K".to_owned(), "Give a command another key"),
+                    ("Settings".to_owned(), "Number keys as function keys"),
+                    (
+                        "Ctrl+Shift+…".to_owned(),
+                        "Terminals without the kitty protocol: see the manual",
+                    ),
+                ],
+            )))
             .collect()
     }
 }
@@ -1245,6 +1298,32 @@ mod tests {
         assert_eq!(keymap.command_for(&"Alt+B".parse().unwrap()).unwrap(), "script.backup");
         assert_eq!(keymap.keys_text("plugin.tidy.run"), "Ctrl+K");
         assert_eq!(keymap.keys_text("files.copy"), "F5");
+    }
+
+    #[test]
+    fn the_keys_a_plain_terminal_cannot_send_are_found() {
+        let list = default_keys_needing_protocol();
+        let keys: Vec<&str> = list.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(keys.contains(&"Ctrl+Enter"), "{keys:?}");
+        assert!(!keys.contains(&"F5") && !keys.contains(&"Ctrl+F10") && !keys.contains(&"Ctrl+S"));
+    }
+
+    /// SC-420: the manual lists every default key a plain terminal cannot
+    /// send, and only those.
+    #[test]
+    fn the_manual_lists_the_keys_that_need_the_keyboard_protocol() {
+        let manual = include_str!("../../../docs/manual/README.md");
+        let start = manual.find("### If a key does nothing in the terminal").expect("the section");
+        let section = &manual[start..];
+        let section = &section[..section.find("\n### ").map_or(section.len(), |n| n + 1)];
+        let listed: Vec<String> = section
+            .lines()
+            .filter_map(|l| l.strip_prefix("| `"))
+            .filter_map(|l| l.split_once("` |").map(|(k, _)| k.to_owned()))
+            .collect();
+        let wanted: Vec<String> =
+            default_keys_needing_protocol().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(listed, wanted, "regenerate the table of the manual section");
     }
 
     #[test]
