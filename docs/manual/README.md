@@ -536,6 +536,19 @@ and each track (codec, picture size, frames per second, language). Only the
 first 32 MiB of a file are read: an MP4 whose header is at the end of a large
 file says so.
 
+**The first picture of a video** is drawn by `ffmpeg` when it is installed
+(it is not part of Pairnox): in the viewer and in the quick view the picture
+appears above the sheet a moment after it, taken a tenth of the way into the
+video (one second in when the length is unknown) and 640 pixels wide.
+`ffmpeg` runs in the background for at most 5 seconds and is stopped when the
+cursor moves on; the last 8 pictures are kept until the file changes. The
+program is found on `PATH`, or named in *Settings, Preview, ffmpeg program*.
+Without it the sheet is shown with the line "No picture: ffmpeg not found".
+Files on a server are copied (the first 32 MiB) to a temporary file for it;
+files inside archives show the sheet only. `.mpg`, `.mpeg`, `.wmv`, `.asf`,
+`.flv`, `.ts`, `.m2ts` and `.ogv` are recognised too: their sheet holds only
+the name, and the picture is there when `ffmpeg` is.
+
 **PDF** pages are drawn by a built-in renderer (no external program).
 PgDn/Space and PgUp turn the pages, Home and End go to the first and last;
 **+**/**-** zoom and the arrows move around a zoomed page; **0** fits the page

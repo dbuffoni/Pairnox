@@ -59,7 +59,9 @@ fn text(args: &[Value], at: usize, name: &str) -> Result<String, HostError> {
 fn number(args: &[Value], at: usize, name: &str) -> Result<Option<i64>, HostError> {
     match args.get(at) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_i64().map(Some).ok_or_else(|| invalid(format!("{name} must be a whole number"))),
+        Some(v) => {
+            v.as_i64().map(Some).ok_or_else(|| invalid(format!("{name} must be a whole number")))
+        }
     }
 }
 
@@ -114,7 +116,11 @@ pub fn call(host: &Host, op: &str, args: &[Value]) -> Result<Value, HostError> {
         "read_bytes" => {
             let path = text(args, 0, "path")?;
             let bytes = if args.len() > 1 {
-                host.read_range(&path, number(args, 1, "offset")?.unwrap_or(0), number(args, 2, "length")?)?
+                host.read_range(
+                    &path,
+                    number(args, 1, "offset")?.unwrap_or(0),
+                    number(args, 2, "length")?,
+                )?
             } else {
                 host.read_bytes(&path)?
             };

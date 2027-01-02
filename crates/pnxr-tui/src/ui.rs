@@ -1929,7 +1929,24 @@ fn draw_content(frame: &mut Frame, viewer: &Viewer, area: Rect, actual: bool) {
         return;
     }
     if viewer.rich.is_some() && !viewer.hex {
-        let lines: Vec<Line> = viewer.visible_rich(page).iter().map(rich_line).collect();
+        // A video: its first picture above the sheet when there is room.
+        let mut area = area;
+        if let Some(picture) = &viewer.frame
+            && area.height >= 16
+        {
+            let height = (area.height / 2).min(12);
+            let top = Rect { height, ..area };
+            crate::graphics::draw_blocks(frame, picture, top, false);
+            area = Rect { y: area.y + height, height: area.height - height, ..area };
+        }
+        let page = area.height as usize;
+        let mut lines: Vec<Line> = viewer.visible_rich(page).iter().map(rich_line).collect();
+        if let Some(note) = &viewer.frame_note
+            && lines.len() < page
+        {
+            lines.push(Line::raw(""));
+            lines.push(Line::styled(note.clone(), dim()));
+        }
         frame.render_widget(Paragraph::new(lines), area);
         return;
     }
@@ -1995,8 +2012,7 @@ fn draw_selectable_text(
                 .take(to.saturating_sub(from))
                 .map(|(column, (c, style))| {
                     let on = range.is_some_and(|[a, b]| column >= a && column < b);
-                    let style =
-                        if on { style.add_modifier(Modifier::REVERSED) } else { *style };
+                    let style = if on { style.add_modifier(Modifier::REVERSED) } else { *style };
                     Span::styled(c.to_string(), style)
                 })
                 .collect();

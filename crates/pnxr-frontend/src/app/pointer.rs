@@ -498,7 +498,9 @@ impl App {
 
     /// The button was let go: a drag in a field is over.
     pub fn drag_end(&mut self) {
-        if let Some(Target::ViewerText { quick }) = self.drag_from.as_ref().map(|h| h.target.clone()) {
+        if let Some(Target::ViewerText { quick }) =
+            self.drag_from.as_ref().map(|h| h.target.clone())
+        {
             self.viewer_release(quick);
         }
         self.drag_from = None;
@@ -553,12 +555,11 @@ impl App {
         };
         let (dx, dy) = (usize::from(x - hit.x), usize::from(y - hit.y));
         // A button held and moved goes on selecting in the field it began in.
-        self.drag_from =
-            matches!(
-                hit.target,
-                Target::Text { .. } | Target::Input { .. } | Target::ViewerText { .. }
-            )
-                .then(|| hit.clone());
+        self.drag_from = matches!(
+            hit.target,
+            Target::Text { .. } | Target::Input { .. } | Target::ViewerText { .. }
+        )
+        .then(|| hit.clone());
         match hit.target {
             Target::Text { id, skip, top } => {
                 if double {

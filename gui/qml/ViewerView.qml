@@ -240,6 +240,18 @@ Item {
             Column {
                 width: parent.width
                 visible: viewer.isDocument
+                // The first picture of a video (drawn by ffmpeg), above the
+                // information sheet.
+                Image {
+                    visible: status === Image.Ready
+                    source: viewer.view && viewer.view.frame_url ? viewer.view.frame_url : ""
+                    width: Math.min(content.width, 640)
+                    height: Math.min(content.height / 2, 360)
+                    fillMode: Image.PreserveAspectFit
+                    horizontalAlignment: Image.AlignLeft
+                    asynchronous: true
+                    cache: false
+                }
                 Repeater {
                     model: viewer.view && viewer.isDocument ? viewer.view.rich : []
                     delegate: Item {
@@ -275,6 +287,13 @@ Item {
                                                                          : palette.text
                         }
                     }
+                }
+                Label {
+                    visible: viewer.view && viewer.view.frame_note !== ""
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    text: viewer.view ? viewer.view.frame_note : ""
+                    color: viewer.theme.dim
                 }
             }
 

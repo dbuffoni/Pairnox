@@ -151,8 +151,7 @@ impl Viewer {
             return;
         }
         let last = self.lines.len() - 1;
-        self.selection =
-            Some(Selection { anchor: (0, 0), cursor: (last, self.line_len(last)) });
+        self.selection = Some(Selection { anchor: (0, 0), cursor: (last, self.line_len(last)) });
     }
 
     /// A press at a spot: a new selection begins there.
@@ -202,11 +201,8 @@ impl Viewer {
             return;
         }
         let (line, _) = self.clamp_spot((line, 0));
-        let end = if line + 1 < self.lines.len() {
-            (line + 1, 0)
-        } else {
-            (line, self.line_len(line))
-        };
+        let end =
+            if line + 1 < self.lines.len() { (line + 1, 0) } else { (line, self.line_len(line)) };
         self.selection = Some(Selection { anchor: (line, 0), cursor: end });
     }
 
@@ -222,7 +218,9 @@ impl Viewer {
         let mut selection = self.selection.unwrap_or(Selection { anchor: start, cursor: start });
         let (line, column) = selection.cursor;
         selection.cursor = match reach {
-            Reach::Up => (line.saturating_sub(1), column.min(self.line_len(line.saturating_sub(1)))),
+            Reach::Up => {
+                (line.saturating_sub(1), column.min(self.line_len(line.saturating_sub(1))))
+            }
             Reach::Down => {
                 let next = (line + 1).min(last);
                 (next, column.min(self.line_len(next)))
@@ -310,7 +308,8 @@ impl Viewer {
         let mut line = self.scroll;
         while line < self.lines.len() {
             let text = &self.lines[line];
-            let pieces = if self.wrap { wrap_pieces(text, width) } else { vec![(0, text.chars().count())] };
+            let pieces =
+                if self.wrap { wrap_pieces(text, width) } else { vec![(0, text.chars().count())] };
             for (from, to) in &pieces {
                 if row == dy {
                     let mut used = 0;
@@ -377,7 +376,10 @@ mod tests {
         v.extend_selection(Reach::Up, 10);
         let copied = v.selected_text().unwrap();
         assert_eq!(copied.lines().count(), 9);
-        assert!(copied.starts_with("line 0\nline 1\n") && copied.ends_with("line 8\n"), "{copied:?}");
+        assert!(
+            copied.starts_with("line 0\nline 1\n") && copied.ends_with("line 8\n"),
+            "{copied:?}"
+        );
         // From the middle of a line to the middle of another.
         v.select_from((2, 5));
         v.select_to((4, 3));
@@ -427,7 +429,10 @@ mod tests {
         assert!(v.has_selection());
         assert_eq!(v.visible_selection(5), vec![None; 5], "not on screen now");
         v.scroll = 0;
-        assert_eq!(v.visible_selection(5), vec![None, Some([0, 3]), Some([0, 3]), Some([0, 1]), None]);
+        assert_eq!(
+            v.visible_selection(5),
+            vec![None, Some([0, 3]), Some([0, 3]), Some([0, 1]), None]
+        );
         v.toggle_hex();
         assert!(v.selected_text().is_none(), "no selection in hex");
         v.toggle_hex();

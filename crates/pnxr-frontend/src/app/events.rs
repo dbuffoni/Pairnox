@@ -512,10 +512,19 @@ impl App {
                 {
                     v.toggle_hex();
                 }
-                if let Some(source) = source {
-                    self.render_picture(path, quick, source);
+                match source {
+                    Some(source) => self.render_picture(path, quick, source),
+                    None => self.start_video_frame(path, quick),
                 }
             }
+            AppEvent::VideoFrame { path, quick, result } => match self.viewer_for(&path, quick) {
+                Some(viewer) => viewer.set_frame(result),
+                None => {
+                    if let Ok((_, Some(file))) = result {
+                        crate::preview::forget_png(&file);
+                    }
+                }
+            },
             AppEvent::TextLoaded { path, result } => self.text_loaded(path, result),
             AppEvent::TextSaved { path, result, created } => self.text_saved(path, result, created),
             AppEvent::Rendered { path, quick, generation, result } => {

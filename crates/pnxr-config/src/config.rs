@@ -424,6 +424,17 @@ pub struct ViewerSettings {
     /// The quick view shows a picture smaller than the panel at its own size
     /// (centred, never enlarged).
     pub quick_actual_size: bool,
+    /// The `ffmpeg` program that draws the first picture of a video (a name
+    /// on `PATH` or a full path); empty: `ffmpeg`.
+    pub ffmpeg: String,
+}
+
+impl ViewerSettings {
+    /// The program to run to draw a video's first picture.
+    pub fn ffmpeg_program(&self) -> &str {
+        let program = self.ffmpeg.trim();
+        if program.is_empty() { "ffmpeg" } else { program }
+    }
 }
 
 impl Default for ViewerSettings {
@@ -434,6 +445,7 @@ impl Default for ViewerSettings {
             hex_above_mib: 64,
             terminal_images: TerminalImages::Auto,
             quick_actual_size: false,
+            ffmpeg: String::new(),
         }
     }
 }

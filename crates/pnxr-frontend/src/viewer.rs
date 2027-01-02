@@ -246,6 +246,12 @@ pub struct Viewer {
     pub zoom: Zoom,
     /// `image` as a PNG file, for windows (made in the background).
     pub picture_file: Option<std::path::PathBuf>,
+    /// The first picture of a video, drawn by ffmpeg: shown above the sheet.
+    pub frame: Option<Arc<RgbaImage>>,
+    /// Its PNG file, for windows.
+    pub frame_file: Option<std::path::PathBuf>,
+    /// Why there is no picture (a dim line under the sheet).
+    pub frame_note: Option<String>,
     /// Counts render requests; only the latest result is kept.
     pub generation: u64,
     /// A picture is being rendered.
@@ -283,6 +289,9 @@ impl Viewer {
             model: None,
             zoom: Zoom::default(),
             picture_file: None,
+            frame: None,
+            frame_file: None,
+            frame_note: None,
             generation: 0,
             rendering: false,
             selection: None,
@@ -364,6 +373,28 @@ impl Viewer {
                 self.error = None;
             }
             Err(error) => self.error = Some(error),
+        }
+    }
+
+    /// The answer of ffmpeg for a video shown.
+    pub fn set_frame(
+        &mut self,
+        result: Result<(Arc<RgbaImage>, Option<std::path::PathBuf>), crate::videoframe::Failure>,
+    ) {
+        if let Some(old) = self.frame_file.take() {
+            crate::preview::forget_png(&old);
+        }
+        match result {
+            Ok((picture, file)) => {
+                self.frame = Some(picture);
+                self.frame_file = file;
+                self.frame_note = None;
+            }
+            Err(failure) => {
+                self.frame = None;
+                let note = failure.note();
+                self.frame_note = (!note.is_empty()).then_some(note);
+            }
         }
     }
 

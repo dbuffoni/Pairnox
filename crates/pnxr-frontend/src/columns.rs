@@ -37,9 +37,7 @@ pub struct CellKey {
 
 /// The modification time of an entry as the cache key holds it.
 pub fn stamp(modified: Option<SystemTime>) -> u128 {
-    modified
-        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos())
+    modified.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
 }
 
 /// A bounded cache of cell texts; when full, the older tenth goes.

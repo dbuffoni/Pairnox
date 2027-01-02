@@ -98,13 +98,7 @@ pub mod qobject {
         /// The pointer moved with the button held; `row` < 0 above the text,
         /// >= `visible` below it (the text scrolls).
         #[qinvokable]
-        fn viewer_drag(
-            self: Pin<&mut Commander>,
-            quick: bool,
-            row: i32,
-            column: i32,
-            visible: i32,
-        );
+        fn viewer_drag(self: Pin<&mut Commander>, quick: bool, row: i32, column: i32, visible: i32);
 
         /// The button was let go in the text of the viewer.
         #[qinvokable]

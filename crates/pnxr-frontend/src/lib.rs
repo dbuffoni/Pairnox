@@ -61,6 +61,7 @@ pub mod textcodec;
 pub mod textedit;
 pub mod textwin;
 pub mod usage;
+pub mod videoframe;
 pub mod view;
 pub mod viewer;
 pub mod viewer_select;

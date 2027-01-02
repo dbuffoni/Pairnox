@@ -122,6 +122,8 @@ pub enum Field {
     GitStatus,
     /// The `git` program.
     GitExecutable,
+    /// The ffmpeg program that draws the first picture of a video.
+    Ffmpeg,
     /// Jobs running at once.
     ParallelJobs,
     /// Files copied at once within a job.
@@ -232,7 +234,7 @@ const CONFLICTS: [(ConflictPolicy, &str); 7] = [
 
 impl Field {
     /// Every option, in screen order.
-    pub const ALL: [Field; 44] = [
+    pub const ALL: [Field; 45] = [
         Field::ConfirmDelete,
         Field::UseTrash,
         Field::ExternalEditor,
@@ -268,6 +270,7 @@ impl Field {
         Field::TabWidth,
         Field::HexAbove,
         Field::TerminalImages,
+        Field::Ffmpeg,
         Field::FontFamily,
         Field::FontSize,
         Field::FixedFontFamily,
@@ -292,6 +295,7 @@ impl Field {
             ParallelJobs | ParallelFiles | AutoParallelism | Profile | KeepStats | Verify
             | VerifyRemoteFast | Conflict | BandwidthLimit | Retries | TrashInstant => "Transfers",
             Wrap | QuickActualSize | TabWidth | HexAbove | TerminalImages => "Viewer",
+            Ffmpeg => "Preview",
             FontFamily | FontSize | FixedFontFamily | DialogFontFamily | DialogFontSize
             | QuickViewFontFamily | QuickViewFontSize => "Window fonts (not the terminal)",
         }
@@ -465,6 +469,10 @@ impl Field {
                 "Mark changed files and show the branch inside Git repositories.",
                 "M changed, ? not tracked, ! ignored; the branch and how far it is from the upstream are in the panel title. Default: yes.",
             ),
+            Ffmpeg => (
+                "The ffmpeg program that draws the first picture of a video.",
+                "A name on PATH or a full path. Empty: ffmpeg. Without it the quick view and the viewer show the information sheet only.",
+            ),
             GitExecutable => (
                 "The git program to run.",
                 "A name on PATH or a full path. Empty: git. Git actions are disabled with a message when it is not found.",
@@ -494,6 +502,7 @@ impl Field {
             ArrowNavigation => "← goes up, → enters a folder",
             GitStatus => "Git marks and branch in repositories",
             GitExecutable => "Git program (empty: git)",
+            Ffmpeg => "ffmpeg program (empty: ffmpeg)",
             Icons => "Icons for the kinds of files",
             StartupLeft => "Left panel at startup",
             StartupRight => "Right panel at startup",
@@ -535,7 +544,7 @@ impl Field {
             }
             Sort | Verify | Conflict | AutoParallelism | Profile | TerminalImages | StartupLeft
             | StartupRight => FieldKind::Choice,
-            Terminal | GitExecutable | StartupFallback => FieldKind::Text,
+            Terminal | GitExecutable | Ffmpeg | StartupFallback => FieldKind::Text,
             Editor | GuiEditor | TerminalEditor => FieldKind::Editor,
             FontFamily | FixedFontFamily | DialogFontFamily | QuickViewFontFamily => {
                 FieldKind::Font
@@ -576,6 +585,7 @@ impl Field {
             ArrowNavigation => on(p.arrow_navigation),
             GitStatus => on(p.git_status),
             GitExecutable => config.git.executable.clone(),
+            Ffmpeg => config.viewer.ffmpeg.clone(),
             Icons => on(p.icons),
             StartupLeft => startup_name(config, &config.startup.left),
             StartupRight => startup_name(config, &config.startup.right),
@@ -645,8 +655,9 @@ impl Field {
             Verify => t.verify = cycle(&VERIFY, t.verify, delta),
             Conflict => t.conflict = cycle(&CONFLICTS, t.conflict, delta),
             TerminalImages => v.terminal_images = cycle(&IMAGES, v.terminal_images, delta),
-            Editor | GuiEditor | TerminalEditor | Terminal | GitExecutable | FontFamily
-            | FixedFontFamily | DialogFontFamily | QuickViewFontFamily | StartupFallback => {}
+            Editor | GuiEditor | TerminalEditor | Terminal | GitExecutable | Ffmpeg
+            | FontFamily | FixedFontFamily | DialogFontFamily | QuickViewFontFamily
+            | StartupFallback => {}
             _ => {
                 let current: u64 = self.value(config).parse().unwrap_or(0);
                 let next = current.saturating_add_signed(delta);
@@ -686,6 +697,7 @@ impl Field {
             Field::TerminalEditor => config.general.terminal_editor = text.to_owned(),
             Field::Terminal => config.general.terminal = text.to_owned(),
             Field::GitExecutable => config.git.executable = text.to_owned(),
+            Field::Ffmpeg => config.viewer.ffmpeg = text.to_owned(),
             Field::StartupFallback => config.startup.fallback = text.to_owned(),
             Field::FontFamily => config.appearance.font_family = text.to_owned(),
             Field::FixedFontFamily => config.appearance.fixed_font_family = text.to_owned(),

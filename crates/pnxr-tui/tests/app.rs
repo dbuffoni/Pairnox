@@ -1294,7 +1294,10 @@ async fn the_viewer_selects_and_copies_text_with_the_keyboard() {
     h.key("Ctrl+C");
     assert_eq!(h.app.take_clipboard().as_deref(), Some(expected.as_str()));
     h.key("Esc");
-    assert!(matches!(h.app.overlay(), Some(Overlay::Viewer(_))), "the first Esc ends the selection");
+    assert!(
+        matches!(h.app.overlay(), Some(Overlay::Viewer(_))),
+        "the first Esc ends the selection"
+    );
     h.key("Ctrl+C");
     assert_eq!(h.app.take_clipboard(), None);
     // Ctrl+A and the keys to the ends.
@@ -1360,7 +1363,11 @@ async fn the_mouse_selects_text_in_the_viewer_and_in_the_quick_view() {
     assert!(h.app.click_quick_text(at.0 + 1, at.1, 2));
     h.app.drag_end();
     h.key("Ctrl+C");
-    assert_eq!(h.app.take_clipboard().as_deref(), Some("gamma"), "Ctrl+C copies the text, not the file");
+    assert_eq!(
+        h.app.take_clipboard().as_deref(),
+        Some("gamma"),
+        "Ctrl+C copies the text, not the file"
+    );
     assert!(h.status().contains("Copied 5 characters"), "{}", h.status());
 }
 
@@ -4941,6 +4948,63 @@ async fn an_archive_shows_its_files_not_its_bytes() {
     h.key("Ctrl+Q");
     h.settle_until(|app| matches!(&app.quick_view, Some(Some(v)) if v.rich.is_some())).await;
     assert!(h.screen().contains("readme.md"), "{}", h.screen());
+}
+
+/// SC-444: the quick view of a video shows its sheet, then the first picture
+/// drawn by ffmpeg; without ffmpeg it says why there is no picture.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_video_shows_its_first_picture_when_ffmpeg_is_there() {
+    use std::os::unix::fs::PermissionsExt;
+    // A stand-in for ffmpeg: writes a red 8x8 PNG and logs its arguments.
+    let dir = std::env::temp_dir().join(format!("pnxr-fake-ffmpeg-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        8,
+        8,
+        image::Rgba([255, 0, 0, 255]),
+    ))
+    .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    .unwrap();
+    fs::write(dir.join("red.png"), &png).unwrap();
+    let fake = dir.join("ffmpeg");
+    fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho \"$@\" > '{}'\ncat '{}'\n",
+            dir.join("args.txt").display(),
+            dir.join("red.png").display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    let program = fake.display().to_string();
+    let mut h = Harness::with_settings(move |c| c.viewer.ffmpeg = program).await;
+    fs::write(h.path("left/clip.mpg"), b"not really a video").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.key("Ctrl+Q");
+    h.focus("clip.mpg");
+    h.settle_until(|app| matches!(&app.quick_view, Some(Some(v)) if v.frame.is_some())).await;
+    let args = fs::read_to_string(dir.join("args.txt")).unwrap();
+    assert!(
+        args.contains("-nostdin") && args.contains("clip.mpg") && args.contains("-ss 1"),
+        "{args}"
+    );
+    assert!(h.screen().contains("Video file"), "{}", h.screen());
+    let _ = fs::remove_dir_all(&dir);
+
+    // No ffmpeg: the sheet and one line saying why.
+    let mut h = Harness::with_settings(|c| c.viewer.ffmpeg = "/no/such/ffmpeg".into()).await;
+    fs::write(h.path("left/clip.mpg"), b"not really a video").unwrap();
+    h.key("Ctrl+R");
+    h.settle().await;
+    h.key("Ctrl+Q");
+    h.focus("clip.mpg");
+    h.settle_until(|app| matches!(&app.quick_view, Some(Some(v)) if v.frame_note.is_some())).await;
+    let screen = h.screen();
+    assert!(screen.contains("No picture: ffmpeg not found"), "{screen}");
 }
 
 #[cfg(feature = "scripting")]

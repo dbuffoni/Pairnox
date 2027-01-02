@@ -70,7 +70,8 @@ impl Pointer {
                 if app.click_at_n(event.column, event.row, count) {
                     // A third click in text selects a line; after it the
                     // count starts again.
-                    self.last_spot = (count < 3).then_some((event.column, event.row, Instant::now()));
+                    self.last_spot =
+                        (count < 3).then_some((event.column, event.row, Instant::now()));
                 } else {
                     self.last_spot = None;
                     self.clicks = 0;

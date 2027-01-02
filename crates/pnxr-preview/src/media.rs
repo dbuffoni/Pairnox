@@ -13,7 +13,13 @@ const AUDIO: &[&str] = &[
     "wv", "mpc", "spx",
 ];
 /// Video formats read by their extension.
-const VIDEO: &[&str] = &["mp4", "m4v", "mov", "3gp", "mkv", "webm", "avi"];
+const VIDEO: &[&str] = &[
+    "mp4", "m4v", "mov", "3gp", "mkv", "webm", "avi", "mpg", "mpeg", "wmv", "asf", "flv", "ts",
+    "m2ts", "ogv",
+];
+/// Video containers this module does not read: their sheet holds the file
+/// name only (the first picture comes from ffmpeg when it is installed).
+const VIDEO_NAME_ONLY: &[&str] = &["mpg", "mpeg", "wmv", "asf", "flv", "ts", "m2ts", "ogv"];
 
 fn extension(name: &str) -> Option<String> {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())
@@ -153,9 +159,23 @@ pub struct Track {
     pub language: String,
 }
 
+/// The length of a video in seconds, when its headers say.
+pub fn video_duration(name: &str, data: &[u8], complete: bool) -> Option<f64> {
+    let info = match extension(name).as_deref() {
+        Some("mkv" | "webm") => matroska(data),
+        Some("avi") => avi(data),
+        Some(e) if VIDEO_NAME_ONLY.contains(&e) => return None,
+        _ => mp4(data, complete),
+    };
+    info.ok()?.duration
+}
+
 /// The sheet of a video file. `complete` is false when only the start of a
 /// large file was read.
 pub fn video(name: &str, data: &[u8], complete: bool) -> Result<Vec<Block>, String> {
+    if extension(name).is_some_and(|e| VIDEO_NAME_ONLY.contains(&e.as_str())) {
+        return Ok(sheet("Video file", name, None, Vec::new()));
+    }
     let info = match extension(name).as_deref() {
         Some("mkv" | "webm") => matroska(data)?,
         Some("avi") => avi(data)?,

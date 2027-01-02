@@ -2,6 +2,12 @@
 
 ## 0.9.9
 
+- **First picture of a video (SC-444).** The viewer and the quick view draw the first picture of
+  a video with `ffmpeg` when it is installed (Settings, Preview, *ffmpeg program*; empty: found on
+  `PATH`), above the information sheet, in the window and in the terminal. It runs in the
+  background (5 s limit, stopped when the cursor moves on), the last 8 pictures are cached, and
+  without ffmpeg the sheet says "No picture: ffmpeg not found". `.mpg`, `.mpeg`, `.wmv`, `.asf`,
+  `.flv`, `.ts`, `.m2ts` and `.ogv` are now recognised as video.
 - **Open with the system application (SC-445).** Ctrl+Enter opens the file under the cursor, or
   every selected file, with the operating system's default program; Enter stays the viewer.
   Folders open in the file manager; files on servers and in archives are opened from a temporary

@@ -304,7 +304,12 @@ impl qobject::Commander {
         count: i32,
     ) {
         self.as_mut().rust_mut().with_app(|app| {
-            app.viewer_press(quick, row.max(0) as usize, column.max(0) as usize, count.clamp(1, 3) as u8)
+            app.viewer_press(
+                quick,
+                row.max(0) as usize,
+                column.max(0) as usize,
+                count.clamp(1, 3) as u8,
+            )
         });
         self.refresh();
     }

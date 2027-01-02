@@ -59,7 +59,15 @@ impl App {
         // Plain keys that move the text end the selection (and then act).
         if matches!(
             press.plain(),
-            Some(Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End | Key::Space)
+            Some(
+                Key::Up
+                    | Key::Down
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Home
+                    | Key::End
+                    | Key::Space
+            )
         ) {
             viewer.clear_selection();
         }

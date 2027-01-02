@@ -470,6 +470,11 @@ pub struct ViewerView {
     pub selectable: bool,
     /// Per visible line: the characters `[from, to)` that are selected.
     pub selection: Vec<Option<[usize; 2]>>,
+    /// The first picture of a video, as a `file://` URL (a window shows it
+    /// above the information sheet).
+    pub frame_url: Option<String>,
+    /// Why a video has no picture: one dim line under the sheet.
+    pub frame_note: String,
 }
 
 /// A piece of formatted text.
@@ -1024,6 +1029,8 @@ fn quick_view_panel(app: &App, rows: usize) -> PanelView {
                 actual_size: false,
                 selectable: false,
                 selection: Vec::new(),
+                frame_url: None,
+                frame_note: String::new(),
             }
         }
     };
@@ -1236,6 +1243,8 @@ pub fn viewer_view(viewer: &Viewer, rows: usize) -> ViewerView {
         actual_size: false,
         selectable: viewer.can_select(),
         selection: viewer.visible_selection(rows),
+        frame_url: viewer.frame_file.as_deref().map(file_url),
+        frame_note: viewer.frame_note.clone().unwrap_or_default(),
     }
 }
 

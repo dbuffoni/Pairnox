@@ -394,7 +394,8 @@ mod run {
             return;
         }
         // The set-up: what the cache knows is shown now.
-        let mut cells = ColumnCells { job: job.id, folder: Some(folder.clone()), ..Default::default() };
+        let mut cells =
+            ColumnCells { job: job.id, folder: Some(folder.clone()), ..Default::default() };
         {
             let mut cache = columns::cache().lock().unwrap_or_else(|e| e.into_inner());
             for (index, plan) in plans.iter_mut().enumerate() {
@@ -432,9 +433,8 @@ mod run {
         while !stopped() {
             let focus = job.focus.load(Ordering::Relaxed);
             // The column whose nearest pending row is closest to the focus.
-            let Some(column) = (0..plans.len())
-                .filter(|c| !plans[*c].pending.is_empty())
-                .min_by_key(|c| {
+            let Some(column) =
+                (0..plans.len()).filter(|c| !plans[*c].pending.is_empty()).min_by_key(|c| {
                     plans[*c]
                         .pending
                         .iter()
@@ -471,12 +471,8 @@ mod run {
             if stopped() {
                 return;
             }
-            let mut part = CellsPart {
-                job: job.id,
-                folder: folder.clone(),
-                cells: Vec::new(),
-                error: None,
-            };
+            let mut part =
+                CellsPart { job: job.id, folder: folder.clone(), cells: Vec::new(), error: None };
             match result {
                 Ok(lines) => {
                     let mut cache = columns::cache().lock().unwrap_or_else(|e| e.into_inner());

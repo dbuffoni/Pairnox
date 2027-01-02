@@ -188,6 +188,15 @@ pub enum AppEvent {
         /// A new file was made by this save.
         created: bool,
     },
+    /// The first picture of a video was drawn (or could not be).
+    VideoFrame {
+        /// Which file.
+        path: VfsPath,
+        /// For the quick view (otherwise the full viewer).
+        quick: bool,
+        /// The picture, with its PNG file for windows, or why there is none.
+        result: Result<(Arc<image::RgbaImage>, Option<PathBuf>), crate::videoframe::Failure>,
+    },
     /// A picture for the viewer or quick view was rendered.
     Rendered {
         /// Which file.
@@ -316,6 +325,7 @@ impl AppEvent {
                 | AppEvent::TextLoaded { .. }
                 | AppEvent::TextSaved { .. }
                 | AppEvent::Rendered { .. }
+                | AppEvent::VideoFrame { .. }
                 | AppEvent::ScriptDone { .. }
                 | AppEvent::PluginHandlerDone { .. }
                 | AppEvent::PluginStore { .. }
@@ -586,6 +596,8 @@ pub struct App {
     /// The runs that fill the plugin columns, by folder.
     column_jobs: HashMap<VfsPath, plugin_views::ColumnJob>,
     next_column_job: u64,
+    /// Ends the `ffmpeg` run that draws the picture of the video shown.
+    video_frame_stop: Option<Arc<tokio::sync::Notify>>,
     /// The plugin columns of the folder of each panel.
     pub column_cells: [ColumnCells; 2],
     /// The plugins the Plugins dialog lists.
@@ -982,6 +994,7 @@ impl App {
             column_session: [None, None],
             column_jobs: HashMap::new(),
             next_column_job: 0,
+            video_frame_stop: None,
             column_cells: [ColumnCells::default(), ColumnCells::default()],
             plugin_store: PluginStoreState::default(),
             note_rows: [0, 0],
@@ -2158,6 +2171,9 @@ impl App {
     }
 
     fn load_file(&mut self, path: VfsPath, quick: bool) {
+        if let Some(stop) = self.video_frame_stop.take() {
+            stop.notify_one();
+        }
         let registry = self.context.registry.clone();
         let paths = self.context.paths.clone();
         let name = path.file_name().unwrap_or_default().to_owned();
@@ -2223,6 +2239,28 @@ impl App {
             }
         };
         viewer.filter(|v| &v.path == path)
+    }
+
+    /// Draws the first picture of the video `path` with ffmpeg, in the
+    /// background; the information sheet is already shown.
+    fn start_video_frame(&mut self, path: VfsPath, quick: bool) {
+        let Some(viewer) = self.viewer_for(&path, quick) else { return };
+        let (Some(data), Some(pnxr_preview::Kind::Video)) = (viewer.data.clone(), viewer.kind)
+        else {
+            return;
+        };
+        let name = path.file_name().unwrap_or_default().to_owned();
+        let duration = pnxr_preview::media::video_duration(&name, &data, !viewer.truncated);
+        let registry = self.context.registry.clone();
+        let program = self.context.config.viewer.ffmpeg_program().to_owned();
+        let png = self.graphical;
+        let stop = Arc::new(tokio::sync::Notify::new());
+        self.video_frame_stop = Some(stop.clone());
+        self.spawn_task(async move {
+            let result =
+                video_frame(&registry, &path, &name, data, duration, &program, png, &stop).await;
+            AppEvent::VideoFrame { path, quick, result }
+        });
     }
 
     /// Renders a picture for the viewer in the background (and its PNG for
@@ -2940,4 +2978,64 @@ mod tests {
         assert_eq!(abbreviate_home(Path::new("/etc"), Some(Path::new("/"))), "/etc", "not for /");
         assert_eq!(abbreviate_home(Path::new("/etc"), None), "/etc");
     }
+}
+
+/// The picture of a video: kept from before, or drawn by ffmpeg from the
+/// file (a copy of the bytes already read, for a file that is not on this
+/// disk).
+#[allow(clippy::too_many_arguments)]
+async fn video_frame(
+    registry: &pnxr_vfs::ProviderRegistry,
+    path: &VfsPath,
+    name: &str,
+    data: Arc<Vec<u8>>,
+    duration: Option<f64>,
+    program: &str,
+    png: bool,
+    stop: &tokio::sync::Notify,
+) -> Result<(Arc<image::RgbaImage>, Option<PathBuf>), crate::videoframe::Failure> {
+    use crate::videoframe::{self as vf, Failure};
+    // Files inside archives show the sheet only.
+    if pnxr_archive::archive_root(path).is_some() {
+        return Err(Failure::Stopped);
+    }
+    let entry = match registry.provider_for(path).await {
+        Ok(provider) => provider.stat(path).await.ok(),
+        Err(_) => None,
+    };
+    let key = vf::Key {
+        path: path.to_string(),
+        modified: entry
+            .as_ref()
+            .and_then(|e| e.modified)
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64),
+        size: entry.as_ref().map_or(data.len() as u64, |e| e.size),
+    };
+    let picture = match vf::cached(&key) {
+        Some(picture) => picture,
+        None => {
+            let temp;
+            let file = match path.to_local_path() {
+                Some(local) => local,
+                None => {
+                    temp = vf::TempVideo::new(name, &data).map_err(|_| Failure::Unreadable)?;
+                    temp.0.clone()
+                }
+            };
+            let picture = Arc::new(vf::first_frame(program, &file, duration, stop).await?);
+            vf::remember(key, picture.clone());
+            picture
+        }
+    };
+    let file = if png {
+        let picture = picture.clone();
+        tokio::task::spawn_blocking(move || crate::preview::write_png(&picture).ok())
+            .await
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    Ok((picture, file))
 }

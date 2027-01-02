@@ -29,7 +29,8 @@ const HASH_CHUNK: usize = 1024 * 1024;
 
 /// Checks a script's `offset` and `length` (negative values are errors).
 fn range_of(offset: i64, length: Option<i64>) -> Result<(u64, Option<u64>), HostError> {
-    let bad = |what: &str| HostError::new("InvalidArgument", format!("{what} must not be negative"));
+    let bad =
+        |what: &str| HostError::new("InvalidArgument", format!("{what} must not be negative"));
     let offset = u64::try_from(offset).map_err(|_| bad("offset"))?;
     let length = length.map(|n| u64::try_from(n).map_err(|_| bad("length"))).transpose()?;
     Ok((offset, length))
